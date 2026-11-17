@@ -1,0 +1,71 @@
+import SwiftUI
+import NetworkISPRCore
+
+struct SetupWizardView: View {
+    @Bindable var model: AppModel
+    private let titles = ["iPhone USB", "Wi-Fi共有", "解析の準備", "検証機器"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            HStack(spacing: 12) {
+                ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+                    Button { model.wizardStep = index } label: {
+                        Label(title, systemImage: "\(index + 1).circle\(model.wizardStep == index ? ".fill" : "")")
+                            .foregroundStyle(model.wizardStep == index ? Color.accentColor : .secondary)
+                    }.buttonStyle(.plain)
+                    if index < 3 { Divider().frame(height: 16) }
+                }
+            }
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(titles[model.wizardStep]).font(.title.bold())
+                    switch model.wizardStep {
+                    case 0:
+                        Text("iPhoneをUSBで接続してください") .font(.headline)
+                        Text("iPhoneの「このコンピュータを信頼」を確認し、「設定 → インターネット共有」を有効にします。")
+                        let candidates = model.snapshot?.iPhoneCandidates ?? []
+                        StatusRow(title: "USB回線候補", value: candidates.isEmpty ? "未検出" : candidates.map(\.name).joined(separator: ", "), symbol: "cable.connector")
+                        Text("未検出の場合はデータ通信対応ケーブル、iPhoneのロック解除、信頼確認を確認して再検出してください。候補の表示名だけではiPhoneと断定しません。")
+                            .foregroundStyle(.secondary)
+                        Button("接続を再検出") { Task { await model.refresh() } }.disabled(model.isRefreshing)
+                    case 1:
+                        Text("macOSのインターネット共有を設定します").font(.headline)
+                        Text("「システム設定 → 一般 → 共有 → インターネット共有」で、共有元にiPhone USB、共有先にWi-Fiを選択します。Wi-Fiのネットワーク名とパスワードを設定し、共有を有効にしてください。")
+                        Button("システム設定を開く") { model.openSystemSettings() }.buttonStyle(.borderedProminent)
+                        StatusRow(title: "Wi-Fi検出", value: model.snapshot?.wifiInterfaces.map(\.name).joined(separator: ", ") ?? "未検出", symbol: "wifi")
+                        Toggle("システム設定で共有を有効にしたことを確認しました", isOn: $model.sharingUserConfirmed)
+                        Text("このチェックは利用者の確認記録です。DHCP・NAT・対象機器の疎通はまだ自動検証していません。設定の変更で現在のWi-Fi接続が切り替わる場合があります。")
+                            .foregroundStyle(.secondary)
+                    case 2:
+                        Text("パケット取得の準備を確認します").font(.headline)
+                        StatusRow(title: "libpcap", value: CaptureEngine.libraryVersion, symbol: "waveform.path")
+                        StatusRow(title: "特権ヘルパー", value: "未導入・署名と承認が必要", symbol: "lock.shield")
+                        StatusRow(title: "透過プロキシ", value: "Phase 2で追加予定", symbol: "arrow.left.arrow.right")
+                        Text("現在のビルドは取得権限がある回線でCaptureを実行します。権限がない場合は理由を表示し、設定を変更せず停止します。")
+                        Text("pfの適用・CA証明書の生成・共有設定の自動変更はまだ実行しません。")
+                            .foregroundStyle(.secondary)
+                    default:
+                        Text("検証機器をMacのWi-Fiへ接続します").font(.headline)
+                        Text("前の手順でシステム設定に指定したネットワーク名を、対象機器で選択してください。対象機器からWebページが開けることを確認します。")
+                        Toggle("対象機器でWi-Fi接続とインターネット疎通を確認しました", isOn: $model.clientUserConfirmed)
+                        Text("接続機器の自動検出とDNS・HTTP疎通の自動検証は開発中です。チェックによって接続機器数やGateway状態を成功表示にはしません。")
+                            .foregroundStyle(.secondary)
+                        Button("ダッシュボードで取得回線を選ぶ") { model.destination = .dashboard }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Spacer(minLength: 0)
+            Divider()
+            HStack {
+                Button("戻る") { model.wizardStep -= 1 }.disabled(model.wizardStep == 0)
+                Spacer()
+                Text("\(model.wizardStep + 1) / 4").font(.caption).foregroundStyle(.secondary)
+                Button(model.wizardStep == 3 ? "ダッシュボードへ" : "次の手順") {
+                    if model.wizardStep < 3 { model.wizardStep += 1 } else { model.destination = .dashboard }
+                }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(28)
+    }
+}

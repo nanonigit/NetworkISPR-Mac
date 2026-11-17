@@ -1,0 +1,203 @@
+import SwiftUI
+import NetworkISPRCore
+
+struct RootView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        NavigationSplitView {
+            List(Destination.allCases, selection: $model.destination) { item in
+                Label(item.rawValue, systemImage: item.symbol).tag(item)
+            }
+            .navigationTitle("NetworkISPR Mac")
+            .safeAreaInset(edge: .bottom) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(model.capture.isRunning ? "キャプチャ中" : "解析停止中",
+                          systemImage: model.capture.isRunning ? "record.circle" : "pause.circle")
+                    Text("開発版 · Phase 1").font(.caption).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding()
+            }
+            .navigationSplitViewColumnWidth(min: 190, ideal: 210)
+        } detail: {
+            Group {
+                switch model.destination ?? .dashboard {
+                case .dashboard: DashboardView(model: model)
+                case .setup: SetupWizardView(model: model)
+                case .interfaces: InterfaceListView(model: model)
+                case .packets: PacketListView(model: model)
+                case .development: DevelopmentView()
+                }
+            }
+            .navigationTitle((model.destination ?? .dashboard).rawValue)
+            .toolbar {
+                ToolbarItemGroup {
+                    if model.isBusy || model.isRefreshing { ProgressView().controlSize(.small) }
+                    Button { Task { await model.refresh() } } label: { Label("再検出", systemImage: "arrow.clockwise") }
+                        .disabled(model.isRefreshing)
+                    Button { model.choosePCAP() } label: { Label("PCAPを開く", systemImage: "folder") }
+                        .disabled(model.isBusy || model.capture.isRunning)
+                    if model.capture.isRunning {
+                        Button(role: .destructive) { Task { await model.stop() } } label: {
+                            Label("解析を停止", systemImage: "stop.fill")
+                        }.keyboardShortcut(".", modifiers: [.command])
+                    }
+                }
+            }
+        }
+        .alert("操作を完了できません", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+            Button("閉じる", role: .cancel) { model.errorMessage = nil }
+        } message: { Text(model.errorMessage ?? "") }
+        .task {
+            await model.refresh()
+            var ticks = 0
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                await model.poll()
+                ticks += 1
+                if ticks % 10 == 0 { await model.refresh() }
+            }
+        }
+    }
+}
+
+struct DashboardView: View {
+    @Bindable var model: AppModel
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("機器の通信を、このMacで確認").font(.title2.bold())
+                    Text("iPhone USBを上流に、MacのWi-Fiへ検証機器を接続します。")
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 12) {
+                    topology("検証機器", symbol: "sensor", detail: "接続未検証")
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    topology("MacBook", symbol: "laptopcomputer", detail: "Wi-Fi共有 未確認")
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    topology("iPhone", symbol: "iphone", detail: usbStatus)
+                }
+                .padding(20).frame(maxWidth: .infinity)
+                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+
+                GroupBox("準備状況") {
+                    VStack(spacing: 0) {
+                        StatusRow(title: "iPhone USB", value: usbStatus, symbol: "cable.connector")
+                        Divider()
+                        StatusRow(title: "Wi-Fi", value: model.snapshot?.wifiInterfaces.map(\.name).joined(separator: ", ") ?? "検出中", symbol: "wifi")
+                        Divider()
+                        StatusRow(title: "共有・DHCP・NAT", value: "実機での疎通確認が必要", symbol: "point.3.connected.trianglepath.dotted")
+                        Divider()
+                        StatusRow(title: "現在のIPv4経路", value: model.snapshot?.primaryIPv4Interface ?? "未検出", symbol: "arrow.triangle.branch")
+                    }
+                }
+                HStack {
+                    Button("初回セットアップを確認") { model.destination = .setup }.buttonStyle(.borderedProminent)
+                    Text("ネットワーク設定は自動変更しません。").font(.callout).foregroundStyle(.secondary)
+                }
+
+                GroupBox("パケットキャプチャ") {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Picker("動作モード", selection: $model.mode) {
+                            ForEach(OperatingMode.allCases) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.segmented).disabled(model.capture.isRunning || model.isBusy)
+                        if model.mode == .capture {
+                            Picker("取得インターフェース", selection: $model.selectedInterface) {
+                                Text("選択してください").tag("")
+                                ForEach(model.snapshot?.interfaces ?? []) { item in
+                                    Text("\(item.displayName) (\(item.name))").tag(item.name)
+                                }
+                            }.disabled(model.capture.isRunning || model.isBusy)
+                            Toggle("選択した回線の対象機器を管理しているか、検証許可を得ています", isOn: $model.authorized)
+                                .disabled(model.capture.isRunning || model.isBusy)
+                            HStack {
+                                Button(model.capture.isRunning ? "キャプチャ中" : "Start Capture") { Task { await model.start() } }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(model.selectedInterface.isEmpty || !model.authorized || model.capture.isRunning || model.isBusy)
+                                if model.capture.isRunning { Button("解析を停止") { Task { await model.stop() } } }
+                            }
+                            Text("現在の利用者に取得権限がある回線で動作します。署名済みヘルパーは未導入です。共有の構築は別途確認が必要です。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Text(model.mode == .gateway
+                                 ? "Gateway Onlyの開始判定は実装中です。ウィザードで共有設定の手順を確認できます。"
+                                 : "InterceptはPhase 2で追加します。HTTP/HTTPS透過解析とpf設定はまだ実行しません。")
+                                .foregroundStyle(.secondary)
+                        }
+                    }.padding(8)
+                }
+                if model.capture.packetCount > 0 {
+                    StatusRow(title: "取得パケット", value: "\(model.capture.packetCount) / 保存 \(model.capture.files.count)ファイル", symbol: "waveform.path")
+                }
+                Text("開発版です。USB共有の自動検証・特権ヘルパー・透過プロキシ・AI・MCPは実装中です。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(28)
+        }
+    }
+
+    private var usbStatus: String {
+        guard let snapshot = model.snapshot else { return "検出中" }
+        return snapshot.iPhoneCandidates.isEmpty ? "未検出" : "候補: " + snapshot.iPhoneCandidates.map(\.name).joined(separator: ", ")
+    }
+
+    private func topology(_ title: String, symbol: String, detail: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 28)).foregroundStyle(.secondary)
+            Text(title).font(.headline)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity)
+    }
+}
+
+struct StatusRow: View {
+    let title: String
+    let value: String
+    let symbol: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Label(title, systemImage: symbol).frame(minWidth: 150, alignment: .leading)
+            Spacer(minLength: 16)
+            Text(value.isEmpty ? "未検出" : value).foregroundStyle(.secondary).textSelection(.enabled)
+        }.padding(10)
+    }
+}
+
+struct InterfaceListView: View {
+    @Bindable var model: AppModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("このMacで観測したインターフェース").font(.title2.bold())
+            Text("アドレスや回線の存在は、対象機器からのインターネット疎通を証明しません。")
+                .foregroundStyle(.secondary)
+            Table(model.snapshot?.interfaces ?? []) {
+                TableColumn("名前", value: \.name).width(min: 60, ideal: 80)
+                TableColumn("サービス", value: \.displayName)
+                TableColumn("種別") { Text($0.kind.rawValue) }.width(80)
+                TableColumn("リンク") { Text($0.isUp ? "稼働" : "停止") }.width(60)
+                TableColumn("IPアドレス") { Text($0.addresses.joined(separator: ", ")).textSelection(.enabled) }
+            }
+            if let date = model.snapshot?.observedAt { Text("最終観測: \(date.formatted())").font(.caption).foregroundStyle(.secondary) }
+        }.padding(24)
+    }
+}
+
+struct DevelopmentView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("完成版まで段階的に開発").font(.title2.bold())
+                Text("最終目標はPhase 7までの実用完成版です。現在のビルドはPhase 1の基盤です。")
+                GroupBox("このビルドで使える機能") {
+                    Text("実インターフェースの検出、4ステップの設定案内、取得権限がある回線のキャプチャ、classic PCAP保存・読込、IPv4/IPv6/TCP/UDPの基礎表示、Hex、32 MiBローテーション、256 MiB上限停止。")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                }
+                GroupBox("実装・実機検証が残る機能") {
+                    Text("iPhone USBの確実な識別、共有・DHCP/NAT疎通検証、署名済み特権ヘルパー、透過HTTP/HTTPS、通信編集、セキュリティ検証、AI、MCP、SQLite・暗号化、対応OSとM2での長時間試験、署名・公証。")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                }
+                Text("Internet Sharing、pf、ルート、CA、sudoersを変更する処理は、このビルドにはありません。")
+                    .foregroundStyle(.secondary)
+            }.padding(28)
+        }
+    }
+}

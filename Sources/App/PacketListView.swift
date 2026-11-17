@@ -1,0 +1,66 @@
+import SwiftUI
+
+struct PacketListView: View {
+    @Bindable var model: AppModel
+    @State private var selection: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.importedFile?.lastPathComponent ?? "パケット一覧").font(.title2.bold())
+                    Text(model.importedFile == nil
+                         ? "ライブ表示は最新200件・4 MiBまで。取得した全パケットは容量上限内でPCAPへ保存します。"
+                         : "オフラインPCAPの読込結果です。現在のネットワーク状態とは別です。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !model.capture.files.isEmpty { Button("保存ファイルを表示") { model.revealCapture() } }
+            }
+            if let message = model.importMessage { Text(message).font(.callout).foregroundStyle(.orange) }
+            if let warning = model.capture.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
+            HStack {
+                TextField("IP、ポート、プロトコル、番号で絞り込み", text: $model.filter)
+                    .textFieldStyle(.roundedBorder)
+                Text("\(model.visibleRows.count) 件").monospacedDigit().foregroundStyle(.secondary)
+            }
+            if model.rows.isEmpty {
+                ContentUnavailableView {
+                    Label("パケットはまだありません", systemImage: "waveform.path")
+                } description: { Text("PCAPを開くか、Dashboardで許可された回線のキャプチャを開始してください。") }
+                actions: {
+                    Button("PCAPを開く…") { model.choosePCAP() }.disabled(model.capture.isRunning || model.isBusy)
+                }
+            } else {
+                VSplitView {
+                    Table(model.visibleRows, selection: $selection) {
+                        TableColumn("No.") { Text("\($0.id)").monospacedDigit() }.width(55)
+                        TableColumn("時刻") { Text($0.packet.timestamp, format: .dateTime.hour().minute().second()).monospacedDigit() }.width(85)
+                        TableColumn("送信元", value: \.source)
+                        TableColumn("宛先", value: \.destination)
+                        TableColumn("Protocol") { Text($0.summary.protocolName) }.width(100)
+                        TableColumn("Bytes") { Text("\($0.packet.data.count)/\($0.packet.wireLength)").monospacedDigit() }.width(90)
+                    }.frame(minHeight: 180)
+                    ScrollView([.vertical, .horizontal]) {
+                        if let row = model.rows.first(where: { $0.id == selection }) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("#\(row.id) · \(row.summary.protocolName) · \(row.source) → \(row.destination)").font(.headline)
+                                if row.summary.isTruncated { Text("取得長不足、またはヘッダーに不正な値があります。").foregroundStyle(.orange) }
+                                Text(row.packet.hexDump).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                            }.padding()
+                        } else { Text("パケットを選ぶと詳細とHexを表示します。").foregroundStyle(.secondary).padding() }
+                    }.frame(minHeight: 160)
+                }
+            }
+            if model.importedFile == nil {
+                HStack {
+                    Text("取得 \(model.capture.packetCount) 件")
+                    Text("Kernel drops: \(model.capture.kernelDrops.map(String.init) ?? "未取得")")
+                    Text("Interface drops: \(model.capture.interfaceDrops.map(String.init) ?? "未取得")")
+                }.font(.caption).foregroundStyle(.secondary)
+                if let error = model.capture.statisticsError { Text("統計取得エラー: " + error).font(.caption).foregroundStyle(.orange) }
+            }
+        }.padding(24)
+        .onChange(of: model.revision) { selection = nil }
+    }
+}
