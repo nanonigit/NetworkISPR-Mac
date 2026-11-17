@@ -108,7 +108,7 @@ public enum PacketParser {
     private static func ipv6(_ bytes: [UInt8]) -> String {
         var output = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
         let converted = bytes.withUnsafeBytes { inet_ntop(AF_INET6, $0.baseAddress, &output, socklen_t(output.count)) }
-        return converted == nil ? "IPv6" : String(cString: output)
+        return converted == nil ? "IPv6" : String(decoding: output.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 }
 

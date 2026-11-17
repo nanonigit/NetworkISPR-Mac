@@ -25,7 +25,8 @@ public struct InterfaceObservation: Identifiable, Codable, Sendable, Equatable {
     public var hasUsableAddress: Bool {
         guard isUp else { return false }
         return addresses.contains { address in
-            let host = String(address.split(separator: "%")[0])
+            guard let first = address.split(separator: "%", omittingEmptySubsequences: false).first, !first.isEmpty else { return false }
+            let host = String(first)
             var v4 = in_addr()
             if inet_pton(AF_INET, host, &v4) == 1 {
                 let value = UInt32(bigEndian: v4.s_addr)
