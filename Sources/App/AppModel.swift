@@ -49,6 +49,7 @@ final class AppModel {
     var authorized = false
     var isBusy = false
     var isRefreshing = false
+    private var isChoosingFile = false
     var errorMessage: String?
     var importMessage: String?
     var importedFile: URL?
@@ -80,7 +81,7 @@ final class AppModel {
         do {
             snapshot = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
             if !capture.isRunning, !((snapshot?.interfaces ?? []).contains { $0.name == selectedInterface }) {
-                selectedInterface = snapshot?.bridgeCandidates.first?.name ?? snapshot?.wifiInterfaces.first?.name ?? ""
+                selectedInterface = ""
                 authorized = false
             }
         } catch { errorMessage = error.localizedDescription }
@@ -127,14 +128,19 @@ final class AppModel {
     }
 
     func choosePCAP() {
-        guard !capture.isRunning, !isBusy else { return }
+        guard !capture.isRunning, !isBusy, !isChoosingFile, let window = NSApp.keyWindow else { return }
         let panel = NSOpenPanel()
         panel.title = "classic PCAPを開く"
         panel.allowedContentTypes = [.data]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { await loadPCAP(url) }
+        panel.directoryURL = importedFile?.deletingLastPathComponent()
+        isChoosingFile = true
+        Task {
+            defer { isChoosingFile = false }
+            guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
+            await loadPCAP(url)
+        }
     }
 
     func loadPCAP(_ url: URL) async {

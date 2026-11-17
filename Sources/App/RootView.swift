@@ -108,6 +108,7 @@ struct DashboardView: View {
                                     Text("\(item.displayName) (\(item.name))").tag(item.name)
                                 }
                             }.disabled(model.capture.isRunning || model.isBusy)
+                                .onChange(of: model.selectedInterface) { model.authorized = false }
                             Toggle("選択した回線の対象機器を管理しているか、検証許可を得ています", isOn: $model.authorized)
                                 .disabled(model.capture.isRunning || model.isBusy)
                             HStack {

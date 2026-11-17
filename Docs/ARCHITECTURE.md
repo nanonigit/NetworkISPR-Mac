@@ -2,6 +2,16 @@
 
 状態: 初期案。Phase 0の証拠に基づいて確定する。
 
+## 現在の実装構成
+
+`Package.swift`はmacOS 14以降を対象とするSwift 6パッケージ。`NetworkISPRCore`ライブラリ、`NetworkISPR`ネイティブ実行ファイル、`CPcap`システムライブラリ、Unitテストで構成する。`Scripts/build-app.sh`がSwiftUI/AppKitバイナリを`.app`へ梱包し、開発用ad hoc署名を行う。
+
+Coreは`Sources/Core`に集約し、責務別のSwiftファイルに分離している。`NetworkDiscovery`はSystemConfiguration/getifaddrsを読み取る。`CaptureEngine` actorがlibpcapハンドル・保存ファイル・停止状態を所有し、20 ms間隔の有界取得処理を実行する。UIは500 ms間隔で有界プレビューを取得し、5秒間隔でネットワークを再検出する。
+
+`.app`は単一ウインドウのSwiftUI Sceneで、WebView・Electron・ブラウザのランタイムを含まない。AppKitはファイル選択・ファイル受渡し・Finder表示・安全な終了を仲介する。公開される開発者向け`--diagnostics`は読取専用で、製品利用に必須ではない。
+
+ヘルパー、pf書換え、Proxy、SQLite、AI、MCPは未実装。Coreの実装済み基盤と今後のモジュール案を区別する。
+
 ## モジュール
 
 | モジュール | 責務 |

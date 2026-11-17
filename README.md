@@ -14,7 +14,21 @@ Gateway／Capture MVPは中間到達点。HTTP/HTTPS解析、通信編集、セ�
 
 ## 現在の状態
 
-開発準備段階です。原仕様、完成条件、設計方針、実装計画を管理しています。動作するアプリ、ネットワーク共有、キャプチャ、署名付き配布はまだ実装・検証していません。
+Phase 1の基盤を実装中です。SwiftUIのネイティブ`.app`をビルド・起動し、実インターフェース検出、4ステップの設定案内、合成PCAPの読込・パケット一覧・Hex・フィルタ・不正ファイルのエラー表示を確認しています。ブラウザやElectronは使っていません。
+
+通常権限でのlibpcap取得、PCAP保存・ローテーション・上限停止も実装しましたが、このMacのBPF取得権限が不足しているためライブ取得は未検証です。iPhone USB共有の実機検証、特権ヘルパー、Gateway Onlyの開始判定、Intercept以降の機能、Developer ID署名・公証は残っています。Phase 1完了ではありません。
+
+## 開発版を起動する
+
+Xcodeで`Package.swift`を開くか、開発者向けに次のコマンドを使用します。完成版の利用者にターミナル操作を要求する設計ではありません。
+
+```sh
+bash Scripts/build-app.sh
+open 'build/NetworkISPR Mac.app'
+swift test
+```
+
+出力は`build/NetworkISPR Mac.app`です。ローカル開発用のad hoc署名であり、公証済み配布物ではありません。ファイルの「このアプリケーションで開く」からclassic PCAPを読み込めます。PCAPNG読込は未対応です。
 
 ## 対象環境
 
@@ -33,5 +47,8 @@ Gateway／Capture MVPは中間到達点。HTTP/HTTPS解析、通信編集、セ�
 - [セキュリティ方針](Docs/SECURITY.md)
 - [テスト計画](Docs/TEST_PLAN.md)
 - [ユーザーガイドの作成方針](Docs/USER_GUIDE.md)
+- [Phase 0の調査と実機の未検証項目](Docs/PHASE0_EVIDENCE.md)
+- [Lazywebの参考調査とUI方針](Docs/UI_DESIGN.md)
+- [テストと起動の確認結果](Docs/TEST_RESULTS.md)
 
 ネットワークの設定変更、証明書の信頼設定、特権ヘルパー導入は事前承認の対象です。対象機器の管理権限または検証許可を前提に開発します。

@@ -23,7 +23,7 @@ struct NetworkISPRApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("NetworkISPR Mac") {
+        Window("NetworkISPR Mac", id: "main") {
             RootView(model: model)
                 .frame(minWidth: 960, minHeight: 680)
         }
@@ -40,6 +40,11 @@ struct NetworkISPRApp: App {
 
 @MainActor
 final class ApplicationDelegate: NSObject, NSApplicationDelegate {
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first, url.isFileURL else { return }
+        Task { await AppModel.shared.loadPCAP(url) }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
