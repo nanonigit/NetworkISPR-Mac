@@ -2,6 +2,12 @@ import XCTest
 @testable import NetworkISPRCore
 
 final class NetworkReadinessTests: XCTestCase {
+    func testEmptyAndMalformedAddressesAreNotUsable() {
+        let interface = InterfaceObservation(name: "en8", displayName: "USB", kind: .ethernet,
+            addresses: ["", "%", "not an address", "0.0.0.0", "127.0.0.1", "::", "::1", "ff02::1"], isUp: true)
+        XCTAssertFalse(interface.hasUsableAddress)
+    }
+
     func testInterfaceNamesAreNotAssumed() {
         let usb = InterfaceObservation(name: "en17", displayName: "iPhone USB", kind: .ethernet,
                                        addresses: ["172.20.10.2"], isUp: true)
