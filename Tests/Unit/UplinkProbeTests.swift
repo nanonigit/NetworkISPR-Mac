@@ -1,7 +1,64 @@
 import XCTest
+import Darwin
 @testable import NetworkISPRCore
 
 final class UplinkProbeTests: XCTestCase {
+    func testProcessRunsSystemCurlWithoutNetwork() throws {
+        let result = try UplinkProbeProcess().run(arguments: ["--disable", "--version"])
+        XCTAssertEqual(result.status, 0)
+        XCTAssertTrue(result.output.hasPrefix("curl "))
+    }
+
+    func testCancelledProcessDoesNotLaunch() {
+        let worker = UplinkProbeProcess()
+        worker.cancel()
+        XCTAssertThrowsError(try worker.run(arguments: ["--disable", "--version"])) {
+            XCTAssertTrue($0 is CancellationError)
+        }
+    }
+
+    func testCancellationTerminatesInFlightCurlAgainstLocalSilentServer() async throws {
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(listener, 0)
+        guard listener >= 0 else { return }
+        defer { close(listener) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let bound = withUnsafePointer(to: &address) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        XCTAssertEqual(bound, 0)
+        XCTAssertEqual(listen(listener, 1), 0)
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        XCTAssertEqual(withUnsafeMutablePointer(to: &address) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(listener, $0, &size) }
+        }, 0)
+        let port = UInt16(bigEndian: address.sin_port)
+        let worker = UplinkProbeProcess()
+        let task = Task.detached {
+            try worker.run(arguments: ["--disable", "--noproxy", "*", "--silent", "--max-time", "10",
+                                       "http://127.0.0.1:" + String(port)])
+        }
+        defer { worker.cancel() }
+        var readiness = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+        guard poll(&readiness, 1, 3000) == 1 else {
+            worker.cancel()
+            _ = try? await task.value
+            XCTFail("curl did not connect to the loopback fixture")
+            return
+        }
+        let client = accept(listener, nil, nil)
+        guard client >= 0 else { XCTFail("accept failed"); return }
+        defer { close(client) }
+        worker.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled curl must throw after being reaped")
+        } catch { XCTAssertTrue(error is CancellationError) }
+    }
+
     private func interface(name: String = "en42", addresses: [String] = ["192.0.2.3"], up: Bool = true) -> InterfaceObservation {
         InterfaceObservation(name: name, displayName: "iPhone USB", kind: .ethernet, addresses: addresses,
                              isUp: up, usbHardware: USBHardwareEvidence(vendorID: 0x05ac, productName: "iPhone"))
