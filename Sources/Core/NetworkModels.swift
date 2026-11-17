@@ -82,8 +82,14 @@ public struct NetworkSnapshot: Codable, Sendable {
 
     /// A label is a hint, not a hardware identity or an Internet connectivity test.
     public var iPhoneCandidates: [InterfaceObservation] {
-        interfaces.filter { $0.kind == .ethernet && ($0.usbHardware?.isAppleMobileDeviceHint == true
-            || $0.displayName.localizedCaseInsensitiveContains("iPhone")) }
+        interfaces.filter { interface in
+            guard interface.kind == .ethernet else { return false }
+            if let hardware = interface.usbHardware {
+                guard hardware.vendorID == 0x05ac else { return false }
+                if !hardware.productName.isEmpty { return hardware.isAppleMobileDeviceHint }
+            }
+            return interface.displayName.localizedCaseInsensitiveContains("iPhone")
+        }
     }
     public var wifiInterfaces: [InterfaceObservation] { interfaces.filter { $0.kind == .wifi } }
     public var bridgeCandidates: [InterfaceObservation] { interfaces.filter { $0.kind == .bridge } }
