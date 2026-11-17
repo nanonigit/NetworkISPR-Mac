@@ -1,0 +1,54 @@
+import XCTest
+@testable import NetworkISPRCore
+
+final class LocalizationTests: XCTestCase {
+    func testExplicitLanguageOverridesSystemPreference() {
+        XCTAssertEqual(Localization(language: .english, preferredLanguages: ["ja-JP"]).text("再検出"), "Refresh")
+        XCTAssertEqual(Localization(language: .japanese, preferredLanguages: ["en-US"]).text("再検出"), "再検出")
+    }
+
+    func testSystemLanguageUsesFirstSupportedLanguageAndEnglishFallback() {
+        XCTAssertEqual(Localization(language: .system, preferredLanguages: ["fr", "ja-JP"]).resolvedLanguage, .japanese)
+        XCTAssertEqual(Localization(language: .system, preferredLanguages: ["en-GB", "ja"]).resolvedLanguage, .english)
+        XCTAssertEqual(Localization(language: .system, preferredLanguages: ["fr"]).resolvedLanguage, .english)
+    }
+
+    func testFormattingRetainsObservationArguments() {
+        XCTAssertEqual(Localization(language: .english).format("USB回線候補: %@", "en27"), "USB candidates: en27")
+        XCTAssertEqual(Localization(language: .japanese).format("USB回線候補: %@", "en27"), "USB回線候補: en27")
+    }
+
+    func testUnknownTextIsNotTranslatedAsTrafficContent() {
+        XCTAssertEqual(Localization(language: .english).text("device.example.test"), "device.example.test")
+    }
+
+    func testPreferencePersistsWithoutChangingSystemLanguages() throws {
+        let name = "NetworkISPRLocalizationTest-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = LanguagePreferences(defaults: defaults)
+        XCTAssertEqual(store.language, .system)
+        store.setLanguage(.english)
+        XCTAssertEqual(LanguagePreferences(defaults: defaults).language, .english)
+        XCTAssertNil(defaults.object(forKey: "AppleLanguages"))
+        defaults.set("unsupported", forKey: LanguagePreferences.key)
+        XCTAssertEqual(store.language, .system)
+    }
+
+    func testJapaneseAndEnglishCatalogsHaveMatchingNonemptyKeysAndPlaceholders() throws {
+        let english = try Localization.catalog(for: .english)
+        let japanese = try Localization.catalog(for: .japanese)
+        XCTAssertGreaterThan(english.count, 100)
+        XCTAssertEqual(Set(english.keys), Set(japanese.keys))
+        for key in english.keys {
+            let en = try XCTUnwrap(english[key])
+            let ja = try XCTUnwrap(japanese[key])
+            XCTAssertFalse(en.isEmpty, key)
+            XCTAssertFalse(ja.isEmpty, key)
+            for placeholder in ["%@", "%lld"] {
+                XCTAssertEqual(en.components(separatedBy: placeholder).count,
+                               ja.components(separatedBy: placeholder).count, key)
+            }
+        }
+    }
+}
