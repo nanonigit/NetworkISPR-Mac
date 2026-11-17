@@ -1,0 +1,35 @@
+# Build products and local tooling
+.build/
+.swiftpm/
+DerivedData/
+build/
+.DS_Store
+.codegraph/
+xcuserdata/
+*.xcuserstate
+.venv/
+__pycache__/
+
+# Secrets, signing materials, and captured traffic
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.key
+*.pem
+*.mobileprovision
+*.pcap
+*.pcapng
+*.har
+*.mitm
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+Captures/
+Sessions/
+Reports/
+
+# Reviewed, synthetic fixtures can be tracked explicitly
+!Tests/Fixtures/
