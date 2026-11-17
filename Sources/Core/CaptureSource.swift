@@ -1,0 +1,100 @@
+import Foundation
+import CPcap
+
+struct CaptureFrame: Sendable {
+    let timestamp: Date
+    let wireLength: UInt32
+    let data: Data
+}
+
+struct CaptureStatistics: Sendable {
+    let kernelDrops: UInt32
+    let interfaceDrops: UInt32
+}
+
+/// Instances are created by a factory inside CaptureEngine and never leave that actor.
+protocol CaptureSource: AnyObject {
+    var linkType: Int32 { get }
+    var warning: String? { get }
+    func next() throws -> CaptureFrame?
+    func statistics() throws -> CaptureStatistics
+    func close()
+}
+
+/// The file boundary is separate so disk-full and flush failures can be injected without raw capture.
+protocol CaptureSink: AnyObject {
+    var bytesWritten: UInt64 { get }
+    func append(_ packet: CapturedPacket) throws
+    func close() throws
+}
+
+extension PCAPWriter: CaptureSink {}
+
+struct CaptureLimits: Sendable {
+    var fileBytes: UInt64 = 32 * 1024 * 1024
+    var sessionBytes: UInt64 = 256 * 1024 * 1024
+}
+
+/// The only raw libpcap owner. Cleanup is idempotent, including failed initialization and deinit.
+final class LiveCaptureSource: CaptureSource {
+    private var handle: OpaquePointer?
+    let linkType: Int32
+    let warning: String?
+
+    init(interface: String) throws {
+        var buffer = [CChar](repeating: 0, count: Int(PCAP_ERRBUF_SIZE))
+        // No promiscuous mode or interface/network configuration changes.
+        guard let opened = pcap_open_live(interface, 262144, 0, 100, &buffer) else {
+            throw CaptureFileError.invalid("キャプチャを開始できません: \(text(buffer))\n現在の利用者にBPF取得権限がない場合、署名済みヘルパーの導入が必要です（本ビルドでは未導入）。")
+        }
+        let notice = text(buffer)
+        guard pcap_setnonblock(opened, 1, &buffer) == 0 else {
+            pcap_close(opened)
+            throw CaptureFileError.invalid("非同期キャプチャの準備に失敗しました: \(text(buffer))")
+        }
+        let detectedLink = pcap_datalink(opened)
+        guard detectedLink >= 0 else {
+            pcap_close(opened)
+            throw CaptureFileError.invalid("キャプチャのリンク形式を取得できません。")
+        }
+        handle = opened
+        linkType = detectedLink
+        warning = notice.isEmpty ? nil : notice
+    }
+
+    func next() throws -> CaptureFrame? {
+        guard let handle else { throw CaptureFileError.invalid("キャプチャは停止しています。") }
+        var header: UnsafeMutablePointer<pcap_pkthdr>?
+        var bytes: UnsafePointer<UInt8>?
+        let code = pcap_next_ex(handle, &header, &bytes)
+        if code == 0 { return nil }
+        guard code == 1, let header, let bytes else {
+            throw CaptureFileError.invalid("取得が停止しました (\(code)): \(String(cString: pcap_geterr(handle)))")
+        }
+        let info = header.pointee
+        guard info.caplen <= 262144, info.caplen <= info.len else {
+            throw CaptureFileError.invalid("キャプチャ長が不正なため停止しました。")
+        }
+        return CaptureFrame(timestamp: Date(timeIntervalSince1970: Double(info.ts.tv_sec) + Double(info.ts.tv_usec) / 1e6),
+                            wireLength: info.len, data: Data(bytes: bytes, count: Int(info.caplen)))
+    }
+
+    func statistics() throws -> CaptureStatistics {
+        guard let handle else { throw CaptureFileError.invalid("キャプチャは停止しています。") }
+        var value = pcap_stat()
+        guard pcap_stats(handle, &value) == 0 else {
+            throw CaptureFileError.invalid(String(cString: pcap_geterr(handle)))
+        }
+        return CaptureStatistics(kernelDrops: value.ps_drop, interfaceDrops: value.ps_ifdrop)
+    }
+
+    func close() {
+        if let handle { pcap_close(handle); self.handle = nil }
+    }
+
+    deinit { close() }
+}
+
+private func text(_ buffer: [CChar]) -> String {
+    String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+}
