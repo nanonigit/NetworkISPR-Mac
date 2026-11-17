@@ -12,6 +12,6 @@ let package = Package(
         .systemLibrary(name: "CPcap", path: "Sources/CPcap"),
         .target(name: "NetworkISPRCore", dependencies: ["CPcap"], path: "Sources/Core"),
         .executableTarget(name: "NetworkISPRApp", dependencies: ["NetworkISPRCore"], path: "Sources/App"),
-        .testTarget(name: "NetworkISPRCoreTests", dependencies: ["NetworkISPRCore"], path: "Tests/Unit")
+        .testTarget(name: "NetworkISPRCoreTests", dependencies: ["NetworkISPRCore", "CPcap"], path: "Tests/Unit")
     ]
 )
