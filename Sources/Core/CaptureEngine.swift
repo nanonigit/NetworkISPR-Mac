@@ -31,7 +31,7 @@ public actor CaptureEngine {
     private let automaticPolling: Bool
 
     public init() {
-        sourceFactory = { try LiveCaptureSource(interface: $0) }
+        sourceFactory = { try PcapCaptureSource(interface: $0) }
         sinkFactory = { try PCAPWriter(url: $0, linkType: $1) }
         limits = CaptureLimits()
         automaticPolling = true

@@ -36,12 +36,12 @@ struct CaptureLimits: Sendable {
 }
 
 /// The only raw libpcap owner. Cleanup is idempotent, including failed initialization and deinit.
-final class LiveCaptureSource: CaptureSource {
+final class PcapCaptureSource: CaptureSource {
     private var handle: OpaquePointer?
     let linkType: Int32
     let warning: String?
 
-    init(interface: String) throws {
+    convenience init(interface: String) throws {
         var buffer = [CChar](repeating: 0, count: Int(PCAP_ERRBUF_SIZE))
         // No promiscuous mode or interface/network configuration changes.
         guard let opened = pcap_open_live(interface, 262144, 0, 100, &buffer) else {
@@ -52,6 +52,11 @@ final class LiveCaptureSource: CaptureSource {
             pcap_close(opened)
             throw CaptureFileError.invalid("非同期キャプチャの準備に失敗しました: \(text(buffer))")
         }
+        try self.init(takingOwnershipOf: opened, warning: notice.isEmpty ? nil : notice)
+    }
+
+    /// Consumes a libpcap handle, including on failure. Offline handles allow independent native format tests.
+    init(takingOwnershipOf opened: OpaquePointer, warning: String? = nil) throws {
         let detectedLink = pcap_datalink(opened)
         guard detectedLink >= 0 else {
             pcap_close(opened)
@@ -59,7 +64,7 @@ final class LiveCaptureSource: CaptureSource {
         }
         handle = opened
         linkType = detectedLink
-        warning = notice.isEmpty ? nil : notice
+        self.warning = warning
     }
 
     func next() throws -> CaptureFrame? {
