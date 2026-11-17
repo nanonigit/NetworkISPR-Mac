@@ -90,7 +90,7 @@ public enum UplinkProbe {
 }
 
 /// All access to launch/cancel state is locked; the worker exclusively drains the fixed, small write-out.
-private final class UplinkProbeProcess: @unchecked Sendable {
+final class UplinkProbeProcess: @unchecked Sendable {
     private let lock = NSLock()
     private let process = Process()
     private var cancelled = false
@@ -104,6 +104,8 @@ private final class UplinkProbeProcess: @unchecked Sendable {
 
     func run(arguments: [String]) throws -> (status: Int32, output: String) {
         let output = Pipe()
+        lock.lock()
+        if cancelled { lock.unlock(); throw CancellationError() }
         process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
         process.arguments = arguments
         // Do not inherit proxies, custom CA bundles, SSL key logging, or user curl configuration.
@@ -111,8 +113,6 @@ private final class UplinkProbeProcess: @unchecked Sendable {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        lock.lock()
-        if cancelled { lock.unlock(); throw CancellationError() }
         do { try process.run() } catch { lock.unlock(); throw error }
         lock.unlock()
         process.waitUntilExit()

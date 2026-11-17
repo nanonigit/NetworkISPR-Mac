@@ -18,6 +18,8 @@ Phase 1の基盤を実装中です。SwiftUIのネイティブ`.app`をビルド
 
 通常権限でのlibpcap取得、PCAP保存・ローテーション・上限停止も実装しましたが、このMacのBPF取得権限が不足しているためライブ取得は未検証です。iPhone USBを指定したIPv4 HTTPS疎通（HTTP 200）は実機で確認しました。対象機器からWi-Fi AP経由の疎通、特権ヘルパー、Gateway Onlyの開始判定、Intercept以降の機能、Developer ID署名・公証は残っています。Phase 1完了ではありません。
 
+ウィザードからUSB候補を選択しIPv4 HTTPSを試験する機能を追加しました。アプリ内の実iPhone成功は、現在のUSB未接続が解消後に確認します。以前の手動試験とは区別します。
+
 日本語／英語／システムに合わせる表示切替を実装し、即時反映・再起動後の保持・英語エラー表示を実アプリで確認しました。OS標準メニューや外部ライブラリの診断文はOS・ライブラリ側の言語です。
 
 ## 開発版を起動する
@@ -44,6 +46,7 @@ swift test
 - [開発ゴールと完成条件](Docs/GOAL.md)
 - [ユーザー提供の原仕様](Docs/MASTER_PROMPT.md)
 - [要件](Docs/REQUIREMENTS.md)
+- [USB上流疎通試験の設計](Docs/UPLINK_VERIFICATION.md)
 - [アーキテクチャ方針](Docs/ARCHITECTURE.md)
 - [実装計画](Docs/IMPLEMENTATION_PLAN.md)
 - [セキュリティ方針](Docs/SECURITY.md)

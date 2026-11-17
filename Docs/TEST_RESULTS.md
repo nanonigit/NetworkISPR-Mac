@@ -4,9 +4,9 @@
 
 ## 自動テスト
 
-`swift test --enable-code-coverage`: **61件、失敗0**。
+`swift test --enable-code-coverage`: **71件、失敗0**。
 
-NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 6。
+NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 6、UplinkProbe 10。
 
 取得元・保存先を分離し、上限に全ヘッダーを含める計算、ローテーション、停止・取得・保存失敗、統計取得失敗、プレビュー上限を検証。PCAPWriter出力を実libpcapと独立したtcpdumpで読めることを確認。ライブ取得成功の証拠とは分ける。USBの非Appleベンダーと表示名の矛盾もテストした。言語解決・設定保持・カタログキー/書式一致を検証。
 
@@ -25,8 +25,9 @@ Swift生成のcodecov JSONでCoreのみ集計。UIの手動確認は加算しな
 | NetworkModels | 99 / 100 |
 | PCAP | 108 / 114 |
 | PacketParser | 127 / 133 |
-| USBRegistryDiscovery | 39 / 43 |
-| Core合計 | **665 / 735 (90.5%)** |
+| USBRegistryDiscovery | 33 / 43 |
+| UplinkProbe | 87 / 123 |
+| Core合計 | **746 / 858 (86.9%)** |
 
 通常権限でのライブ取得成功と長時間負荷は未検証。
 
@@ -72,3 +73,13 @@ Wi-Fi AP、対象端末のDHCP/DNS/NAT、全モード切替、ライブキャプ
 - 言語設定専用ウインドウ、全画面のlight/high contrast、macOS 14での日英表示は未検証。
 
 コードレビュー: 高優先度の指摘なし。SwiftPM実行ファイル直接起動では固定UI翻訳が揃わない制約をREADMEへ記載。日英UIの検証対象はbuild-app.shで梱包した.app。
+
+## アプリ内USB疎通試験の追加
+
+UplinkProbeの判定7件と実プロセス3件を追加。固定HTTPS・明示的回線指定、HTTP/TLS/送信元の照合、試験中の回線変化、60秒の失効を検証。OSのcurlを外部通信なしで起動し、起動前キャンセルと、127.0.0.1の無応答テストサーバーへ接続中のキャンセルを確認。キャンセル後の回収を3秒以内とし、curlの自然な10秒タイムアウトで誤って合格しない。
+
+CUAで梱包.appの新しい試験選択・説明・未接続時の無効ボタンを日英で確認。darkの日本語画面を視認。今回はUSB候補がなく、macOSもiPhone USB「未接続」を表示しているため、アプリ内での実iPhone HTTPS成功、UIの試験中キャンセル・終了は未検証。以前の手動USB HTTPS成功は履歴として保持し、現在の成功表示へ転用しない。
+
+共有設定は読み取りのみ確認: Internet Sharingオフ、共有元Wi-Fi、共有先全て未選択。iPhone USBは共有元の候補に存在。変更なし。
+
+追加コードレビューで確実な本番不具合の指摘なし。キャンセルテストの時間制約不足を指摘され、3秒以内の検証を追加して71件GREENを確認した。

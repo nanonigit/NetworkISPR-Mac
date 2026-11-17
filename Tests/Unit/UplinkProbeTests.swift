@@ -52,11 +52,14 @@ final class UplinkProbeTests: XCTestCase {
         let client = accept(listener, nil, nil)
         guard client >= 0 else { XCTFail("accept failed"); return }
         defer { close(client) }
+        let cancelledAt = ContinuousClock.now
         worker.cancel()
         do {
             _ = try await task.value
             XCTFail("Cancelled curl must throw after being reaped")
         } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertLessThan(cancelledAt.duration(to: .now), .seconds(3),
+                          "Cancellation must reap curl before its natural 10-second timeout")
     }
 
     private func interface(name: String = "en42", addresses: [String] = ["192.0.2.3"], up: Bool = true) -> InterfaceObservation {

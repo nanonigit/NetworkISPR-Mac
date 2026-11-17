@@ -65,8 +65,42 @@ final class AppModel {
     var sharingUserConfirmed = false
     var clientUserConfirmed = false
     var filter = ""
+    var selectedUplink = ""
+    var uplinkEvidence: UplinkProbeEvidence?
+    var uplinkError: String?
+    var isProbingUplink = false
+    private var uplinkTask: Task<Void, Never>?
+    private var observationTime = Date()
     private let engine = CaptureEngine()
     private var lastPreviewNumber: Int?
+
+    var currentUplinkEvidence: UplinkProbeEvidence? {
+        guard let evidence = uplinkEvidence, let snapshot,
+              evidence.isCurrent(in: snapshot, at: observationTime) else { return nil }
+        return evidence
+    }
+
+    func verifyUplink() {
+        guard !isProbingUplink, !selectedUplink.isEmpty else { return }
+        isProbingUplink = true
+        uplinkError = nil
+        uplinkEvidence = nil
+        let name = selectedUplink
+        uplinkTask = Task {
+            defer { isProbingUplink = false; uplinkTask = nil }
+            do {
+                let evidence = try await UplinkProbe.verify(interfaceName: name)
+                try Task.checkCancellation()
+                uplinkEvidence = evidence
+                await refresh()
+                observationTime = Date()
+            } catch is CancellationError {
+                uplinkError = localization.text("USBの疎通試験をキャンセルしました。")
+            } catch { uplinkError = error.localizedDescription }
+        }
+    }
+
+    func cancelUplinkProbe() { uplinkTask?.cancel() }
 
     var visibleRows: [PacketRow] {
         guard !filter.isEmpty else { return rows }
@@ -87,6 +121,9 @@ final class AppModel {
         defer { isRefreshing = false }
         do {
             snapshot = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
+            if !(snapshot?.iPhoneCandidates.contains { $0.name == selectedUplink } ?? false) {
+                selectedUplink = ""
+            }
             if !capture.isRunning, !((snapshot?.interfaces ?? []).contains { $0.name == selectedInterface }) {
                 selectedInterface = ""
                 authorized = false
@@ -95,6 +132,7 @@ final class AppModel {
     }
 
     func poll() async {
+        observationTime = Date()
         let previous = capture
         capture = await engine.status()
         if capture.isRunning || previous.isRunning || capture.packetCount != previous.packetCount {
@@ -129,6 +167,9 @@ final class AppModel {
     }
 
     func stop() async {
+        let activeProbe = uplinkTask
+        activeProbe?.cancel()
+        await activeProbe?.value
         do { try await engine.stop() }
         catch { errorMessage = localization.format("保存終了エラー: %@", error.localizedDescription) }
         await poll()

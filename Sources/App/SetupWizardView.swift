@@ -38,6 +38,32 @@ struct SetupWizardView: View {
                         Text("未検出の場合はデータ通信対応ケーブル、iPhoneのロック解除、信頼確認を確認して再検出してください。候補の情報だけではテザリング疎通を確認できません。")
                             .foregroundStyle(.secondary)
                         Button("接続を再検出") { Task { await model.refresh() } }.disabled(model.isRefreshing)
+                        Divider()
+                        Picker("試験するUSB回線", selection: $model.selectedUplink) {
+                            Text("回線を選択").tag("")
+                            ForEach(candidates) { Text(verbatim: $0.name + " · " + $0.displayName).tag($0.name) }
+                        }.disabled(model.isProbingUplink)
+                        Text("AppleのHTTPSページに1回接続します。モバイル通信を使用します。ネットワーク設定は変更しません。")
+                            .font(.callout).foregroundStyle(.secondary)
+                        HStack {
+                            Button("USBの疎通を確認") { model.verifyUplink() }
+                                .disabled(model.selectedUplink.isEmpty || model.isProbingUplink)
+                            if model.isProbingUplink {
+                                ProgressView().controlSize(.small)
+                                Button("キャンセル") { model.cancelUplinkProbe() }
+                            }
+                        }
+                        if let evidence = model.currentUplinkEvidence {
+                            Label(model.localization.format("%@: IPv4 HTTPSを確認（%@）", evidence.interface.name,
+                                evidence.checkedAt.formatted(.dateTime.locale(model.localization.locale))), systemImage: "checkmark.circle")
+                                .foregroundStyle(.green)
+                        } else if model.uplinkEvidence != nil {
+                            Text("前回のUSB試験結果は期限切れ、または回線の状態が変わりました。再試験してください。")
+                                .foregroundStyle(.secondary)
+                        }
+                        if let error = model.uplinkError { Text(verbatim: error).foregroundStyle(.orange) }
+                        Text("この試験はMacからのIPv4 HTTPSのみを確認します。USB経由のDNS、Wi-Fi共有、対象機器の通信は別途検証が必要です。")
+                            .font(.caption).foregroundStyle(.secondary)
                     case 1:
                         Text("macOSのインターネット共有を設定します").font(.headline)
                         Text("「システム設定 → 一般 → 共有 → インターネット共有」で、共有元にiPhone USB、共有先にWi-Fiを選択します。Wi-Fiのネットワーク名とパスワードを設定し、共有を有効にしてください。")

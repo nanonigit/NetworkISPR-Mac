@@ -147,6 +147,9 @@ struct DashboardView: View {
     }
 
     private var usbStatus: String {
+        if let evidence = model.currentUplinkEvidence {
+            return model.localization.format("IPv4 HTTPS確認済み: %@", evidence.interface.name)
+        }
         guard let snapshot = model.snapshot else { return model.localization.text("検出中") }
         return snapshot.iPhoneCandidates.isEmpty ? model.localization.text("未検出")
             : model.localization.format("候補: %@", snapshot.iPhoneCandidates.map(\.name).joined(separator: ", "))

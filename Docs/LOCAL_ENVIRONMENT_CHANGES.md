@@ -17,3 +17,7 @@ Wi-Fi、Internet Sharing、pf、ルート優先順位、CA信頼、sudoers、ヘ
 動的に検出したiPhone USBのBSD名を使用し、`curl -4 --noproxy '*' --interface <検出したUSB名>`でAppleのHTTPS成功ページへ接続した。接続元IPがUSB回線のDHCP取得アドレスと一致し、HTTP 200、TLS証明書検証結果0を確認した。
 
 これは **Mac → USB → iPhone → InternetのIPv4 HTTPS疎通** の証拠。名前解決がUSBのDNSへ限定されたという証拠、Wi-Fi AP経由の対象機器の疎通、ライブキャプチャ、IPv6疎通、アプリ内の自動疎通検証が完了した証拠にはしない。
+
+## 後続の再確認
+
+同日の後続検証ではiPhone USBがmacOSで未接続、アプリでも候補なしだった。以前のHTTPS成功はその時点の証拠であり現在の疎通を保証しない。利用者へ再接続を依頼中。Internet Sharingはオフ、共有元Wi-Fi、共有先未選択を読み取り確認し、変更しなかった。
