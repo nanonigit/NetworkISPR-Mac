@@ -37,7 +37,7 @@ final class DiscoveryCaptureTests: XCTestCase {
             try await engine.start(interface: "lo0", directory: FileManager.default.temporaryDirectory, authorized: false)
             XCTFail("Capture must require scope confirmation")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("許可"))
+            XCTAssertEqual(error.localizedDescription, Localization.current.text("管理権限または検証許可のある対象であることを確認してください。"))
         }
     }
 }

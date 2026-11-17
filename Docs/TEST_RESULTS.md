@@ -4,29 +4,31 @@
 
 ## 自動テスト
 
-`swift test --enable-code-coverage`を実行。**26件、失敗0**。
+`swift test --enable-code-coverage`: **61件、失敗0**。
 
-- NetworkReadinessTests: 7件。名前固定を避けた分類、USB候補・任意ブリッジを共有成功としない判定、リンクローカル、不正・空アドレス、サービス名の誤判定防止。
-- PacketParserTests: 9件。Ethernet/IPv4/IPv6/UDP/VLAN、短いフレーム、不正IPv4長、初期以外の断片、Ethernetパディング、未対応リンク・IPv6拡張ヘッダーの明示。
-- PCAPTests: 6件。時刻・元長・バイト列の往復、不正入力、PCAPNG未対応、読込上限、既存ファイル保護、取得長と元長の検証。
-- DiscoveryCaptureTests: 4件。現在のインターフェースの重複なし検出、停止の冪等性、存在しない回線の拒否、検証許可なしの拒否。
+NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 6。
 
-新規Core型とDiscovery/Capture型の未実装によるcompile REDを記録し、各実装後にGREENを確認。レビュー中に見つかった空アドレスの添字クラッシュも実行でREDを再現し、修正後のGREENを確認した。履歴は開発ブランチに保持。
+取得元・保存先を分離し、上限に全ヘッダーを含める計算、ローテーション、停止・取得・保存失敗、統計取得失敗、プレビュー上限を検証。PCAPWriter出力を実libpcapと独立したtcpdumpで読めることを確認。ライブ取得成功の証拠とは分ける。USBの非Appleベンダーと表示名の矛盾もテストした。言語解決・設定保持・カタログキー/書式一致を検証。
+
+未実装によるcompile REDと実行時REDを履歴に保存し、実装・修正後GREENを確認した。
 
 ### 行カバレッジ
 
-Swiftが生成した`.build/out/Products/Debug/codecov/NetworkISPR.json`を確認。テストでリンクしたCoreファイルのみ集計し、UIの手動操作をこの数値に加算していない。
+Swift生成のcodecov JSONでCoreのみ集計。UIの手動確認は加算しない。
 
-| 対象 | 実行行 / 対象行 | 割合 |
-| --- | --- | --- |
-| NetworkDiscovery | 84 / 88 | 95.5% |
-| NetworkModels | 73 / 74 | 98.6% |
-| PCAP | 103 / 114 | 90.4% |
-| PacketParser | 103 / 133 | 77.4% |
-| CaptureEngine | 28 / 151 | 18.5% |
-| Core合計 | 391 / 560 | 69.8% |
+| 対象 | 実行行 / 対象行 |
+| --- | --- |
+| CaptureEngine | 125 / 148 |
+| CaptureSource | 36 / 58 |
+| Localization | 42 / 45 |
+| NetworkDiscovery | 89 / 94 |
+| NetworkModels | 99 / 100 |
+| PCAP | 108 / 114 |
+| PacketParser | 127 / 133 |
+| USBRegistryDiscovery | 39 / 43 |
+| Core合計 | **665 / 735 (90.5%)** |
 
-80%目標は未達。ライブ取得の成功、統計、ローテーション、容量・書込・取得エラーはドライバー分離による自動テストと、権限を備えた実機の両方で追加検証する必要がある。
+通常権限でのライブ取得成功と長時間負荷は未検証。
 
 ## ビルドと梱包
 
@@ -53,12 +55,20 @@ CUAでネイティブ`.app`を起動し、以下を観測した。
 | 不正PCAP受渡し | 「PCAPが途中で切れています」を表示し、直前のデータを保持 |
 | 外観 | 現在のdark外観でレイアウトを視認。light/high contrastは未検証 |
 
-合成PCAPは文書用IP `192.0.2.1` と `198.51.100.2` を使った82 bytesの人工データで、実通信の証拠ではない。独立した`tcpdump -nn -r`で同じUDPのエンドポイント・時刻・長さを確認した。これはUI読込用フィクスチャの照合であり、PCAPWriterが生成したファイルの独立検証は今後追加する。
+合成PCAPは文書用IP `192.0.2.1` と `198.51.100.2` を使った82 bytesの人工データで、実通信の証拠ではない。独立した`tcpdump -nn -r`で同じUDPのエンドポイント・時刻・長さを確認した。PCAPWriterが生成したファイルの独立検証もPcapSourceTestsで追加した。
 
 標準ファイル選択のGo Toを自動操作した際、隠しビルドフォルダへ移動できなかった。フォルダを順に選択すると読込できた。原因は未確定で、アプリ内ファイル選択全体の失敗とは扱わない。テストで変更した隠しファイルの表示は戻した。
 
 ## 未実施・未達
 
-実iPhone USB回線、Wi-Fi AP、対象端末のDHCP/DNS/NAT、全モード切替、ライブキャプチャ、停止後の共有継続、pf適用・競合・復旧、ヘルパー登録・署名認証、ディスク枯渇、256 MiB上限・32 MiBローテーション、8時間負荷、macOS 14、M2/16GB、Developer ID署名・公証は未検証。
+Wi-Fi AP、対象端末のDHCP/DNS/NAT、全モード切替、ライブキャプチャ、停止後の共有継続、pf適用・競合・復旧、ヘルパー登録・署名認証、実ディスク枯渇、実環境での256 MiB上限・32 MiBローテーション、8時間負荷、macOS 14、M2/16GB、Developer ID署名・公証は未検証。
 
 本ビルドの通常実行経路はpf・ルート・Internet Sharing・sudoers・CA信頼を変更しない。クラッシュ復旧や変更後の安全な復元を実証したという意味ではない。現在の環境不足はPHASE0_EVIDENCE.mdに記録。
+
+## 追加の実機確認
+
+- iPhone USB: 承認済み設定変更後にDHCP取得。USBを指定したIPv4 HTTPSがHTTP 200、TLS検証0、接続元がUSBのアドレスと一致。詳細はLOCAL_ENVIRONMENT_CHANGES.md。対象端末からの経路は未検証。
+- 日英: 日本語から英語へ即時切替しDashboard、Setup Wizard、Packetsを観測。再起動後も英語を保持。不正PCAPで英語のエラーを表示。最後に日本語へ戻した。ウインドウタイトルも選択言語になることを確認。OS標準メニュー・外部診断文はOS・ライブラリ側の言語。
+- 言語設定専用ウインドウ、全画面のlight/high contrast、macOS 14での日英表示は未検証。
+
+コードレビュー: 高優先度の指摘なし。SwiftPM実行ファイル直接起動では固定UI翻訳が揃わない制約をREADMEへ記載。日英UIの検証対象はbuild-app.shで梱包した.app。

@@ -40,6 +40,10 @@ struct PacketRow: Identifiable {
 @Observable @MainActor
 final class AppModel {
     static let shared = AppModel()
+    var language = LanguagePreferences().language {
+        didSet { LanguagePreferences().setLanguage(language) }
+    }
+    var localization: Localization { Localization(language: language) }
     var destination: Destination? = .dashboard
     var snapshot: NetworkSnapshot?
     var capture = CaptureStatus()
@@ -51,7 +55,10 @@ final class AppModel {
     var isRefreshing = false
     private var isChoosingFile = false
     var errorMessage: String?
-    var importMessage: String?
+    private var importHasMore = false
+    var importMessage: String? {
+        importHasMore ? localization.text("表示上限（2000件または32 MiB）まで読み込みました。残りのパケットがあります。") : nil
+    }
     var importedFile: URL?
     var revision = 0
     var wizardStep = 0
@@ -102,9 +109,9 @@ final class AppModel {
     func start() async {
         guard !isBusy, !capture.isRunning else { return }
         guard mode == .capture else {
-            errorMessage = mode == .gateway
+            errorMessage = localization.text(mode == .gateway
                 ? "共有の自動検証は実装中です。Setup Wizardから設定手順を確認してください。"
-                : "透過プロキシとpfの適用はPhase 2で実装します。現在はCaptureのみ利用できます。"
+                : "透過プロキシとpfの適用はPhase 2で実装します。現在はCaptureのみ利用できます。")
             return
         }
         isBusy = true
@@ -112,7 +119,7 @@ final class AppModel {
         do {
             try await engine.start(interface: selectedInterface, directory: saveDirectory, authorized: authorized)
             importedFile = nil
-            importMessage = nil
+            importHasMore = false
             lastPreviewNumber = nil
             rows = []
             revision += 1
@@ -123,14 +130,14 @@ final class AppModel {
 
     func stop() async {
         do { try await engine.stop() }
-        catch { errorMessage = "保存終了エラー: " + error.localizedDescription }
+        catch { errorMessage = localization.format("保存終了エラー: %@", error.localizedDescription) }
         await poll()
     }
 
     func choosePCAP() {
         guard !capture.isRunning, !isBusy, !isChoosingFile, let window = NSApp.keyWindow else { return }
         let panel = NSOpenPanel()
-        panel.title = "classic PCAPを開く"
+        panel.title = localization.text("classic PCAPを開く")
         panel.allowedContentTypes = [.data]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -151,7 +158,7 @@ final class AppModel {
             let result = try await Task.detached(priority: .userInitiated) { try PCAPReader.read(url: url) }.value
             rows = result.packets.map(PacketRow.init)
             importedFile = url
-            importMessage = result.hasMore ? "表示上限（2000件または32 MiB）まで読み込みました。残りのパケットがあります。" : nil
+            importHasMore = result.hasMore
             revision += 1
             destination = .packets
         } catch { errorMessage = error.localizedDescription }

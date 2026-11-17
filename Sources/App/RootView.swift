@@ -7,12 +7,12 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             List(Destination.allCases, selection: $model.destination) { item in
-                Label(item.rawValue, systemImage: item.symbol).tag(item)
+                Label(LocalizedStringKey(item.rawValue), systemImage: item.symbol).tag(item)
             }
             .navigationTitle("NetworkISPR Mac")
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label(model.capture.isRunning ? "キャプチャ中" : "解析停止中",
+                    Label(LocalizedStringKey(model.capture.isRunning ? "キャプチャ中" : "解析停止中"),
                           systemImage: model.capture.isRunning ? "record.circle" : "pause.circle")
                     Text("開発版 · Phase 1").font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding()
@@ -28,9 +28,16 @@ struct RootView: View {
                 case .development: DevelopmentView()
                 }
             }
-            .navigationTitle((model.destination ?? .dashboard).rawValue)
+            .navigationTitle(model.localization.text((model.destination ?? .dashboard).rawValue))
             .toolbar {
                 ToolbarItemGroup {
+                    Menu {
+                        Picker("言語", selection: $model.language) {
+                            Text("システムに合わせる").tag(InterfaceLanguage.system)
+                            Text("日本語").tag(InterfaceLanguage.japanese)
+                            Text("English").tag(InterfaceLanguage.english)
+                        }
+                    } label: { Label("言語", systemImage: "globe") }
                     if model.isBusy || model.isRefreshing { ProgressView().controlSize(.small) }
                     Button { Task { await model.refresh() } } label: { Label("再検出", systemImage: "arrow.clockwise") }
                         .disabled(model.isRefreshing)
@@ -95,11 +102,14 @@ struct DashboardView: View {
                     Button("初回セットアップを確認") { model.destination = .setup }.buttonStyle(.borderedProminent)
                     Text("ネットワーク設定は自動変更しません。").font(.callout).foregroundStyle(.secondary)
                 }
+                ForEach(model.snapshot?.warnings ?? [], id: \.self) { warning in
+                    Text(warning).font(.callout).foregroundStyle(.orange)
+                }
 
                 GroupBox("パケットキャプチャ") {
                     VStack(alignment: .leading, spacing: 14) {
                         Picker("動作モード", selection: $model.mode) {
-                            ForEach(OperatingMode.allCases) { Text($0.rawValue).tag($0) }
+                            ForEach(OperatingMode.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
                         }.pickerStyle(.segmented).disabled(model.capture.isRunning || model.isBusy)
                         if model.mode == .capture {
                             Picker("取得インターフェース", selection: $model.selectedInterface) {
@@ -112,7 +122,7 @@ struct DashboardView: View {
                             Toggle("選択した回線の対象機器を管理しているか、検証許可を得ています", isOn: $model.authorized)
                                 .disabled(model.capture.isRunning || model.isBusy)
                             HStack {
-                                Button(model.capture.isRunning ? "キャプチャ中" : "Start Capture") { Task { await model.start() } }
+                                Button(LocalizedStringKey(model.capture.isRunning ? "キャプチャ中" : "Start Capture")) { Task { await model.start() } }
                                     .buttonStyle(.borderedProminent)
                                     .disabled(model.selectedInterface.isEmpty || !model.authorized || model.capture.isRunning || model.isBusy)
                                 if model.capture.isRunning { Button("解析を停止") { Task { await model.stop() } } }
@@ -120,15 +130,15 @@ struct DashboardView: View {
                             Text("現在の利用者に取得権限がある回線で動作します。署名済みヘルパーは未導入です。共有の構築は別途確認が必要です。")
                                 .font(.caption).foregroundStyle(.secondary)
                         } else {
-                            Text(model.mode == .gateway
+                            Text(LocalizedStringKey(model.mode == .gateway
                                  ? "Gateway Onlyの開始判定は実装中です。ウィザードで共有設定の手順を確認できます。"
-                                 : "InterceptはPhase 2で追加します。HTTP/HTTPS透過解析とpf設定はまだ実行しません。")
+                                 : "InterceptはPhase 2で追加します。HTTP/HTTPS透過解析とpf設定はまだ実行しません。"))
                                 .foregroundStyle(.secondary)
                         }
                     }.padding(8)
                 }
                 if model.capture.packetCount > 0 {
-                    StatusRow(title: "取得パケット", value: "\(model.capture.packetCount) / 保存 \(model.capture.files.count)ファイル", symbol: "waveform.path")
+                    StatusRow(title: "取得パケット", value: model.localization.format("%@ / 保存 %@ファイル", String(model.capture.packetCount), String(model.capture.files.count)), symbol: "waveform.path")
                 }
                 Text("開発版です。USB共有の自動検証・特権ヘルパー・透過プロキシ・AI・MCPは実装中です。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -137,15 +147,16 @@ struct DashboardView: View {
     }
 
     private var usbStatus: String {
-        guard let snapshot = model.snapshot else { return "検出中" }
-        return snapshot.iPhoneCandidates.isEmpty ? "未検出" : "候補: " + snapshot.iPhoneCandidates.map(\.name).joined(separator: ", ")
+        guard let snapshot = model.snapshot else { return model.localization.text("検出中") }
+        return snapshot.iPhoneCandidates.isEmpty ? model.localization.text("未検出")
+            : model.localization.format("候補: %@", snapshot.iPhoneCandidates.map(\.name).joined(separator: ", "))
     }
 
     private func topology(_ title: String, symbol: String, detail: String) -> some View {
         VStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 28)).foregroundStyle(.secondary)
-            Text(title).font(.headline)
-            Text(detail).font(.caption).foregroundStyle(.secondary)
+            Text(LocalizedStringKey(title)).font(.headline)
+            Text(LocalizedStringKey(detail)).font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity)
     }
 }
@@ -156,9 +167,9 @@ struct StatusRow: View {
     let symbol: String
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Label(title, systemImage: symbol).frame(minWidth: 150, alignment: .leading)
+            Label(LocalizedStringKey(title), systemImage: symbol).frame(minWidth: 150, alignment: .leading)
             Spacer(minLength: 16)
-            Text(value.isEmpty ? "未検出" : value).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(verbatim: Localization.current.text(value.isEmpty ? "未検出" : value)).foregroundStyle(.secondary).textSelection(.enabled)
         }.padding(10)
     }
 }
@@ -173,11 +184,14 @@ struct InterfaceListView: View {
             Table(model.snapshot?.interfaces ?? []) {
                 TableColumn("名前", value: \.name).width(min: 60, ideal: 80)
                 TableColumn("サービス", value: \.displayName)
-                TableColumn("種別") { Text($0.kind.rawValue) }.width(80)
-                TableColumn("リンク") { Text($0.isUp ? "稼働" : "停止") }.width(60)
+                TableColumn("種別") { Text(LocalizedStringKey($0.kind.rawValue)) }.width(80)
+                TableColumn("リンク") { Text(LocalizedStringKey($0.isUp ? "稼働" : "停止")) }.width(60)
                 TableColumn("IPアドレス") { Text($0.addresses.joined(separator: ", ")).textSelection(.enabled) }
             }
-            if let date = model.snapshot?.observedAt { Text("最終観測: \(date.formatted())").font(.caption).foregroundStyle(.secondary) }
+            if let date = model.snapshot?.observedAt {
+                Text(model.localization.format("最終観測: %@", date.formatted(.dateTime.locale(model.localization.locale))))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }.padding(24)
     }
 }

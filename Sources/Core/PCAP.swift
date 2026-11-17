@@ -4,7 +4,7 @@ import Darwin
 public enum CaptureFileError: LocalizedError {
     case invalid(String)
     public var errorDescription: String? {
-        switch self { case .invalid(let message): return message }
+        switch self { case .invalid(let message): return Localization.current.text(message) }
     }
 }
 

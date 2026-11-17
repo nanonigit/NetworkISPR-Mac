@@ -2,6 +2,42 @@ import XCTest
 @testable import NetworkISPRCore
 
 final class PCAPTests: XCTestCase {
+    func testBigEndianNanosecondPCAPFromExternalLayout() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bytes: [UInt8] = [0xa1, 0xb2, 0x3c, 0x4d, 0, 2, 0, 4,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 1,
+            0, 0, 0, 123, 0x07, 0x5b, 0xcd, 0x15, 0, 0, 0, 1, 0, 0, 0, 100, 0x77]
+        try Data(bytes).write(to: url)
+        let result = try PCAPReader.read(url: url)
+        XCTAssertEqual(result.packets.count, 1)
+        XCTAssertEqual(result.packets[0].data, Data([0x77]))
+        XCTAssertEqual(result.packets[0].wireLength, 100)
+        XCTAssertEqual(result.packets[0].timestamp.timeIntervalSince1970, 123.123456789, accuracy: 0.000001)
+    }
+
+    func testOversizedRecordLengthIsRejectedBeforeAllocatingPayload() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bytes: [UInt8] = [0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
+        try Data(bytes).write(to: url)
+        XCTAssertThrowsError(try PCAPReader.read(url: url))
+    }
+
+    func testWriterRejectsInvalidDatesAndWritesAfterClose() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try PCAPWriter(url: url, linkType: 1)
+        XCTAssertThrowsError(try writer.append(CapturedPacket(number: 1, timestamp: Date(timeIntervalSince1970: -.infinity),
+                                                              wireLength: 0, data: Data(), linkType: 1)))
+        try writer.close()
+        try writer.close()
+        XCTAssertThrowsError(try writer.append(CapturedPacket(number: 1, timestamp: Date(), wireLength: 0, data: Data(), linkType: 1)))
+        XCTAssertThrowsError(try PCAPReader.read(url: url, limit: 0))
+    }
+
     func testRoundTripPreservesTimestampWireLengthAndBytes() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pcap")
         defer { try? FileManager.default.removeItem(at: url) }

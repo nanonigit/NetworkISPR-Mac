@@ -7,7 +7,7 @@
 | 対象 | 実行・観測 | 判定 |
 | --- | --- | --- |
 | 開発環境 | sw_vers、uname、xcodebuild、swift、python3 | macOS 27.2.1 / arm64 / Xcode 27.2 / Swift 6.4.2 / Python 3.11.3 |
-| iPhone USB | networksetup -listallhardwareports、scutil --nwi | 未検出。USB経由疎通は未検証 |
+| iPhone USB | 初回は未検出。その後SC/IOKitと実機設定画面で再確認 | 承認済み設定変更後にDHCP取得・USB指定IPv4 HTTPSのHTTP 200を確認。対象端末経由は未検証 |
 | Wi-Fi | hardwareportsにWi-Fi、現在のIPv4経路もWi-Fi | 検出済み。AP動作とは別 |
 | ブリッジ | Thunderbolt Bridgeが存在 | Internet Sharingの証拠にはならない |
 | IPv4 forwarding | sysctl -n net.inet.ip.forwarding → 0 | 現状は転送無効 |
@@ -54,3 +54,5 @@
 - 8時間連続動作と性能閾値。
 
 読み取り専用のDiscovery、オフラインPCAP解析、ウィザードUI、狭い権限操作の設計は、これらの実機ゲートを待たず進められる。
+
+追加の実機記録・承認範囲・復元手順は[LOCAL_ENVIRONMENT_CHANGES.md](LOCAL_ENVIRONMENT_CHANGES.md)。USB指定HTTPSの成功は、Wi-Fi AP・DNS経路・IPv6・アプリ内疎通判定の成功を意味しない。

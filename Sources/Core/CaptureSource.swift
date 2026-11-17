@@ -45,12 +45,12 @@ final class PcapCaptureSource: CaptureSource {
         var buffer = [CChar](repeating: 0, count: Int(PCAP_ERRBUF_SIZE))
         // No promiscuous mode or interface/network configuration changes.
         guard let opened = pcap_open_live(interface, 262144, 0, 100, &buffer) else {
-            throw CaptureFileError.invalid("キャプチャを開始できません: \(text(buffer))\n現在の利用者にBPF取得権限がない場合、署名済みヘルパーの導入が必要です（本ビルドでは未導入）。")
+            throw CaptureFileError.invalid(Localization.current.format("キャプチャを開始できません: %@\n現在の利用者にBPF取得権限がない場合、署名済みヘルパーの導入が必要です（本ビルドでは未導入）。", text(buffer)))
         }
         let notice = text(buffer)
         guard pcap_setnonblock(opened, 1, &buffer) == 0 else {
             pcap_close(opened)
-            throw CaptureFileError.invalid("非同期キャプチャの準備に失敗しました: \(text(buffer))")
+            throw CaptureFileError.invalid(Localization.current.format("非同期キャプチャの準備に失敗しました: %@", text(buffer)))
         }
         try self.init(takingOwnershipOf: opened, warning: notice.isEmpty ? nil : notice)
     }
@@ -74,7 +74,7 @@ final class PcapCaptureSource: CaptureSource {
         let code = pcap_next_ex(handle, &header, &bytes)
         if code == 0 { return nil }
         guard code == 1, let header, let bytes else {
-            throw CaptureFileError.invalid("取得が停止しました (\(code)): \(String(cString: pcap_geterr(handle)))")
+            throw CaptureFileError.invalid(Localization.current.format("取得が停止しました (%@): %@", String(code), String(cString: pcap_geterr(handle))))
         }
         let info = header.pointee
         guard info.caplen <= 262144, info.caplen <= info.len else {

@@ -135,6 +135,6 @@ public struct CapturedPacket: Identifiable, Sendable {
             String(format: "%04x  ", offset) + bytes[offset..<min(offset + 16, bytes.count)]
                 .map { String(format: "%02x", $0) }.joined(separator: " ")
         }
-        return lines.joined(separator: "\n") + (data.count > 4096 ? "\n… 表示は先頭4096 bytes" : "")
+        return lines.joined(separator: "\n") + (data.count > 4096 ? "\n" + Localization.current.text("… 表示は先頭4096 bytes") : "")
     }
 }

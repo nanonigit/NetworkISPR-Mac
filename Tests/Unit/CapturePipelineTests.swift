@@ -21,6 +21,7 @@ final class CapturePipelineTests: XCTestCase {
         let status = await engine.status()
         XCTAssertFalse(status.isRunning)
         XCTAssertEqual(status.packetCount, 2)
+        XCTAssertEqual(status.byteCount, 50, "Traffic bytes must exclude PCAP record headers")
         XCTAssertEqual(status.kernelDrops, 7)
         XCTAssertEqual(status.interfaceDrops, 3)
         XCTAssertEqual(status.preview.map(\.number), [1, 2])
@@ -44,7 +45,7 @@ final class CapturePipelineTests: XCTestCase {
         XCTAssertFalse(status.isRunning)
         XCTAssertEqual(status.packetCount, 1)
         XCTAssertEqual(status.files.count, 1, "Do not create a new header that exceeds the session limit")
-        XCTAssertTrue(status.failure?.contains("保存上限") == true)
+        XCTAssertEqual(status.failure, Localization.current.format("保存上限に達したため解析を停止しました（%@ bytes）。インターネット共有は変更していません。", "150"))
         XCTAssertEqual(status.storedBytes, 82)
         let sizes = try status.files.map { try Data(contentsOf: $0).count }
         XCTAssertLessThanOrEqual(sizes.reduce(0, +), 150)
@@ -163,7 +164,7 @@ final class CapturePipelineTests: XCTestCase {
         do {
             try await engine.start(interface: "lo0", directory: directory, authorized: true)
             XCTFail("Duplicate capture must be rejected")
-        } catch { XCTAssertTrue(error.localizedDescription.contains("実行中")) }
+        } catch { XCTAssertEqual(error.localizedDescription, Localization.current.text("キャプチャは実行中です。先に停止してください。")) }
         try await engine.stop()
         try await engine.start(interface: "lo0", directory: directory, authorized: true)
         let second = await engine.status()

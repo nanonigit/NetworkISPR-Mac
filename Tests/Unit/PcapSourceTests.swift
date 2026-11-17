@@ -37,7 +37,7 @@ final class PcapSourceTests: XCTestCase {
         defer { source.close() }
         XCTAssertEqual(source.warning, "test warning")
         XCTAssertThrowsError(try source.next()) { error in
-            XCTAssertTrue(error.localizedDescription.contains("取得が停止"))
+            XCTAssertTrue(error.localizedDescription.contains("(-1)"))
         }
     }
 

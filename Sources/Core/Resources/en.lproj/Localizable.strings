@@ -8,6 +8,13 @@
 "Intercept" = "Intercept";
 "Protocol" = "Protocol";
 "Bytes" = "Bytes";
+"Kernel drops: %@" = "Kernel drops: %@";
+"Interface drops: %@" = "Interface drops: %@";
+"other" = "Other";
+"wifi" = "Wi-Fi";
+"ethernet" = "Ethernet";
+"bridge" = "Bridge";
+"loopback" = "Loopback";
 "Start Capture" = "Start Capture";
 "設定" = "Settings";
 "言語" = "Language";

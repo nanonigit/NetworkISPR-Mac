@@ -26,15 +26,40 @@ struct NetworkISPRApp: App {
         Window("NetworkISPR Mac", id: "main") {
             RootView(model: model)
                 .frame(minWidth: 960, minHeight: 680)
+                .environment(\.locale, model.localization.locale)
+                .id(model.language)
         }
         .defaultSize(width: 1160, height: 800)
         .commands {
             CommandGroup(after: .newItem) {
-                Button("PCAPを開く…") { model.choosePCAP() }
+                Button(model.localization.text("PCAPを開く…")) { model.choosePCAP() }
                     .keyboardShortcut("o")
                     .disabled(model.capture.isRunning || model.isBusy)
             }
         }
+        Settings {
+            LanguageSettingsView(model: model)
+                .environment(\.locale, model.localization.locale)
+                .id(model.language)
+        }
+    }
+}
+
+struct LanguageSettingsView: View {
+    @Bindable var model: AppModel
+    var body: some View {
+        Form {
+            Picker(model.localization.text("言語"), selection: $model.language) {
+                Text(model.localization.text("システムに合わせる")).tag(InterfaceLanguage.system)
+                Text("日本語").tag(InterfaceLanguage.japanese)
+                Text("English").tag(InterfaceLanguage.english)
+            }
+            Text(model.localization.text("変更はすぐに反映され、次回起動時も保持されます。"))
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        .formStyle(.grouped)
+        .padding()
+        .frame(width: 470, height: 170)
     }
 }
 

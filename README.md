@@ -10,17 +10,19 @@ MacBookをWi-Fiルーター兼ネットワーク解析・セキュリティ検�
 
 **Phase 0〜7を完成させ、MacBook Air M2 / 16GBで日常の検証作業に使えるアプリとして配布できる状態にする。**
 
-Gateway／Capture MVPは中間到達点。HTTP/HTTPS解析、通信編集、セキュリティ検証、Cloud AI／Local LLM、MCP Server／Clientまでが最終スコープです。完了条件の正本は [Docs/GOAL.md](Docs/GOAL.md)。
+Gateway／Capture MVPは中間到達点。HTTP/HTTPS解析、通信編集、セキュリティ検証、Cloud AI／Local LLM、機器別の正常通信学習と異常候補検出、MCP Server／Client、日英対応と3用途の実機検証までが最終スコープです。完了条件の正本は [Docs/GOAL.md](Docs/GOAL.md)。
 
 ## 現在の状態
 
 Phase 1の基盤を実装中です。SwiftUIのネイティブ`.app`をビルド・起動し、実インターフェース検出、4ステップの設定案内、合成PCAPの読込・パケット一覧・Hex・フィルタ・不正ファイルのエラー表示を確認しています。ブラウザやElectronは使っていません。
 
-通常権限でのlibpcap取得、PCAP保存・ローテーション・上限停止も実装しましたが、このMacのBPF取得権限が不足しているためライブ取得は未検証です。iPhone USB共有の実機検証、特権ヘルパー、Gateway Onlyの開始判定、Intercept以降の機能、Developer ID署名・公証は残っています。Phase 1完了ではありません。
+通常権限でのlibpcap取得、PCAP保存・ローテーション・上限停止も実装しましたが、このMacのBPF取得権限が不足しているためライブ取得は未検証です。iPhone USBを指定したIPv4 HTTPS疎通（HTTP 200）は実機で確認しました。対象機器からWi-Fi AP経由の疎通、特権ヘルパー、Gateway Onlyの開始判定、Intercept以降の機能、Developer ID署名・公証は残っています。Phase 1完了ではありません。
+
+日本語／英語／システムに合わせる表示切替を実装し、即時反映・再起動後の保持・英語エラー表示を実アプリで確認しました。OS標準メニューや外部ライブラリの診断文はOS・ライブラリ側の言語です。
 
 ## 開発版を起動する
 
-Xcodeで`Package.swift`を開くか、開発者向けに次のコマンドを使用します。完成版の利用者にターミナル操作を要求する設計ではありません。
+日英UIを含む動作確認には、以下のスクリプトでリソースを梱包した`.app`を起動してください。Xcodeで`Package.swift`を開くとコードの開発・テストはできますが、SwiftPM実行ファイルの直接起動ではメインバンドルの翻訳リソースが揃わず、一部の固定ラベルが日本語のままになります。完成版の利用者にターミナル操作を要求する設計ではありません。
 
 ```sh
 bash Scripts/build-app.sh

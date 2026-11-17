@@ -1,6 +1,7 @@
 # NetworkISPR Mac development
 
 - Read `Docs/GOAL.md` and `Docs/MASTER_PROMPT.md` before planning work. The user expanded the final goal to Phase 0–7; Phase 1 is an intermediate milestone and must not be reported as final completion.
+- Additional user requirements are Japanese/English UI with system-language support, device-specific normal-traffic learning and anomaly candidates, and the three product use cases recorded in `Docs/GOAL.md` (G20–G22). Keep these in the final scope.
 - Follow investigation → requirements → design → implementation plan → implementation → tests → improvement. Keep phase status and evidence current.
 - Preserve existing user files and network configuration. Obtain explicit approval before changing host network settings or installing a privileged helper.
 - Use current official documentation for platform constraints. Use Lazyweb before product UI design, critique, or changes.

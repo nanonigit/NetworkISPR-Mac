@@ -12,7 +12,7 @@ enum USBRegistryDiscovery {
         var iterator: io_iterator_t = 0
         let result = IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOEthernetInterface"), &iterator)
         guard result == KERN_SUCCESS else {
-            return USBRegistrySnapshot(interfaces: [:], warning: "USB機器情報を列挙できませんでした (IOKit \(result))。表示名の候補のみ確認します。")
+            return USBRegistrySnapshot(interfaces: [:], warning: Localization.current.format("USB機器情報を列挙できませんでした (IOKit %@)。表示名の候補のみ確認します。", String(result)))
         }
         defer { IOObjectRelease(iterator) }
         var interfaces: [String: USBHardwareEvidence] = [:]

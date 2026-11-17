@@ -129,7 +129,7 @@ public actor CaptureEngine {
                 let needsRotation = writer.bytesWritten + required > limits.fileBytes
                 let headerBytes: UInt64 = needsRotation ? 24 : 0
                 guard value.storedBytes + required + headerBytes <= limits.sessionBytes else {
-                    throw CaptureFileError.invalid("保存上限に達したため解析を停止しました（\(limits.sessionBytes) bytes）。インターネット共有は変更していません。")
+                    throw CaptureFileError.invalid(Localization.current.format("保存上限に達したため解析を停止しました（%@ bytes）。インターネット共有は変更していません。", String(limits.sessionBytes)))
                 }
                 if needsRotation { try rotateFile() }
                 let packet = CapturedPacket(number: value.packetCount + 1,
@@ -150,7 +150,7 @@ public actor CaptureEngine {
         } catch {
             let primaryFailure = error.localizedDescription
             do { try stop(); value.failure = primaryFailure }
-            catch { value.failure = primaryFailure + "\n保存終了エラー: " + error.localizedDescription }
+            catch { value.failure = primaryFailure + "\n" + Localization.current.format("保存終了エラー: %@", error.localizedDescription) }
             return false
         }
     }

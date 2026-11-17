@@ -8,6 +8,56 @@ final class PacketParserTests: XCTestCase {
     }
     private let udp: [UInt8] = [0x13, 0x88, 0, 53, 0, 8, 0, 0]
 
+    func testTCPAndInvalidTCPDataOffset() {
+        var header = ipv4
+        header[3] = 40
+        header[9] = 6
+        var tcp: [UInt8] = [0x13, 0x88, 1, 0xbb, 0, 0, 0, 0, 0, 0, 0, 0, 0x50, 2, 0, 0, 0, 0, 0, 0]
+        let valid = PacketParser.parse(Data(ethernet + header + tcp), linkType: 1)
+        XCTAssertEqual(valid.protocolName, "TCP")
+        XCTAssertEqual(valid.destinationPort, 443)
+        XCTAssertFalse(valid.isTruncated)
+        tcp[12] = 0x40
+        XCTAssertTrue(PacketParser.parse(Data(ethernet + header + tcp), linkType: 1).isTruncated)
+    }
+
+    func testRawIPAndBothNullHeaderByteOrders() {
+        let data = Data(ipv4 + udp)
+        XCTAssertEqual(PacketParser.parse(data, linkType: 12).destinationPort, 53)
+        XCTAssertEqual(PacketParser.parse(data, linkType: 101).source, "192.0.2.1")
+        for prefix: [UInt8] in [[2, 0, 0, 0], [0, 0, 0, 2]] {
+            XCTAssertEqual(PacketParser.parse(Data(prefix + ipv4 + udp), linkType: 0).destinationPort, 53)
+        }
+        XCTAssertTrue(PacketParser.parse(Data([0]), linkType: 0).isTruncated)
+        XCTAssertTrue(PacketParser.parse(Data(), linkType: 101).isTruncated)
+    }
+
+    func testICMPAndARPProtocolIdentification() {
+        var header = ipv4
+        header[9] = 1
+        XCTAssertEqual(PacketParser.parse(Data(ethernet + header + udp), linkType: 1).protocolName, "ICMP")
+        let arp = Array(repeating: UInt8(0), count: 12) + [0x08, 0x06]
+        XCTAssertEqual(PacketParser.parse(Data(arp), linkType: 1).protocolName, "ARP")
+    }
+
+    func testTruncatedVLANAndMalformedUDPLengthAreVisible() {
+        let vlan = Array(repeating: UInt8(0), count: 12) + [0x81, 0, 0]
+        XCTAssertTrue(PacketParser.parse(Data(vlan), linkType: 1).isTruncated)
+        var invalid = udp
+        invalid[5] = 7
+        XCTAssertTrue(PacketParser.parse(Data(ethernet + ipv4 + invalid), linkType: 1).isTruncated)
+        invalid[5] = 40
+        XCTAssertTrue(PacketParser.parse(Data(ethernet + ipv4 + invalid), linkType: 1).isTruncated)
+    }
+
+    func testHexDisplayIsBoundedWithoutDiscardingStoredPacketData() {
+        let data = Data(repeating: 0xab, count: 5000)
+        let packet = CapturedPacket(number: 1, timestamp: Date(), wireLength: 5000, data: data, linkType: 1)
+        XCTAssertEqual(packet.data.count, 5000)
+        XCTAssertTrue(packet.hexDump.contains("4096"))
+        XCTAssertFalse(packet.hexDump.contains("1000  "))
+    }
+
     func testEthernetIPv4UDPDecodesEndpoints() {
         let packet = PacketParser.parse(Data(ethernet + ipv4 + udp), linkType: 1)
         XCTAssertEqual(packet.source, "192.0.2.1")

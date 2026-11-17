@@ -10,7 +10,7 @@ struct SetupWizardView: View {
             HStack(spacing: 12) {
                 ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
                     Button { model.wizardStep = index } label: {
-                        Label(title, systemImage: "\(index + 1).circle\(model.wizardStep == index ? ".fill" : "")")
+                        Label(LocalizedStringKey(title), systemImage: "\(index + 1).circle\(model.wizardStep == index ? ".fill" : "")")
                             .foregroundStyle(model.wizardStep == index ? Color.accentColor : .secondary)
                     }.buttonStyle(.plain)
                     if index < 3 { Divider().frame(height: 16) }
@@ -19,14 +19,23 @@ struct SetupWizardView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(titles[model.wizardStep]).font(.title.bold())
+                    Text(LocalizedStringKey(titles[model.wizardStep])).font(.title.bold())
                     switch model.wizardStep {
                     case 0:
                         Text("iPhoneをUSBで接続してください") .font(.headline)
                         Text("iPhoneの「このコンピュータを信頼」を確認し、「設定 → インターネット共有」を有効にします。")
                         let candidates = model.snapshot?.iPhoneCandidates ?? []
                         StatusRow(title: "USB回線候補", value: candidates.isEmpty ? "未検出" : candidates.map(\.name).joined(separator: ", "), symbol: "cable.connector")
-                        Text("未検出の場合はデータ通信対応ケーブル、iPhoneのロック解除、信頼確認を確認して再検出してください。候補の表示名だけではiPhoneと断定しません。")
+                        ForEach(candidates) { candidate in
+                            Text(candidate.usbHardware.map { model.localization.format("%@: USB機器情報「%@」による候補", candidate.name,
+                                $0.productName.isEmpty ? model.localization.text("製品名なし") : $0.productName) }
+                                 ?? model.localization.format("%@: サービス表示名による候補。USB機器情報は未確認です。", candidate.name))
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        ForEach(model.snapshot?.warnings ?? [], id: \.self) { warning in
+                            Text(warning).font(.callout).foregroundStyle(.orange)
+                        }
+                        Text("未検出の場合はデータ通信対応ケーブル、iPhoneのロック解除、信頼確認を確認して再検出してください。候補の情報だけではテザリング疎通を確認できません。")
                             .foregroundStyle(.secondary)
                         Button("接続を再検出") { Task { await model.refresh() } }.disabled(model.isRefreshing)
                     case 1:
@@ -62,7 +71,7 @@ struct SetupWizardView: View {
                 Button("戻る") { model.wizardStep -= 1 }.disabled(model.wizardStep == 0)
                 Spacer()
                 Text("\(model.wizardStep + 1) / 4").font(.caption).foregroundStyle(.secondary)
-                Button(model.wizardStep == 3 ? "ダッシュボードへ" : "次の手順") {
+                Button(LocalizedStringKey(model.wizardStep == 3 ? "ダッシュボードへ" : "次の手順")) {
                     if model.wizardStep < 3 { model.wizardStep += 1 } else { model.destination = .dashboard }
                 }.keyboardShortcut(.defaultAction)
             }

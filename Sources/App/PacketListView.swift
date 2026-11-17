@@ -8,10 +8,10 @@ struct PacketListView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.importedFile?.lastPathComponent ?? "パケット一覧").font(.title2.bold())
-                    Text(model.importedFile == nil
+                    Text(verbatim: model.importedFile?.lastPathComponent ?? model.localization.text("パケット一覧")).font(.title2.bold())
+                    Text(LocalizedStringKey(model.importedFile == nil
                          ? "ライブ表示は最新200件・4 MiBまで。取得した全パケットは容量上限内でPCAPへ保存します。"
-                         : "オフラインPCAPの読込結果です。現在のネットワーク状態とは別です。")
+                         : "オフラインPCAPの読込結果です。現在のネットワーク状態とは別です。"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -22,7 +22,7 @@ struct PacketListView: View {
             HStack {
                 TextField("IP、ポート、プロトコル、番号で絞り込み", text: $model.filter)
                     .textFieldStyle(.roundedBorder)
-                Text("\(model.visibleRows.count) 件").monospacedDigit().foregroundStyle(.secondary)
+                Text(model.localization.format("%@ 件", String(model.visibleRows.count))).monospacedDigit().foregroundStyle(.secondary)
             }
             if model.rows.isEmpty {
                 ContentUnavailableView {
@@ -54,11 +54,11 @@ struct PacketListView: View {
             }
             if model.importedFile == nil {
                 HStack {
-                    Text("取得 \(model.capture.packetCount) 件")
-                    Text("Kernel drops: \(model.capture.kernelDrops.map(String.init) ?? "未取得")")
-                    Text("Interface drops: \(model.capture.interfaceDrops.map(String.init) ?? "未取得")")
+                    Text(model.localization.format("取得 %@ 件", String(model.capture.packetCount)))
+                    Text("Kernel drops: \(model.capture.kernelDrops.map(String.init) ?? model.localization.text("未取得"))")
+                    Text("Interface drops: \(model.capture.interfaceDrops.map(String.init) ?? model.localization.text("未取得"))")
                 }.font(.caption).foregroundStyle(.secondary)
-                if let error = model.capture.statisticsError { Text("統計取得エラー: " + error).font(.caption).foregroundStyle(.orange) }
+                if let error = model.capture.statisticsError { Text(model.localization.format("統計取得エラー: %@", error)).font(.caption).foregroundStyle(.orange) }
             }
         }.padding(24)
         .onChange(of: model.revision) { selection = nil }

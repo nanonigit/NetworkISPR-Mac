@@ -8,6 +8,11 @@ app_dir="$project_dir/build/NetworkISPR Mac.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$binary_dir/NetworkISPR" "$app_dir/Contents/MacOS/NetworkISPR"
 cp Resources/Info.plist "$app_dir/Contents/Info.plist"
+cp -R "$binary_dir/NetworkISPR_NetworkISPRCore.bundle" "$app_dir/Contents/Resources/"
+for locale in en ja; do
+    mkdir -p "$app_dir/Contents/Resources/$locale.lproj"
+    cp "Sources/Core/Resources/$locale.lproj/Localizable.strings" "$app_dir/Contents/Resources/$locale.lproj/Localizable.strings"
+done
 # Development-only ad hoc signature; this is not a Developer ID release or notarization.
 /usr/bin/codesign --force --sign - "$app_dir"
 /usr/bin/codesign --verify --strict "$app_dir"
