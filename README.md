@@ -47,6 +47,7 @@ swift test
 - [ユーザー提供の原仕様](Docs/MASTER_PROMPT.md)
 - [要件](Docs/REQUIREMENTS.md)
 - [USB上流疎通試験の設計](Docs/UPLINK_VERIFICATION.md)
+- [ヘルパー相互署名検証](Docs/HELPER_TRUST.md)
 - [アーキテクチャ方針](Docs/ARCHITECTURE.md)
 - [実装計画](Docs/IMPLEMENTATION_PLAN.md)
 - [セキュリティ方針](Docs/SECURITY.md)

@@ -23,6 +23,10 @@ struct CodeSignatureIdentity {
     static func inspect(at url: URL) throws -> CodeSignatureIdentity {
         let code = try staticCode(at: url)
         try checkSecurity(SecStaticCodeCheckValidity(code, validationFlags, nil))
+        return try read(from: code)
+    }
+
+    static func read(from code: SecStaticCode) throws -> CodeSignatureIdentity {
         var information: CFDictionary?
         try checkSecurity(SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &information))
         guard let information else { throw HelperTrustError.untrustedSignature }
@@ -59,7 +63,7 @@ public struct HelperTrustConfiguration: Sendable {
     }
 
     public static func currentApp() throws -> HelperTrustConfiguration {
-        try forCurrentApp(at: Bundle.main.bundleURL)
+        try forCurrentProcess(identifier: clientIdentifier)
     }
 
     static func forCurrentApp(at url: URL) throws -> HelperTrustConfiguration {
@@ -73,13 +77,24 @@ public struct HelperTrustConfiguration: Sendable {
     }
 
     public static func currentHelper() throws -> HelperTrustConfiguration {
-        let url = Bundle.main.bundleURL
-        let identity = try CodeSignatureIdentity.inspect(at: url)
-        guard !identity.isAdHoc, identity.identifier == helperIdentifier, let team = identity.teamIdentifier else {
+        try forCurrentProcess(identifier: helperIdentifier)
+    }
+
+    private static func forCurrentProcess(identifier: String) throws -> HelperTrustConfiguration {
+        var dynamicCode: SecCode?
+        try checkSecurity(SecCodeCopySelf([], &dynamicCode))
+        guard let dynamicCode else { throw HelperTrustError.untrustedSignature }
+        try checkSecurity(SecCodeCheckValidity(dynamicCode, [], nil))
+        var staticCode: SecStaticCode?
+        try checkSecurity(SecCodeCopyStaticCode(dynamicCode, [], &staticCode))
+        guard let staticCode else { throw HelperTrustError.untrustedSignature }
+        let identity = try CodeSignatureIdentity.read(from: staticCode)
+        guard !identity.isAdHoc, identity.identifier == identifier, let team = identity.teamIdentifier else {
             throw HelperTrustError.untrustedSignature
         }
         let trust = try HelperTrustConfiguration(teamIdentifier: team)
-        try trust.verifyHelper(at: url)
+        let text = identifier == clientIdentifier ? trust.clientRequirement : trust.helperRequirement
+        try checkSecurity(SecCodeCheckValidity(dynamicCode, [], try compileRequirement(text)))
         return trust
     }
 

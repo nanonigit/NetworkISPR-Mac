@@ -3,6 +3,11 @@ import Security
 @testable import NetworkISPRCore
 
 final class HelperTrustTests: XCTestCase {
+    func testCurrentTestProcessCannotBootstrapEitherApplicationRole() {
+        XCTAssertThrowsError(try HelperTrustConfiguration.currentApp())
+        XCTAssertThrowsError(try HelperTrustConfiguration.currentHelper())
+    }
+
     func testRequirementsUseFixedSeparateIdentifiersAndAppleAnchor() throws {
         let trust = try HelperTrustConfiguration(teamIdentifier: "AB123CD456")
         XCTAssertTrue(trust.clientRequirement.contains("anchor apple generic"))

@@ -4,9 +4,9 @@
 
 ## 自動テスト
 
-`swift test --enable-code-coverage`: **71件、失敗0**。
+`swift test --enable-code-coverage`: **77件、失敗0**。
 
-NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 6、UplinkProbe 10。
+NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 6、UplinkProbe 10、HelperTrust 6。
 
 取得元・保存先を分離し、上限に全ヘッダーを含める計算、ローテーション、停止・取得・保存失敗、統計取得失敗、プレビュー上限を検証。PCAPWriter出力を実libpcapと独立したtcpdumpで読めることを確認。ライブ取得成功の証拠とは分ける。USBの非Appleベンダーと表示名の矛盾もテストした。言語解決・設定保持・カタログキー/書式一致を検証。
 
@@ -20,6 +20,7 @@ Swift生成のcodecov JSONでCoreのみ集計。UIの手動確認は加算しな
 | --- | --- |
 | CaptureEngine | 125 / 148 |
 | CaptureSource | 36 / 58 |
+| HelperTrust | 78 / 108 |
 | Localization | 42 / 45 |
 | NetworkDiscovery | 89 / 94 |
 | NetworkModels | 99 / 100 |
@@ -27,7 +28,7 @@ Swift生成のcodecov JSONでCoreのみ集計。UIの手動確認は加算しな
 | PacketParser | 127 / 133 |
 | USBRegistryDiscovery | 33 / 43 |
 | UplinkProbe | 87 / 123 |
-| Core合計 | **746 / 858 (86.9%)** |
+| Core合計 | **824 / 966 (85.3%)** |
 
 通常権限でのライブ取得成功と長時間負荷は未検証。
 
@@ -83,3 +84,11 @@ CUAで梱包.appの新しい試験選択・説明・未接続時の無効ボタ�
 共有設定は読み取りのみ確認: Internet Sharingオフ、共有元Wi-Fi、共有先全て未選択。iPhone USBは共有元の候補に存在。変更なし。
 
 追加コードレビューで確実な本番不具合の指摘なし。キャンセルテストの時間制約不足を指摘され、3秒以内の検証を追加して71件GREENを確認した。
+
+## ヘルパー相互署名検証の追加
+
+HelperTrust 6件: 固定identifierとApple anchorの要件構文、Team ID不正入力、別のApple署名実行ファイル拒否、欠落/不正ファイル拒否、一時コピーをad hoc署名して拒否、稼働中テストプロセスがUI/helperのどちらの役割にもなれないことを確認。
+
+コードレビューで、単体実行ヘルパーにBundle.main.bundleURLを使うとディレクトリまたは外側アプリを識別する問題が見つかった。SecCodeCopySelfで現在の実プロセスを取得し、動的署名検証・固定identifier・Team IDで判定する方式へ修正した。修正後77件成功。
+
+梱包済み実行ファイルの`--helper-preflight`を実行し、ad hoc署名を理由に終了78で拒否することを確認。`security find-identity -v -p codesigning`は有効なidentity 0件。これは安全な拒否の証拠であり、有効な署名付き相互XPC接続やヘルパー導入の成功ではない。ヘルパー本体・登録・BPF権限付き取得は未実装。

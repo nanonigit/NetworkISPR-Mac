@@ -165,3 +165,6 @@
 "前回のUSB試験結果は期限切れ、または回線の状態が変わりました。再試験してください。" = "The previous USB result expired or the interface changed. Run the test again.";
 "この試験はMacからのIPv4 HTTPSのみを確認します。USB経由のDNS、Wi-Fi共有、対象機器の通信は別途検証が必要です。" = "This test verifies IPv4 HTTPS from this Mac only. DNS over USB, Wi-Fi sharing, and test-device connectivity need separate verification.";
 "IPv4 HTTPS確認済み: %@" = "IPv4 HTTPS confirmed: %@";
+"署名のTeam IDが不正です。" = "The signing Team ID is invalid.";
+"特権ヘルパーにはAppleの証明書による署名が必要です。ad hoc署名では接続できません。" = "The privileged helper requires signing with an Apple certificate. Ad hoc signatures cannot connect.";
+"コード署名の検証に失敗しました（%@）。" = "Code signature validation failed (%@).";
