@@ -12,6 +12,12 @@ Coreは`Sources/Core`に集約し、責務別のSwiftファイルに分離して
 
 ヘルパー、pf書換え、Proxy、SQLite、AI、MCPは未実装。Coreの実装済み基盤と今後のモジュール案を区別する。
 
+### Discoveryの次の実装
+
+iPhone USB候補の発見はサービス表示名だけに依存させない。読み取り専用IOKitでIOEthernetInterfaceのBSD名を取得し、そのIOService祖先のIOUSBHostDeviceからvendor IDと製品名だけを関連付ける。Appleのvendor IDとiPhone/iPadの製品名はUSB候補の根拠として保持するが、機器認証やテザリング疎通の証明には使わない。USBプロパティは偽装・上書きされ得る。シリアル、UDID、MACはこの目的では取得・保存しない。
+
+該当メタデータがない場合は表示名のヒントへ戻り、IOKitの列挙エラーは未検出と同一視せず警告へ残す。任意のen番号、bridge番号、IPレンジは判定条件にしない。接続実機での相関検証は別途必要。
+
 ## モジュール
 
 | モジュール | 責務 |
