@@ -2,6 +2,18 @@ import XCTest
 @testable import NetworkISPRCore
 
 final class USBHardwareEvidenceTests: XCTestCase {
+    func testKnownOtherUSBVendorSuppressesMisleadingServiceLabel() {
+        let interface = InterfaceObservation(name: "en27", displayName: "iPhone USB", kind: .ethernet,
+            addresses: [], isUp: true, usbHardware: USBHardwareEvidence(vendorID: 0x1234, productName: "USB Ethernet"))
+        XCTAssertTrue(NetworkSnapshot(interfaces: [interface]).iPhoneCandidates.isEmpty)
+    }
+
+    func testAppleUSBWithoutProductStringCanStillUseAnExplicitServiceHint() {
+        let interface = InterfaceObservation(name: "en27", displayName: "iPhone USB", kind: .ethernet,
+            addresses: [], isUp: true, usbHardware: USBHardwareEvidence(vendorID: 0x05ac, productName: ""))
+        XCTAssertEqual(NetworkSnapshot(interfaces: [interface]).iPhoneCandidates.count, 1)
+    }
+
     func testRenamedServiceStillFindsAppleMobileUSBByHardwareHint() {
         let evidence = USBHardwareEvidence(vendorID: 0x05ac, productName: "iPhone")
         let interface = InterfaceObservation(name: "en27", displayName: "検証用回線", kind: .ethernet,
