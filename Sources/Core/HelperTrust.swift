@@ -1,0 +1,128 @@
+import Foundation
+import Security
+
+public enum HelperTrustError: LocalizedError {
+    case invalidTeamIdentifier, untrustedSignature, securityFailure(OSStatus)
+
+    public var errorDescription: String? {
+        let l = Localization.current
+        switch self {
+        case .invalidTeamIdentifier: return l.text("署名のTeam IDが不正です。")
+        case .untrustedSignature: return l.text("特権ヘルパーにはAppleの証明書による署名が必要です。ad hoc署名では接続できません。")
+        case .securityFailure(let code): return l.format("コード署名の検証に失敗しました（%@）。", String(code))
+        }
+    }
+}
+
+/// Inspection of a file's validated on-disk signature. Never use this alone to authenticate a running peer.
+struct CodeSignatureIdentity {
+    let identifier: String
+    let teamIdentifier: String?
+    let isAdHoc: Bool
+
+    static func inspect(at url: URL) throws -> CodeSignatureIdentity {
+        let code = try staticCode(at: url)
+        try checkSecurity(SecStaticCodeCheckValidity(code, validationFlags, nil))
+        var information: CFDictionary?
+        try checkSecurity(SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &information))
+        guard let information else { throw HelperTrustError.untrustedSignature }
+        let values = information as NSDictionary
+        guard let identifier = values[kSecCodeInfoIdentifier] as? String else {
+            throw HelperTrustError.untrustedSignature
+        }
+        let flags = (values[kSecCodeInfoFlags] as? NSNumber)?.uint32Value ?? 0
+        return CodeSignatureIdentity(identifier: identifier, teamIdentifier: values[kSecCodeInfoTeamIdentifier] as? String,
+                                     isAdHoc: flags & SecCodeSignatureFlags.adhoc.rawValue != 0)
+    }
+}
+
+/// Fixed peer identifiers and precompiled requirement syntax. Does not register or start a helper.
+public struct HelperTrustConfiguration: Sendable {
+    public static let clientIdentifier = "com.nanonigit.NetworkISPRMac"
+    public static let helperIdentifier = "com.nanonigit.NetworkISPRMac.Helper"
+    public let clientRequirement: String
+    public let helperRequirement: String
+
+    // Team selection is internal; production callers bootstrap only from this app's validated signature.
+    init(teamIdentifier: String) throws {
+        let bytes = Array(teamIdentifier.utf8)
+        guard bytes.count == 10, bytes.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }) else {
+            throw HelperTrustError.invalidTeamIdentifier
+        }
+        func text(for identifier: String) -> String {
+            "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(teamIdentifier)\""
+        }
+        clientRequirement = text(for: Self.clientIdentifier)
+        helperRequirement = text(for: Self.helperIdentifier)
+        _ = try compileRequirement(clientRequirement)
+        _ = try compileRequirement(helperRequirement)
+    }
+
+    public static func currentApp() throws -> HelperTrustConfiguration {
+        try forCurrentApp(at: Bundle.main.bundleURL)
+    }
+
+    static func forCurrentApp(at url: URL) throws -> HelperTrustConfiguration {
+        let identity = try CodeSignatureIdentity.inspect(at: url)
+        guard !identity.isAdHoc, identity.identifier == clientIdentifier, let team = identity.teamIdentifier else {
+            throw HelperTrustError.untrustedSignature
+        }
+        let trust = try HelperTrustConfiguration(teamIdentifier: team)
+        try trust.verifyClient(at: url)
+        return trust
+    }
+
+    public static func currentHelper() throws -> HelperTrustConfiguration {
+        let url = Bundle.main.bundleURL
+        let identity = try CodeSignatureIdentity.inspect(at: url)
+        guard !identity.isAdHoc, identity.identifier == helperIdentifier, let team = identity.teamIdentifier else {
+            throw HelperTrustError.untrustedSignature
+        }
+        let trust = try HelperTrustConfiguration(teamIdentifier: team)
+        try trust.verifyHelper(at: url)
+        return trust
+    }
+
+    /// Configure the exported interface and error handlers before resuming this connection.
+    public func makeHelperConnection() -> NSXPCConnection {
+        let connection = NSXPCConnection(machServiceName: Self.helperIdentifier, options: .privileged)
+        connection.setCodeSigningRequirement(helperRequirement)
+        return connection
+    }
+
+    /// The daemon must be registered separately with SMAppService after explicit approval.
+    public func makeHelperListener() -> NSXPCListener {
+        let listener = NSXPCListener(machServiceName: Self.helperIdentifier)
+        listener.setConnectionCodeSigningRequirement(clientRequirement)
+        return listener
+    }
+
+    func verifyClient(at url: URL) throws { try verify(at: url, requirement: clientRequirement) }
+    func verifyHelper(at url: URL) throws { try verify(at: url, requirement: helperRequirement) }
+
+    private func verify(at url: URL, requirement: String) throws {
+        let code = try staticCode(at: url)
+        try checkSecurity(SecStaticCodeCheckValidity(code, validationFlags, try compileRequirement(requirement)))
+    }
+}
+
+private let validationFlags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures)
+
+private func staticCode(at url: URL) throws -> SecStaticCode {
+    guard url.isFileURL else { throw HelperTrustError.untrustedSignature }
+    var code: SecStaticCode?
+    try checkSecurity(SecStaticCodeCreateWithPath(url as CFURL, [], &code))
+    guard let code else { throw HelperTrustError.untrustedSignature }
+    return code
+}
+
+private func compileRequirement(_ text: String) throws -> SecRequirement {
+    var requirement: SecRequirement?
+    try checkSecurity(SecRequirementCreateWithString(text as CFString, [], &requirement))
+    guard let requirement else { throw HelperTrustError.untrustedSignature }
+    return requirement
+}
+
+private func checkSecurity(_ status: OSStatus) throws {
+    guard status == errSecSuccess else { throw HelperTrustError.securityFailure(status) }
+}
