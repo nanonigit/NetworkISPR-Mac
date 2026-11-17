@@ -5,6 +5,22 @@ public enum InterfaceKind: String, Codable, Sendable {
     case wifi, ethernet, bridge, loopback, other
 }
 
+/// USB descriptors are discovery hints, not device authentication or connectivity proof.
+public struct USBHardwareEvidence: Codable, Sendable, Equatable {
+    public let vendorID: UInt32
+    public let productName: String
+
+    public init(vendorID: UInt32, productName: String) {
+        self.vendorID = vendorID
+        self.productName = String(productName.prefix(256))
+    }
+
+    public var isAppleMobileDeviceHint: Bool {
+        vendorID == 0x05ac && (productName.localizedCaseInsensitiveContains("iPhone")
+            || productName.localizedCaseInsensitiveContains("iPad"))
+    }
+}
+
 public struct InterfaceObservation: Identifiable, Codable, Sendable, Equatable {
     public var id: String { name }
     public let name: String
@@ -12,13 +28,16 @@ public struct InterfaceObservation: Identifiable, Codable, Sendable, Equatable {
     public let kind: InterfaceKind
     public let addresses: [String]
     public let isUp: Bool
+    public let usbHardware: USBHardwareEvidence?
 
-    public init(name: String, displayName: String, kind: InterfaceKind, addresses: [String], isUp: Bool) {
+    public init(name: String, displayName: String, kind: InterfaceKind, addresses: [String], isUp: Bool,
+                usbHardware: USBHardwareEvidence? = nil) {
         self.name = name
         self.displayName = displayName
         self.kind = kind
         self.addresses = addresses
         self.isUp = isUp
+        self.usbHardware = usbHardware
     }
 
     /// Link-local, loopback, unspecified, and multicast addresses are not upstream evidence.
@@ -50,18 +69,21 @@ public struct NetworkSnapshot: Codable, Sendable {
     public let interfaces: [InterfaceObservation]
     public let primaryIPv4Interface: String?
     public let primaryIPv4Router: String?
+    public let warnings: [String]
 
     public init(interfaces: [InterfaceObservation], primaryIPv4Interface: String? = nil,
-                primaryIPv4Router: String? = nil, observedAt: Date = Date()) {
+                primaryIPv4Router: String? = nil, observedAt: Date = Date(), warnings: [String] = []) {
         self.interfaces = interfaces
         self.primaryIPv4Interface = primaryIPv4Interface
         self.primaryIPv4Router = primaryIPv4Router
         self.observedAt = observedAt
+        self.warnings = warnings
     }
 
     /// A label is a hint, not a hardware identity or an Internet connectivity test.
     public var iPhoneCandidates: [InterfaceObservation] {
-        interfaces.filter { $0.kind == .ethernet && $0.displayName.localizedCaseInsensitiveContains("iPhone") }
+        interfaces.filter { $0.kind == .ethernet && ($0.usbHardware?.isAppleMobileDeviceHint == true
+            || $0.displayName.localizedCaseInsensitiveContains("iPhone")) }
     }
     public var wifiInterfaces: [InterfaceObservation] { interfaces.filter { $0.kind == .wifi } }
     public var bridgeCandidates: [InterfaceObservation] { interfaces.filter { $0.kind == .bridge } }

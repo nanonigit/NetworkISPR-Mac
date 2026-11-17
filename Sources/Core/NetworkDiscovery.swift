@@ -44,6 +44,7 @@ public enum NetworkDiscovery {
             }
             current = entry.ifa_next
         }
+        let registry = USBRegistryDiscovery.snapshot()
         let observations = flags.keys.sorted().map { name in
             let bits = flags[name] ?? 0
             // BSD bridge prefix is a candidate classification, never proof of Internet Sharing.
@@ -51,7 +52,8 @@ public enum NetworkDiscovery {
                 : name.hasPrefix("bridge") ? .bridge : kinds[name] ?? .other
             return InterfaceObservation(name: name, displayName: labels[name] ?? name, kind: kind,
                 addresses: (addresses[name] ?? []).sorted(),
-                isUp: bits & UInt32(IFF_UP) != 0 && bits & UInt32(IFF_RUNNING) != 0)
+                isUp: bits & UInt32(IFF_UP) != 0 && bits & UInt32(IFF_RUNNING) != 0,
+                usbHardware: registry.interfaces[name])
         }
         var primary: [String: Any] = [:]
         if let store = SCDynamicStoreCreate(nil, "NetworkISPR discovery" as CFString, nil, nil),
@@ -60,6 +62,7 @@ public enum NetworkDiscovery {
         }
         return NetworkSnapshot(interfaces: observations,
             primaryIPv4Interface: primary["PrimaryInterface"] as? String,
-            primaryIPv4Router: primary["Router"] as? String)
+            primaryIPv4Router: primary["Router"] as? String,
+            warnings: registry.warning.map { [$0] } ?? [])
     }
 }
