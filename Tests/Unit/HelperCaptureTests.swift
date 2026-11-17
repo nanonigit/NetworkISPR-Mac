@@ -1,0 +1,117 @@
+import XCTest
+@testable import NetworkISPRCore
+
+private final class BrokerSource: CaptureSource, @unchecked Sendable {
+    let lock = NSLock()
+    var frames: [CaptureFrame]
+    var failure = false
+    var statsFailure = false
+    var closes = 0
+    let linkType: Int32 = 1
+    let warning: String? = nil
+    init(_ frames: [CaptureFrame] = []) { self.frames = frames }
+    func next() throws -> CaptureFrame? {
+        if failure { throw CocoaError(.fileReadUnknown) }
+        return frames.isEmpty ? nil : frames.removeFirst()
+    }
+    func statistics() throws -> CaptureStatistics {
+        if statsFailure { throw CocoaError(.fileReadUnknown) }
+        return CaptureStatistics(kernelDrops: 2, interfaceDrops: 3)
+    }
+    func close() { closes += 1 }
+}
+
+final class HelperCaptureTests: XCTestCase {
+    private func frame(_ count: Int) -> CaptureFrame {
+        CaptureFrame(timestamp: Date(timeIntervalSince1970: 123), wireLength: UInt32(count), data: Data(repeating: 0, count: count))
+    }
+
+    func testConnectionOwnershipSeparatesReadStartAndStop() async throws {
+        let source = BrokerSource([frame(10)])
+        let broker = HelperCaptureBroker(sourceFactory: { _ in source })
+        let owner = UUID(), other = UUID()
+        try await broker.start(owner: owner, interface: "lo0", authorized: true)
+        do { try await broker.start(owner: other, interface: "lo0", authorized: true); XCTFail() } catch {}
+        do { _ = try await broker.next(owner: other); XCTFail() } catch {}
+        do { try await broker.stop(owner: other); XCTFail() } catch {}
+        let batch = try await broker.next(owner: owner)
+        XCTAssertEqual(batch.packets.count, 1)
+        XCTAssertEqual(batch.kernelDrops, 2)
+        try await broker.stop(owner: owner)
+        try await broker.stop(owner: owner)
+        XCTAssertEqual(source.closes, 1)
+    }
+
+    func testPermissionAndInterfaceValidationPrecedeOpeningSource() async {
+        let source = BrokerSource()
+        let broker = HelperCaptureBroker(sourceFactory: { _ in source })
+        do { try await broker.start(owner: UUID(), interface: "lo0", authorized: false); XCTFail() } catch {}
+        do { try await broker.start(owner: UUID(), interface: "missing-device", authorized: true); XCTFail() } catch {}
+        XCTAssertEqual(source.closes, 0)
+    }
+
+    func testBatchByteBudgetPreservesCarryAndPacketOrder() async throws {
+        let source = BrokerSource((0..<6).map { _ in frame(262144) })
+        let broker = HelperCaptureBroker(sourceFactory: { _ in source })
+        let owner = UUID()
+        try await broker.start(owner: owner, interface: "lo0", authorized: true)
+        let first = try await broker.next(owner: owner)
+        let second = try await broker.next(owner: owner)
+        XCTAssertEqual(first.packets.count, 4)
+        XCTAssertEqual(second.packets.count, 2)
+        XCTAssertEqual(first.packets.reduce(0) { $0 + $1.data.count }, 1048576)
+        XCTAssertEqual(first.packets.map(\.number), [1,2,3,4])
+        XCTAssertEqual(second.packets.map(\.number), [5,6])
+        try await broker.stop(owner: owner)
+    }
+
+    func testBatchCountBudgetHandlesZeroLengthPackets() async throws {
+        let source = BrokerSource((0..<130).map { _ in frame(0) })
+        let broker = HelperCaptureBroker(sourceFactory: { _ in source })
+        let owner = UUID()
+        try await broker.start(owner: owner, interface: "lo0", authorized: true)
+        let first = try await broker.next(owner: owner)
+        let second = try await broker.next(owner: owner)
+        XCTAssertEqual(first.packets.count, 128)
+        XCTAssertEqual(second.packets.count, 2)
+        try await broker.stop(owner: owner)
+    }
+
+    func testMalformedFrameClosesSessionAndAllowsNewOwner() async throws {
+        let source = BrokerSource([frame(262145)])
+        let broker = HelperCaptureBroker(sourceFactory: { _ in source })
+        let owner = UUID()
+        try await broker.start(owner: owner, interface: "lo0", authorized: true)
+        do { _ = try await broker.next(owner: owner); XCTFail() } catch {}
+        XCTAssertEqual(source.closes, 1)
+        try await broker.start(owner: UUID(), interface: "lo0", authorized: true)
+    }
+
+    func testStatisticsFailureDoesNotPretendZeroDrops() async throws {
+        let source = BrokerSource()
+        source.statsFailure = true
+        let broker = HelperCaptureBroker(sourceFactory: { _ in source })
+        let owner = UUID()
+        try await broker.start(owner: owner, interface: "lo0", authorized: true)
+        let batch = try await broker.next(owner: owner)
+        XCTAssertNil(batch.kernelDrops)
+        XCTAssertNil(batch.interfaceDrops)
+        XCTAssertNotNil(batch.statisticsError)
+        try await broker.stop(owner: owner)
+    }
+
+    func testReadFailureAndLeaseExpiryCloseOnlyOwnedSource() async throws {
+        let source = BrokerSource()
+        let broker = HelperCaptureBroker(sourceFactory: { _ in source })
+        let owner = UUID()
+        try await broker.start(owner: owner, interface: "lo0", authorized: true)
+        source.failure = true
+        do { _ = try await broker.next(owner: owner); XCTFail() } catch {}
+        XCTAssertEqual(source.closes, 1)
+        source.failure = false
+        try await broker.start(owner: owner, interface: "lo0", authorized: true)
+        await broker.expire(at: .now.advanced(by: .seconds(31)))
+        XCTAssertEqual(source.closes, 2)
+        do { _ = try await broker.next(owner: owner); XCTFail() } catch {}
+    }
+}
