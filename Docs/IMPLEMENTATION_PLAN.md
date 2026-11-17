@@ -18,7 +18,7 @@
 - [x] 開発環境を調べる: macOS 27.2.1 / arm64 / Xcode 27.2 / Swift 6.4.2 / Python 3.11.3。
 - [x] 既存フォルダを調べ、既存アプリが存在しないことを確認。
 - [x] 原仕様、完成ゴール、要件、設計方針、実装計画を保存。
-- [ ] NetworkISPR-Mac専用ローカルGitと非公開GitHubを接続（ローカルGit初期化済み）。
+- [x] NetworkISPR-Mac専用ローカルGit（main）と非公開GitHub `nanonigit/NetworkISPR-Mac` を接続し、初回pushを確認。
 - [ ] Apple・mitmproxy・libpcap・pfの一次資料を整理し、Phase 0の検証表を作る。
 - [ ] Lazywebでウィザード・ネットワーク状態表示の参考画面を調べ、UI設計へ反映。
 - [ ] Core/SwiftUIアプリのSwift Packageと最初のDiscoveryテストを作る。
