@@ -1,0 +1,237 @@
+import XCTest
+import os
+@testable import NetworkISPRCore
+
+@MainActor
+final class CapturePipelineTests: XCTestCase {
+    private func frame(_ count: Int = 42) -> CaptureFrame {
+        CaptureFrame(timestamp: Date(timeIntervalSince1970: 123.25), wireLength: UInt32(count),
+                     data: Data(repeating: 0, count: count))
+    }
+
+    func testRealPCAPFilesPreserveSyntheticFramesAndDropStatistics() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let frames = [frame(), frame(8)]
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: frames) }, automaticPolling: false)
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        let processed = await engine.processAvailablePackets()
+        XCTAssertTrue(processed)
+        try await engine.stop()
+        let status = await engine.status()
+        XCTAssertFalse(status.isRunning)
+        XCTAssertEqual(status.packetCount, 2)
+        XCTAssertEqual(status.kernelDrops, 7)
+        XCTAssertEqual(status.interfaceDrops, 3)
+        XCTAssertEqual(status.preview.map(\.number), [1, 2])
+        let saved = try PCAPReader.read(url: XCTUnwrap(status.files.first))
+        XCTAssertEqual(saved.packets.map(\.data), frames.map(\.data))
+        XCTAssertEqual(saved.packets.first?.timestamp, frames.first?.timestamp)
+        let fileAttributes = try FileManager.default.attributesOfItem(atPath: XCTUnwrap(status.files.first).path)
+        XCTAssertEqual((fileAttributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    }
+
+    func testRotationIncludesNewGlobalHeaderInSessionBudget() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let frames = [frame(), frame()]
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: frames) },
+            limits: CaptureLimits(fileBytes: 100, sessionBytes: 150), automaticPolling: false)
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        let processed = await engine.processAvailablePackets()
+        XCTAssertFalse(processed)
+        let status = await engine.status()
+        XCTAssertFalse(status.isRunning)
+        XCTAssertEqual(status.packetCount, 1)
+        XCTAssertEqual(status.files.count, 1, "Do not create a new header that exceeds the session limit")
+        XCTAssertTrue(status.failure?.contains("保存上限") == true)
+        XCTAssertEqual(status.storedBytes, 82)
+        let sizes = try status.files.map { try Data(contentsOf: $0).count }
+        XCTAssertLessThanOrEqual(sizes.reduce(0, +), 150)
+    }
+
+    func testRotationProducesIndependentReadableFiles() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let frames = [frame(), frame(), frame()]
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: frames) },
+            limits: CaptureLimits(fileBytes: 100, sessionBytes: 1000), automaticPolling: false)
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        _ = await engine.processAvailablePackets()
+        try await engine.stop()
+        let status = await engine.status()
+        XCTAssertEqual(status.files.count, 3)
+        XCTAssertEqual(status.packetCount, 3)
+        XCTAssertEqual(status.storedBytes, 246)
+        for file in status.files {
+            XCTAssertEqual(try PCAPReader.read(url: file).packets.count, 1)
+            XCTAssertEqual(try Data(contentsOf: file).count, 82)
+        }
+    }
+
+    func testStatisticsFailureDoesNotClaimZeroDrops() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: [], statisticsFail: true) }, automaticPolling: false)
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        _ = await engine.processAvailablePackets()
+        let status = await engine.status()
+        XCTAssertTrue(status.isRunning)
+        XCTAssertNil(status.kernelDrops)
+        XCTAssertNil(status.interfaceDrops)
+        XCTAssertEqual(status.statisticsError, "statistics unavailable")
+        try await engine.stop()
+    }
+
+    func testCaptureErrorStopsAndClosesOnlyOwnedSource() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let probe = CloseProbe()
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: [], readFail: true, probe: probe) }, automaticPolling: false)
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        let processed = await engine.processAvailablePackets()
+        XCTAssertFalse(processed)
+        let status = await engine.status()
+        XCTAssertFalse(status.isRunning)
+        XCTAssertTrue(status.failure?.contains("read failed") == true)
+        XCTAssertEqual(probe.count, 1)
+        try await engine.stop()
+        XCTAssertEqual(probe.count, 1)
+        XCTAssertEqual(try PCAPReader.read(url: XCTUnwrap(status.files.first)).packets.count, 0)
+    }
+
+    func testAppendFailureAndCloseFailureBothRemainVisible() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let frames = [frame()]
+        let probe = CloseProbe()
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: frames, probe: probe) },
+            sinkFactory: { _, _ in FailingSink(appendFails: true) }, automaticPolling: false)
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        let processed = await engine.processAvailablePackets()
+        XCTAssertFalse(processed)
+        let status = await engine.status()
+        XCTAssertFalse(status.isRunning)
+        XCTAssertEqual(status.packetCount, 0)
+        XCTAssertTrue(status.failure?.contains("disk full") == true)
+        XCTAssertTrue(status.failure?.contains("flush failed") == true)
+        XCTAssertEqual(probe.count, 1)
+    }
+
+    func testFailedSinkCreationClosesOpenedSource() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let probe = CloseProbe()
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: [], probe: probe) },
+            sinkFactory: { _, _ in throw CaptureFileError.invalid("cannot create file") }, automaticPolling: false)
+        do {
+            try await engine.start(interface: "lo0", directory: directory, authorized: true)
+            XCTFail("Sink failure must propagate")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "cannot create file")
+        }
+        XCTAssertEqual(probe.count, 1)
+        let status = await engine.status()
+        XCTAssertFalse(status.isRunning)
+    }
+
+    func testPreviewAndPollingAreBoundedWhileAllPacketsAreSaved() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let frames = Array(repeating: frame(), count: 300)
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: frames) }, automaticPolling: false)
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        _ = await engine.processAvailablePackets()
+        let first = await engine.status()
+        XCTAssertEqual(first.packetCount, 128)
+        _ = await engine.processAvailablePackets()
+        _ = await engine.processAvailablePackets()
+        try await engine.stop()
+        let status = await engine.status()
+        XCTAssertEqual(status.packetCount, 300)
+        XCTAssertEqual(status.preview.count, 200)
+        XCTAssertEqual(status.preview.first?.number, 101)
+        XCTAssertEqual(try PCAPReader.read(url: XCTUnwrap(status.files.first)).packets.count, 300)
+    }
+
+    func testSecondStartIsRejectedAndRestartAfterStopHasNewSession() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: []) }, automaticPolling: false)
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        let first = await engine.status()
+        do {
+            try await engine.start(interface: "lo0", directory: directory, authorized: true)
+            XCTFail("Duplicate capture must be rejected")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("実行中")) }
+        try await engine.stop()
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        let second = await engine.status()
+        XCTAssertNotEqual(first.files.first, second.files.first)
+        try await engine.stop()
+    }
+
+    func testStopReportsFlushFailure() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: []) },
+            sinkFactory: { _, _ in FailingSink(appendFails: false) }, automaticPolling: false)
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        do { try await engine.stop(); XCTFail("Flush error must propagate") }
+        catch { XCTAssertEqual(error.localizedDescription, "flush failed") }
+        let status = await engine.status()
+        XCTAssertFalse(status.isRunning)
+        XCTAssertTrue(status.failure?.contains("flush failed") == true)
+    }
+
+    private func temporaryDirectory() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+}
+
+private final class CloseProbe: Sendable {
+    private let state = OSAllocatedUnfairLock(initialState: 0)
+    var count: Int { state.withLock { $0 } }
+    func increment() { state.withLock { $0 += 1 } }
+}
+
+private final class ScriptedSource: CaptureSource {
+    let linkType: Int32 = 1
+    let warning: String? = "synthetic test source"
+    private var frames: ArraySlice<CaptureFrame>
+    private let statisticsFail: Bool
+    private let readFail: Bool
+    private let probe: CloseProbe?
+    private var closed = false
+
+    init(frames: [CaptureFrame], statisticsFail: Bool = false, readFail: Bool = false, probe: CloseProbe? = nil) {
+        self.frames = frames[...]
+        self.statisticsFail = statisticsFail
+        self.readFail = readFail
+        self.probe = probe
+    }
+    func next() throws -> CaptureFrame? {
+        if readFail { throw CaptureFileError.invalid("read failed") }
+        return frames.popFirst()
+    }
+    func statistics() throws -> CaptureStatistics {
+        if statisticsFail { throw CaptureFileError.invalid("statistics unavailable") }
+        return CaptureStatistics(kernelDrops: 7, interfaceDrops: 3)
+    }
+    func close() {
+        guard !closed else { return }
+        closed = true
+        probe?.increment()
+    }
+    deinit { close() }
+}
+
+private final class FailingSink: CaptureSink {
+    let bytesWritten: UInt64 = 24
+    private let appendFails: Bool
+    init(appendFails: Bool) { self.appendFails = appendFails }
+    func append(_ packet: CapturedPacket) throws {
+        if appendFails { throw CaptureFileError.invalid("disk full") }
+    }
+    func close() throws { throw CaptureFileError.invalid("flush failed") }
+}
