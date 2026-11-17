@@ -30,7 +30,7 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(store.language, .system)
         store.setLanguage(.english)
         XCTAssertEqual(LanguagePreferences(defaults: defaults).language, .english)
-        XCTAssertNil(defaults.object(forKey: "AppleLanguages"))
+        XCTAssertNil(defaults.persistentDomain(forName: name)?["AppleLanguages"])
         defaults.set("unsupported", forKey: LanguagePreferences.key)
         XCTAssertEqual(store.language, .system)
     }
