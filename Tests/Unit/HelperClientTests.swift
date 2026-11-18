@@ -28,6 +28,14 @@ private final class DelayedHelperRPC: HelperRPCTransport, @unchecked Sendable {
     func close() { reply.resolve(.failure(HelperClientError.connectionClosed)) }
 }
 
+private struct RejectedHelperRPC: HelperRPCTransport {
+    func send(_ request: Data) async throws -> Data {
+        throw NSError(domain: HelperTrustConfiguration.helperIdentifier, code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "busy"])
+    }
+    func close() {}
+}
+
 final class HelperClientTests: XCTestCase {
     private let ack = Data("{\"version\":1}".utf8)
     private func batch(number: Int = 1, count: Int = 1, size: Int = 42, link: Int32 = 1) throws -> Data {
@@ -35,6 +43,12 @@ final class HelperClientTests: XCTestCase {
             wireLength: UInt32(size), data: Data(repeating: 0, count: size)) }
         return try JSONEncoder().encode(HelperCaptureReply(batch: HelperCaptureBatch(linkType: link,
             packets: packets, kernelDrops: nil, interfaceDrops: nil, statisticsError: "unavailable", warning: nil)))
+    }
+
+    func testOwnedServiceErrorIsRestoredAsTypedLocalizableFailure() async {
+        let client = HelperCaptureClient(transport: RejectedHelperRPC())
+        do { try await client.start(interface: "lo0", authorized: true); XCTFail() }
+        catch { XCTAssertEqual(error as? HelperCaptureError, .busy) }
     }
 
     func testDuplicateStartDoesNotCloseRunningSession() async throws {
