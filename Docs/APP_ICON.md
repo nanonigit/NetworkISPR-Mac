@@ -14,3 +14,7 @@ Appleの[App icons](https://developer.apple.com/design/human-interface-guideline
 ## 確認結果
 
 ビルド成功、codesign --verify --strict成功、plist検証成功。梱包したICNSをiconsetへ再展開し、標準/Retinaの全10ファイルのピクセル寸法を確認。空白を含む出力先への変換も確認した。アプリを再起動し、Finderの「情報を見る」の小アイコンと大きいプレビューが新ロゴになったことをCUAで目視確認。Dock自体の自動取得はタイムアウトしたため、Dockの実画面を確認したとは扱わない。
+
+## Dock表示の修正
+
+利用者から白く見えるとの報告があり、起動時にAppIcon.icnsを非テンプレート画像としてNSApp.applicationIconImageへ設定し、Dockを再描画する処理を追加した。ビルド番号2とバンドル更新時刻で更新を知らせる。2026-11-18、再起動後に利用者が濃紺とシアンのDock表示を確認した。詳細は[BUG-DOCK-001](../bug-investigation/reports/bug-report-BUG-DOCK-001.md)。根本のキャッシュ機序は未確定だが、表示症状は解消確認済み。

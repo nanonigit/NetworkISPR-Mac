@@ -25,4 +25,5 @@ done
 /usr/bin/codesign --verify --strict "$app_dir"
 /usr/bin/plutil -lint "$app_dir/Contents/Info.plist"
 /usr/bin/plutil -lint "$app_dir/Contents/Library/LaunchDaemons/com.nanonigit.NetworkISPRMac.Helper.plist"
+/usr/bin/touch "$app_dir"
 printf '%s\n' "$app_dir"

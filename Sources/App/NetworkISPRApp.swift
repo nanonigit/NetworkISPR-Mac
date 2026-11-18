@@ -82,6 +82,14 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let icon = NSImage(contentsOf: url) {
+            icon.isTemplate = false
+            NSApp.applicationIconImage = icon
+            NSApp.dockTile.display()
+        } else {
+            NSLog("NetworkISPR: packaged AppIcon.icns could not be loaded")
+        }
         NSApp.activate(ignoringOtherApps: true)
     }
 
