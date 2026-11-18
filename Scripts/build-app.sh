@@ -8,6 +8,7 @@ app_dir="$project_dir/build/NetworkISPR Mac.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$binary_dir/NetworkISPR" "$app_dir/Contents/MacOS/NetworkISPR"
 cp Resources/Info.plist "$app_dir/Contents/Info.plist"
+bash Scripts/build-icon.sh "$app_dir/Contents/Resources/AppIcon.icns"
 cp -R "$binary_dir/NetworkISPR_NetworkISPRCore.bundle" "$app_dir/Contents/Resources/"
 for locale in en ja; do
     mkdir -p "$app_dir/Contents/Resources/$locale.lproj"
