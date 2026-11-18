@@ -1,0 +1,73 @@
+import XCTest
+@testable import NetworkISPRCore
+
+private actor RoutingBackend: CaptureBackend {
+    var starts = 0
+    var stops = 0
+    var running = false
+    let failure: Bool
+    let gate: HelperRPCReply?
+    let entered: XCTestExpectation?
+    init(failure: Bool = false, gate: HelperRPCReply? = nil, entered: XCTestExpectation? = nil) {
+        self.failure = failure; self.gate = gate; self.entered = entered
+    }
+    func start(interface: String, directory: URL, authorized: Bool) async throws {
+        starts += 1
+        entered?.fulfill()
+        if failure { throw HelperClientError.invalidReply }
+        if let gate { _ = try await gate.value() }
+        running = true
+    }
+    func stop() async throws { stops += 1; running = false; gate?.resolve(.failure(CancellationError())) }
+    func status() -> CaptureStatus {
+        var value = CaptureStatus(); value.isRunning = running; value.packetCount = 42
+        return value
+    }
+}
+
+final class CaptureServiceTests: XCTestCase {
+    private let directory = FileManager.default.temporaryDirectory
+    func testUnregisteredUnapprovedAndMissingHelpersUseCurrentUserCapture() async throws {
+        for registration in [HelperRegistrationStatus.notRegistered, .requiresApproval, .notFound, .unknown] {
+            let local = RoutingBackend(), helper = RoutingBackend()
+            let service = CaptureService(local: local, helper: helper, registration: { registration })
+            try await service.start(interface: "lo0", directory: directory, authorized: true)
+            let localStarts = await local.starts, helperStarts = await helper.starts
+            XCTAssertEqual(localStarts, 1); XCTAssertEqual(helperStarts, 0)
+            let status = await service.status()
+            XCTAssertTrue(status.isRunning); XCTAssertEqual(status.packetCount, 42)
+            try await service.stop()
+            let stops = await local.stops
+            XCTAssertEqual(stops, 1)
+        }
+    }
+    func testEnabledHelperIsSelectedAndFailureDoesNotDowngrade() async throws {
+        let local = RoutingBackend(), helper = RoutingBackend(failure: true)
+        let service = CaptureService(local: local, helper: helper, registration: { .enabled })
+        do { try await service.start(interface: "lo0", directory: directory, authorized: true); XCTFail() }
+        catch { XCTAssertEqual(error as? HelperClientError, .invalidReply) }
+        let localStarts = await local.starts, helperStarts = await helper.starts
+        XCTAssertEqual(localStarts, 0); XCTAssertEqual(helperStarts, 1)
+        try await service.stop()
+    }
+    func testNoPermissionContactsNeitherBackend() async {
+        let local = RoutingBackend(), helper = RoutingBackend()
+        let service = CaptureService(local: local, helper: helper, registration: { .enabled })
+        do { try await service.start(interface: "lo0", directory: directory, authorized: false); XCTFail() } catch {}
+        let localStarts = await local.starts, helperStarts = await helper.starts
+        XCTAssertEqual(localStarts, 0); XCTAssertEqual(helperStarts, 0)
+    }
+    func testStoppingPendingStartJoinsCleanupAndDoesNotResurrectCapture() async throws {
+        let entered = expectation(description: "start entered")
+        let local = RoutingBackend(), helper = RoutingBackend(gate: HelperRPCReply(), entered: entered)
+        let service = CaptureService(local: local, helper: helper, registration: { .enabled })
+        let start = Task { try await service.start(interface: "lo0", directory: directory, authorized: true) }
+        await fulfillment(of: [entered], timeout: 2)
+        async let first: Void = service.stop()
+        async let second: Void = service.stop()
+        try await first; try await second
+        do { try await start.value; XCTFail() } catch {}
+        let status = await service.status()
+        XCTAssertFalse(status.isRunning)
+    }
+}

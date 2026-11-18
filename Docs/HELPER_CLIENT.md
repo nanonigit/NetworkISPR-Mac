@@ -17,3 +17,9 @@ RPCは同時1件、5秒の期限を設ける。要求キャンセル・接続中
 ## 現在の結果
 
 クライアント10件、保存パイプライン7件を含む全109件成功。Core83.9%。テスト用RPCはCoreのHelperConnectionSessionへ直接つなぎ、実PCAPのバイト列を照合した。NativeHelperRPCの有効な署名での実接続やBPF取得の成功ではない。アプリのStartボタンへヘルパー経路を選択する配線は未完了で、現在は通常権限のCaptureEngineのみを使用する。
+
+## Start/Stop routing design
+
+CaptureService selects the signed helper only when the read-only SMAppService status is enabled. Other statuses retain direct capture with current permissions. A helper connection/signature failure is returned without silent downgrade. The service never calls register/unregister. Cancellation invalidates a start generation, closes its chosen backend, and joins startup before allowing another capture.
+
+The UI displays OS registration state, not a claim that XPC capture succeeded. Lazyweb's desktop service registration permission search returned an adjacent Lusha permission-completion modal with weak0.381 coverage. It is not evidence of macOS behavior; retain standard status rows and distinguish registration, approval, and connection proof. Primary status semantics: https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.enum .
