@@ -8,8 +8,9 @@ private actor RoutingBackend: CaptureBackend {
     let failure: Bool
     let gate: HelperRPCReply?
     let entered: XCTestExpectation?
-    init(failure: Bool = false, gate: HelperRPCReply? = nil, entered: XCTestExpectation? = nil) {
-        self.failure = failure; self.gate = gate; self.entered = entered
+    let finishAfterStop: Bool
+    init(failure: Bool = false, gate: HelperRPCReply? = nil, entered: XCTestExpectation? = nil, finishAfterStop: Bool = false) {
+        self.failure = failure; self.gate = gate; self.entered = entered; self.finishAfterStop = finishAfterStop
     }
     func start(interface: String, directory: URL, authorized: Bool) async throws {
         starts += 1
@@ -18,7 +19,7 @@ private actor RoutingBackend: CaptureBackend {
         if let gate { _ = try await gate.value() }
         running = true
     }
-    func stop() async throws { stops += 1; running = false; gate?.resolve(.failure(CancellationError())) }
+    func stop() async throws { stops += 1; running = false; if finishAfterStop { gate?.resolve(.success(Data())) } else { gate?.resolve(.failure(CancellationError())) } }
     func status() -> CaptureStatus {
         var value = CaptureStatus(); value.isRunning = running; value.packetCount = 42
         return value
@@ -27,6 +28,32 @@ private actor RoutingBackend: CaptureBackend {
 
 final class CaptureServiceTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
+    func testLateStartCompletionCannotReopenCaptureAfterStop() async throws {
+        let entered = expectation(description: "slow local start")
+        let backend = RoutingBackend(gate: HelperRPCReply(), entered: entered, finishAfterStop: true)
+        let service = CaptureService(local: backend, helper: RoutingBackend(), registration: { .notRegistered })
+        let destination = directory
+        let start = Task { try await service.start(interface: "lo0", directory: destination, authorized: true) }
+        await fulfillment(of: [entered], timeout: 2)
+        try await service.stop()
+        do { try await start.value; XCTFail() } catch {}
+        let status = await service.status()
+        XCTAssertFalse(status.isRunning)
+    }
+    func testCancellingCallerClosesBackendThatFinishesStartLate() async throws {
+        let entered = expectation(description: "cancelled local start")
+        let gate = HelperRPCReply()
+        let backend = RoutingBackend(gate: gate, entered: entered)
+        let service = CaptureService(local: backend, helper: RoutingBackend(), registration: { .notRegistered })
+        let destination = directory
+        let start = Task { try await service.start(interface: "lo0", directory: destination, authorized: true) }
+        await fulfillment(of: [entered], timeout: 2)
+        start.cancel()
+        gate.resolve(.success(Data()))
+        do { try await start.value; XCTFail() } catch {}
+        let status = await service.status()
+        XCTAssertFalse(status.isRunning)
+    }
     func testUnregisteredUnapprovedAndMissingHelpersUseCurrentUserCapture() async throws {
         for registration in [HelperRegistrationStatus.notRegistered, .requiresApproval, .notFound, .unknown] {
             let local = RoutingBackend(), helper = RoutingBackend()
