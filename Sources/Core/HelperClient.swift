@@ -25,7 +25,8 @@ public actor HelperCaptureClient {
 
     public func start(interface: String, authorized: Bool) async throws {
         guard authorized else { throw HelperCaptureError.permissionRequired }
-        guard !running, !closed else { throw HelperClientError.connectionClosed }
+        guard !closed else { throw HelperClientError.connectionClosed }
+        guard !running else { throw HelperClientError.busy }
         let reply = try await request(HelperCaptureRequest(action: .start, interface: interface, authorized: true))
         guard reply.batch == nil else { close(); throw HelperClientError.invalidReply }
         running = true
