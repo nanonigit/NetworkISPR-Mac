@@ -61,7 +61,8 @@ final class CaptureServiceTests: XCTestCase {
         let entered = expectation(description: "start entered")
         let local = RoutingBackend(), helper = RoutingBackend(gate: HelperRPCReply(), entered: entered)
         let service = CaptureService(local: local, helper: helper, registration: { .enabled })
-        let start = Task { try await service.start(interface: "lo0", directory: directory, authorized: true) }
+        let destination = directory
+        let start = Task { try await service.start(interface: "lo0", directory: destination, authorized: true) }
         await fulfillment(of: [entered], timeout: 2)
         async let first: Void = service.stop()
         async let second: Void = service.stop()

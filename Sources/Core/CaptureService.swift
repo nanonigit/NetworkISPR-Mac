@@ -1,0 +1,107 @@
+import Foundation
+import ServiceManagement
+
+public enum HelperRegistrationStatus: Sendable {
+    case notRegistered, enabled, requiresApproval, notFound, unknown
+
+    /// Read-only. Creating an SMAppService descriptor and reading status does not register it.
+    public static func read() -> HelperRegistrationStatus {
+        switch SMAppService.daemon(plistName: HelperTrustConfiguration.helperIdentifier + ".plist").status {
+        case .notRegistered: .notRegistered
+        case .enabled: .enabled
+        case .requiresApproval: .requiresApproval
+        case .notFound: .notFound
+        @unknown default: .unknown
+        }
+    }
+
+    public var localizedDescription: String {
+        let key: String
+        switch self {
+        case .notRegistered: key = "未登録（現在の利用者の権限で取得）"
+        case .enabled: key = "OS登録は有効（接続時に署名を検証）"
+        case .requiresApproval: key = "OSの承認待ち（現在の利用者の権限で取得）"
+        case .notFound: key = "ヘルパー構成が見つかりません"
+        case .unknown: key = "ヘルパーの登録状態は不明です"
+        }
+        return Localization.current.text(key)
+    }
+}
+
+protocol CaptureBackend: Sendable {
+    func start(interface: String, directory: URL, authorized: Bool) async throws
+    func stop() async throws
+    func status() async -> CaptureStatus
+}
+
+extension CaptureEngine: CaptureBackend {}
+extension HelperCapturePipeline: CaptureBackend {}
+
+/// Routes the app's capture request without installing helpers or changing network settings.
+public actor CaptureService {
+    private let local: any CaptureBackend
+    private let helper: any CaptureBackend
+    private let registration: @Sendable () -> HelperRegistrationStatus
+    private var active: any CaptureBackend
+    private var starting = false
+    private var generation: UUID?
+    private var pendingStart: Task<Void, Error>?
+    private var pendingStop: Task<Void, Error>?
+
+    public init() {
+        let engine = CaptureEngine()
+        local = engine
+        active = engine
+        helper = HelperCapturePipeline()
+        registration = { HelperRegistrationStatus.read() }
+    }
+
+    init(local: any CaptureBackend, helper: any CaptureBackend,
+         registration: @escaping @Sendable () -> HelperRegistrationStatus) {
+        self.local = local
+        self.helper = helper
+        self.active = local
+        self.registration = registration
+    }
+
+    public func start(interface: String, directory: URL, authorized: Bool) async throws {
+        guard authorized else { throw HelperCaptureError.permissionRequired }
+        guard !starting, pendingStop == nil else { throw HelperClientError.busy }
+        let token = UUID()
+        generation = token
+        starting = true
+        defer { starting = false; pendingStart = nil }
+        guard !(await active.status()).isRunning else { throw HelperClientError.busy }
+        guard generation == token else { throw CancellationError() }
+        let chosen = registration() == .enabled ? helper : local
+        active = chosen
+        let operation = Task { try await chosen.start(interface: interface, directory: directory, authorized: true) }
+        pendingStart = operation
+        try await withTaskCancellationHandler {
+            try await operation.value
+            try Task.checkCancellation()
+            guard generation == token else { throw CancellationError() }
+        } onCancel: { operation.cancel() }
+    }
+
+    public func stop() async throws {
+        if let pendingStop { return try await pendingStop.value }
+        generation = nil
+        let start = pendingStart
+        let backend = active
+        start?.cancel()
+        let operation = Task {
+            let result: Result<Void, Error>
+            do { try await backend.stop(); result = .success(()) }
+            catch { result = .failure(error) }
+            // Startup failures remain delivered to start()'s caller; joining prevents resurrection after stop.
+            if let start { _ = await start.result }
+            try result.get()
+        }
+        pendingStop = operation
+        defer { pendingStop = nil }
+        try await operation.value
+    }
+
+    public func status() async -> CaptureStatus { await active.status() }
+}
