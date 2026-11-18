@@ -30,7 +30,7 @@
 
 ## 機能グループ
 
-Gateway・Capture・Proxy・Rules・Security・AI・MCP・Storage・UIの全グループを対象とする。詳細な機能列挙は原仕様の5〜18章、受入確認はGOAL.mdのG01〜G19を参照する。MVPに合わせて原仕様の機能を削除しない。
+Gateway・Capture・Proxy・Rules・Security・AI・MCP・Storage・UIの全グループを対象とする。詳細な機能列挙は原仕様の5〜18章、受入確認はGOAL.mdのG01〜G22を参照する。MVPに合わせて原仕様の機能を削除しない。
 
 ## 事前に検証する不確定事項
 
@@ -39,3 +39,7 @@ Gateway・Capture・Proxy・Rules・Security・AI・MCP・Storage・UIの全グ�
 - 現行mitmproxyのmacOS透過モードに必要な元宛先照会と最小権限の仲介方式。
 - macOSのpfにおけるanchor評価順、Appleの共有NATとの共存、IPv6の扱い。
 - Developer IDと実機・対象機器を用いた配布・復旧・性能の検証条件。
+
+## VPN依存の判断（2026-11-18）
+
+基本のUSB上流・Mac AP構成ではOpenVPNを必須にしない。プロキシ設定を使わない通信は予定する透過経路で扱い、VPNなしの受入を維持する。VPN対応端末で別の取込経路が具体的に必要な場合は、WireGuardを先に評価し、OpenVPNは互換性要求が実証された場合の候補とする。これは任意拡張の検討方針であり、未実装機能の完了扱いや新しい必須ゴールの追加ではない。[判断0001](DECISIONS/0001-vpn-ingress.md)を参照。

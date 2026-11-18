@@ -49,3 +49,7 @@ UIは管理者として動かさない。ヘルパーは呼び出し元署名・
 ### Helper取得境界
 
 NetworkISPRHelperはrootとApple署名を必須とし、固定Mach serviceでData/NSErrorのみのXPC契約を公開する。actorが単一のlibpcap取得元を所有し、接続ごとのサーバー生成UUIDで隔離。最大128件/1 MiBの取得バッチを返し、保存ファイルは作らない。接続中断/切断または30秒リース期限で取得を閉じる。詳細と未検証事項はHELPER_CAPTURE.md。
+
+### VPN取込の位置付け
+
+必須のWi-Fi APゲートウェイ経路にOpenVPNは不要。明示プロキシ・透過プロキシ・VPNトンネルは別の責務として扱う。任意のVPN入力が必要になった場合はmitmproxyのWireGuardを先に評価し、OpenVPNは互換性要求が確認されてから検討する。どちらも未実装で、AP構成の受入を代替しない。詳細は[判断0001](DECISIONS/0001-vpn-ingress.md)。
