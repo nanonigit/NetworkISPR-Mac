@@ -17,6 +17,17 @@ private final class ScriptedHelperRPC: HelperRPCTransport, @unchecked Sendable {
     func close() { lock.lock(); closeCount += 1; lock.unlock() }
 }
 
+private final class DelayedHelperRPC: HelperRPCTransport, @unchecked Sendable {
+    let reply = HelperRPCReply()
+    let started: XCTestExpectation
+    init(started: XCTestExpectation) { self.started = started }
+    func send(_ request: Data) async throws -> Data {
+        started.fulfill()
+        return try await reply.value()
+    }
+    func close() { reply.resolve(.failure(HelperClientError.connectionClosed)) }
+}
+
 final class HelperClientTests: XCTestCase {
     private let ack = Data("{\"version\":1}".utf8)
     private func batch(number: Int = 1, count: Int = 1, size: Int = 42, link: Int32 = 1) throws -> Data {
@@ -24,6 +35,39 @@ final class HelperClientTests: XCTestCase {
             wireLength: UInt32(size), data: Data(repeating: 0, count: size)) }
         return try JSONEncoder().encode(HelperCaptureReply(batch: HelperCaptureBatch(linkType: link,
             packets: packets, kernelDrops: nil, interfaceDrops: nil, statisticsError: "unavailable", warning: nil)))
+    }
+
+    func testDuplicateStartDoesNotCloseRunningSession() async throws {
+        let rpc = ScriptedHelperRPC([ack, ack])
+        let client = HelperCaptureClient(transport: rpc)
+        try await client.start(interface: "lo0", authorized: true)
+        do { try await client.start(interface: "lo0", authorized: true); XCTFail() }
+        catch { XCTAssertEqual(error as? HelperClientError, .busy) }
+        XCTAssertEqual(rpc.closeCount, 0)
+        try await client.stop()
+    }
+
+    func testStopWhileStartReplyIsPendingRejectsLateSuccess() async throws {
+        let started = expectation(description: "request sent")
+        let rpc = DelayedHelperRPC(started: started)
+        let client = HelperCaptureClient(transport: rpc)
+        let start = Task { try await client.start(interface: "lo0", authorized: true) }
+        await fulfillment(of: [started], timeout: 2)
+        try await client.stop()
+        XCTAssertFalse(rpc.reply.resolve(.success(ack)))
+        do { try await start.value; XCTFail() } catch {}
+        do { _ = try await client.next(); XCTFail() } catch {}
+    }
+
+    func testMissingReplyTimesOutAndRunsOwnedCleanup() async {
+        let expired = expectation(description: "timeout cleanup")
+        let reply = HelperRPCReply()
+        do {
+            _ = try await reply.value(timeout: .milliseconds(20), onTimeout: { expired.fulfill() })
+            XCTFail()
+        } catch { XCTAssertEqual(error as? HelperClientError, .timedOut) }
+        await fulfillment(of: [expired], timeout: 1)
+        XCTAssertFalse(reply.resolve(.success(ack)))
     }
 
     func testClientValidatesStartBatchAndStopSequence() async throws {
