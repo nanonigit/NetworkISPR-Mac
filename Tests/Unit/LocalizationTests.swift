@@ -2,6 +2,22 @@ import XCTest
 @testable import NetworkISPRCore
 
 final class LocalizationTests: XCTestCase {
+    func testBareHelperFindsEnclosingAppResourcesAfterRelocation() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = directory.appendingPathComponent("Moved App.app")
+        let resources = app.appendingPathComponent("Contents/Resources")
+        let helperDirectory = app.appendingPathComponent("Contents/Library/LaunchServices")
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: helperDirectory, withIntermediateDirectories: true)
+        let expected = resources.appendingPathComponent("NetworkISPR_NetworkISPRCore.bundle")
+        try FileManager.default.copyItem(at: Localization.resourceBundle.bundleURL, to: expected)
+        let bundle = try XCTUnwrap(Localization.enclosingAppResources(startingAt: helperDirectory))
+        XCTAssertEqual(bundle.bundleURL.standardizedFileURL, expected.standardizedFileURL)
+        XCTAssertNotNil(bundle.path(forResource: "en", ofType: "lproj"))
+        XCTAssertNil(Localization.enclosingAppResources(startingAt: directory))
+    }
+
     func testExplicitLanguageOverridesSystemPreference() {
         XCTAssertEqual(Localization(language: .english, preferredLanguages: ["ja-JP"]).text("再検出"), "Refresh")
         XCTAssertEqual(Localization(language: .japanese, preferredLanguages: ["en-US"]).text("再検出"), "再検出")
