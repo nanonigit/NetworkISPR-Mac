@@ -4,6 +4,7 @@ import Darwin
 /// Receives validated helper batches while keeping PCAP and quota handling in the unprivileged engine.
 public actor HelperCapturePipeline {
     private let clientFactory: @Sendable () throws -> HelperCaptureClient
+    private let sinkFactory: @Sendable (URL, Int32) throws -> any CaptureSink
     private let limits: CaptureLimits
     private let automaticPolling: Bool
     private var engine: CaptureEngine?
@@ -17,13 +18,16 @@ public actor HelperCapturePipeline {
 
     public init() {
         clientFactory = { try HelperCaptureClient.connect() }
+        sinkFactory = { try PCAPWriter(url: $0, linkType: $1) }
         limits = CaptureLimits()
         automaticPolling = true
     }
 
     init(clientFactory: @escaping @Sendable () throws -> HelperCaptureClient,
+         sinkFactory: @escaping @Sendable (URL, Int32) throws -> any CaptureSink = { try PCAPWriter(url: $0, linkType: $1) },
          limits: CaptureLimits = CaptureLimits(), automaticPolling: Bool = true) {
         self.clientFactory = clientFactory
+        self.sinkFactory = sinkFactory
         self.limits = limits
         self.automaticPolling = automaticPolling
     }
@@ -61,7 +65,7 @@ public actor HelperCapturePipeline {
             try Task.checkCancellation()
             guard generation == token else { throw HelperClientError.connectionClosed }
             let source = try HelperBatchSource(batch: first)
-            let storage = CaptureEngine(sourceFactory: { _ in source }, limits: limits, automaticPolling: false)
+            let storage = CaptureEngine(sourceFactory: { _ in source }, sinkFactory: sinkFactory, limits: limits, automaticPolling: false)
             createdEngine = storage
             engine = storage
             buffer = source
@@ -87,7 +91,12 @@ public actor HelperCapturePipeline {
             } else {
                 await connected.close()
                 // Stop only this start's storage; a subsequent start may already own self.engine.
-                try? await createdEngine?.stop()
+                do { try await createdEngine?.stop() }
+                catch {
+                    let combined = reason + "\n" + error.localizedDescription
+                    if displayGeneration == token { failure = combined }
+                    throw CaptureFileError.invalid(combined)
+                }
             }
             throw error
         }
