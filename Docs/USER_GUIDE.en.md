@@ -29,7 +29,7 @@ Use Open PCAP or ⌘O to select a classic PCAP file, or use Finder's Open With. 
 
 ## Capture and stop
 
-On Dashboard, explicitly select an interface, confirm that you manage or have permission to test the devices, then start capture. Capture uses the current user's libpcap permissions and does not elevate automatically. Missing BPF permissions produce an error; no privileged helper has been installed.
+On Dashboard, explicitly select an interface, confirm that you manage or have permission to test the devices, then start capture. When OS registration is enabled, capture uses the helper after signature verification. Otherwise it uses the current user's libpcap permissions and does not elevate automatically. Helper connection/signature failures stop with an error rather than silently switching to direct capture. Missing BPF permissions produce an error; no privileged helper has been installed.
 
 Files are saved under the user's Application Support directory in `NetworkISPR Mac/Captures`. Limits include PCAP headers: 32 MiB per file and 256 MiB per session. Live preview retains the latest 200 packets or 4 MiB. Reveal saved files in Finder.
 

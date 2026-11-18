@@ -127,7 +127,7 @@ struct DashboardView: View {
                                     .disabled(model.selectedInterface.isEmpty || !model.authorized || model.capture.isRunning || model.isBusy)
                                 if model.capture.isRunning { Button("解析を停止") { Task { await model.stop() } } }
                             }
-                            Text("現在の利用者に取得権限がある回線で動作します。署名済みヘルパーは未導入です。共有の構築は別途確認が必要です。")
+                            Text("OS登録が有効なヘルパーは署名を検証して使用し、それ以外は現在の利用者の取得権限で動作します。共有の構築は別途確認が必要です。")
                                 .font(.caption).foregroundStyle(.secondary)
                         } else {
                             Text(LocalizedStringKey(model.mode == .gateway

@@ -10,7 +10,7 @@ Coreは`Sources/Core`に集約し、責務別のSwiftファイルに分離して
 
 `.app`は単一ウインドウのSwiftUI Sceneで、WebView・Electron・ブラウザのランタイムを含まない。AppKitはファイル選択・ファイル受渡し・Finder表示・安全な終了を仲介する。公開される開発者向け`--diagnostics`は読取専用で、製品利用に必須ではない。
 
-ヘルパーの実行対象・署名認証・取得ブローカー・狭いXPCを実装して梱包済み。登録とUI側の受信接続は未完了。pf書換え、Proxy、SQLite、AI、MCPは未実装。Coreの実装済み基盤と今後のモジュール案を区別する。
+ヘルパーの実行対象・署名認証・取得ブローカー・狭いXPCを実装して梱包済み。UI側の受信接続は実装済み。登録と実署名での相互接続は未完了。pf書換え、Proxy、SQLite、AI、MCPは未実装。Coreの実装済み基盤と今後のモジュール案を区別する。
 
 ### Discoveryの次の実装
 
@@ -53,3 +53,5 @@ NetworkISPRHelperはrootとApple署名を必須とし、固定Mach serviceでDat
 ### VPN取込の位置付け
 
 必須のWi-Fi APゲートウェイ経路にOpenVPNは不要。明示プロキシ・透過プロキシ・VPNトンネルは別の責務として扱う。任意のVPN入力が必要になった場合はmitmproxyのWireGuardを先に評価し、OpenVPNは互換性要求が確認されてから検討する。どちらも未実装で、AP構成の受入を代替しない。詳細は[判断0001](DECISIONS/0001-vpn-ingress.md)。
+
+AppModelはCaptureServiceへStart/Stop/statusを委譲する。OS登録enabledだけでヘルパー経路を選び、接続時の相互署名検証を省略しない。停止は進行中の開始を待ち、その後もう一度閉じて遅い開始による取得残留を防ぐ。

@@ -47,6 +47,7 @@ final class AppModel {
     var destination: Destination? = .dashboard
     var snapshot: NetworkSnapshot?
     var capture = CaptureStatus()
+    var helperRegistrationStatus: HelperRegistrationStatus?
     var rows: [PacketRow] = []
     var selectedInterface = ""
     var mode: OperatingMode = .capture
@@ -71,7 +72,7 @@ final class AppModel {
     var isProbingUplink = false
     private var uplinkTask: Task<Void, Never>?
     private var observationTime = Date()
-    private let engine = CaptureEngine()
+    private let engine = CaptureService()
     private var lastPreviewNumber: Int?
 
     var currentUplinkEvidence: UplinkProbeEvidence? {
@@ -119,6 +120,7 @@ final class AppModel {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
+        helperRegistrationStatus = HelperRegistrationStatus.read()
         do {
             snapshot = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
             if !(snapshot?.iPhoneCandidates.contains { $0.name == selectedUplink } ?? false) {

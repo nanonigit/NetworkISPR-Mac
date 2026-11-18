@@ -4,9 +4,9 @@
 
 ## 自動テスト
 
-`swift test --enable-code-coverage`: **109件、失敗0**。
+`swift test --enable-code-coverage`: **116件、失敗0**。
 
-NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 7、UplinkProbe 10、HelperTrust 6、HelperCapture 9、HelperIPC 5、HelperClient 10、HelperPipeline 7。
+NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 7、UplinkProbe 10、HelperTrust 6、HelperCapture 9、HelperIPC 5、HelperClient 11、HelperPipeline 7、CaptureService 6。
 
 取得元・保存先を分離し、上限に全ヘッダーを含める計算、ローテーション、停止・取得・保存失敗、統計取得失敗、プレビュー上限を検証。PCAPWriter出力を実libpcapと独立したtcpdumpで読めることを確認。ライブ取得成功の証拠とは分ける。USBの非Appleベンダーと表示名の矛盾もテストした。言語解決・設定保持・カタログキー/書式一致を検証。
 
@@ -19,11 +19,13 @@ Swift生成のcodecov JSONでCoreのみ集計。UIの手動確認は加算しな
 | 対象 | 実行行 / 対象行 |
 | --- | --- |
 | CaptureEngine | 125 / 148 |
+| CaptureService | 81 / 109 |
 | CaptureSource | 36 / 58 |
 | HelperTrust | 78 / 108 |
 | HelperCapture | 63 / 64 |
 | HelperIPC | 72 / 74 |
-| HelperClient | 108 / 184 |
+| HelperClient | 115 / 192 |
+| HelperErrorLocalization | 11 / 32 |
 | HelperCapturePipeline | 173 / 194 |
 | Localization | 55 / 58 |
 | NetworkDiscovery | 89 / 94 |
@@ -32,7 +34,7 @@ Swift生成のcodecov JSONでCoreのみ集計。UIの手動確認は加算しな
 | PacketParser | 128 / 133 |
 | USBRegistryDiscovery | 33 / 43 |
 | UplinkProbe | 87 / 123 |
-| Core合計 | **1254 / 1495 (83.9%)** |
+| Core合計 | **1353 / 1644 (82.3%)** |
 
 通常権限でのライブ取得成功と長時間負荷は未検証。
 
@@ -122,3 +124,9 @@ NativeHelperRPCは自分と相手の署名要件を必須とし、同時1要求�
 - 保存終了エラーの黙殺を実行時REDで再現し、修正後109件GREENを確認。
 - Core行カバレッジ83.9%。NativeHelperRPCの実署名での相互接続は未検証。テスト用RPCは本番XPC接続の成功ではない。
 - Dock画像はビルド2で明示設定し、利用者が濃紺/シアンへ戻ったことを確認。Coreテストからの推論ではなく利用者による目視確認。
+
+## 2026-11-18 Start/Stopへの接続
+
+CaptureServiceをAppModelへ接続。SMAppServiceの読取専用登録状態がenabledの時だけ署名必須ヘルパーへ進み、それ以外は現在の利用者権限で取得する。ヘルパー失敗を通常取得へ黙って切り替えない。6件の経路/停止テストと、サービスエラーを型付きに戻す11件のクライアントテストを含む全116件成功、Core82.3%。停止/キャンセル後の遅い開始で取得が残る2件をRED再現して修正した。
+
+日英カタログの新しい登録状態・エラー・案内を梱包し、strict署名とplist検証は成功。README.md（英語）とREADME.ja.md（日本語）を更新し、各25リンクを検査済み。今回の新しい日英状態文の実画面確認、実署名ヘルパー取得は未検証。登録API・ネットワーク変更は実行していない。

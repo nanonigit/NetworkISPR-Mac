@@ -75,7 +75,7 @@ struct SetupWizardView: View {
                     case 2:
                         Text("パケット取得の準備を確認します").font(.headline)
                         StatusRow(title: "libpcap", value: CaptureEngine.libraryVersion, symbol: "waveform.path")
-                        StatusRow(title: "特権ヘルパー", value: "未導入・署名と承認が必要", symbol: "lock.shield")
+                        StatusRow(title: "特権ヘルパー", value: model.helperRegistrationStatus?.localizedDescription ?? model.localization.text("検出中"), symbol: "lock.shield")
                         StatusRow(title: "透過プロキシ", value: "Phase 2で追加予定", symbol: "arrow.left.arrow.right")
                         Text("現在のビルドは取得権限がある回線でCaptureを実行します。権限がない場合は理由を表示し、設定を変更せず停止します。")
                         Text("pfの適用・CA証明書の生成・共有設定の自動変更はまだ実行しません。")

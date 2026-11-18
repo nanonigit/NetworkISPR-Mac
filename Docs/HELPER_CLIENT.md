@@ -16,7 +16,7 @@ RPCは同時1件、5秒の期限を設ける。要求キャンセル・接続中
 
 ## 現在の結果
 
-クライアント10件、保存パイプライン7件を含む全109件成功。Core83.9%。テスト用RPCはCoreのHelperConnectionSessionへ直接つなぎ、実PCAPのバイト列を照合した。NativeHelperRPCの有効な署名での実接続やBPF取得の成功ではない。アプリのStartボタンへヘルパー経路を選択する配線は未完了で、現在は通常権限のCaptureEngineのみを使用する。
+クライアント10件、保存パイプライン7件を含む全109件成功。Core83.9%。テスト用RPCはCoreのHelperConnectionSessionへ直接つなぎ、実PCAPのバイト列を照合した。NativeHelperRPCの有効な署名での実接続やBPF取得の成功ではない。アプリのStart/StopはCaptureServiceへ接続済み。OS登録がenabledの場合だけ署名を検証したヘルパー、それ以外は通常権限のCaptureEngineを選ぶ。登録・実署名接続・実機受入は未完了。
 
 ## Start/Stop routing design
 

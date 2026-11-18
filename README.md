@@ -1,62 +1,64 @@
 # NetworkISPR Mac
 
-MacBookをWi-Fiルーター兼ネットワーク解析・セキュリティ検証装置として利用するmacOSネイティブアプリ。
+[日本語](README.ja.md)
+
+<img src="Resources/Branding/NetworkISPR-Icon.png" width="128" alt="NetworkISPR Mac app icon">
+
+A native macOS app for portable network inspection and security testing using a MacBook and an iPhone USB uplink. Built with Swift/SwiftUI; it does not use a browser or Electron runtime.
+
+## Product goal
+
+Complete Phases 0–7 as a signed, notarized app usable on a MacBook Air M2 / 16 GB, macOS 14 or later. Phase 1 Gateway/Capture is an intermediate milestone. The authoritative acceptance criteria are [G01–G22](Docs/GOAL.md).
+
+Target topology, not yet verified end to end:
 
 ```text
-許可された検証機器 → Wi-Fi → MacBook → USB → iPhone → Internet
+Authorized test device → Mac Wi-Fi AP → Mac DHCP/NAT and analysis → iPhone USB → Internet
 ```
 
-## 開発ゴール
+The three use cases are IoT black-box investigation, AI-assisted development/security analysis with source-code correlation, and a portable independent test network. Later phases include HTTP/HTTPS inspection, traffic editing, security tools, cloud/local AI, per-device behavior learning/anomaly candidates, and both MCP Server and Client.
 
-**Phase 0〜7を完成させ、MacBook Air M2 / 16GBで日常の検証作業に使えるアプリとして配布できる状態にする。**
+## Current development build
 
-Gateway／Capture MVPは中間到達点。HTTP/HTTPS解析、通信編集、セキュリティ検証、Cloud AI／Local LLM、機器別の正常通信学習と異常候補検出、MCP Server／Client、日英対応と3用途の実機検証までが最終スコープです。完了条件の正本は [Docs/GOAL.md](Docs/GOAL.md)。
+- Native app builds and launches with its own Dock/Finder icon; the user confirmed the corrected colored Dock icon.
+- Read-only interface discovery, four-step setup guidance, explicit USB candidate selection, and an interface-bound IPv4 HTTPS test are implemented. The USB test does not prove client-device connectivity or DNS over USB.
+- Classic PCAP import, packet list, ports/protocol basics, hex, and filtering are available. PCAPNG import is not supported.
+- Capture includes PCAP saving,32 MiB rotation,256 MiB session limits including headers, drop statistics, and bounded preview. Files remain in the user's Application Support directory.
+- Start selects the helper only when OS registration is enabled, then verifies signed peers. Other registration states use current-user capture permissions. Helper connection/signature failure is reported without silent downgrade.
+- The helper binary, XPC client/service, bounded batches, ownership checks, lease cleanup, and unprivileged PCAP pipeline are packaged. No helper registration or installation has been performed; signed helper setup remains unfinished.
+- Japanese, English, and system-language selection apply immediately and persist. Standard OS menus and external diagnostics retain their own language.
 
-## 現在の状態
+Phase 1 is **not complete**. On this Mac, direct BPF capture lacks permission, and Developer ID signing is not configured. Real signed-helper capture, test-device DHCP/DNS/NAT through the AP, continued device connectivity after stop, supported-OS/M2 acceptance, and notarized distribution remain unverified. A prior manually bound USB IPv4 HTTPS test returned HTTP 200; it is historical evidence, not a current or end-to-end gateway result.
 
-Phase 1の基盤を実装中です。SwiftUIのネイティブ`.app`をビルド・起動し、実インターフェース検出、4ステップの設定案内、合成PCAPの読込・パケット一覧・Hex・フィルタ・不正ファイルのエラー表示を確認しています。ブラウザやElectronは使っていません。
+Gateway Only and Intercept cannot start yet. AI, MCP Server/Client, and behavior learning are not implemented. OpenVPN is not required and is not scheduled for integration.
 
-通常権限でのlibpcap取得、PCAP保存・ローテーション・上限停止も実装しましたが、このMacのBPF取得権限が不足しているためライブ取得は未検証です。iPhone USBを指定したIPv4 HTTPS疎通（HTTP 200）は実機で確認しました。対象機器からWi-Fi AP経由の疎通、署名済みヘルパーの登録とUI接続、Gateway Onlyの開始判定、Intercept以降の機能、Developer ID署名・公証は残っています。Phase 1完了ではありません。
+## Build and launch
 
-ウィザードからUSB候補を選択しIPv4 HTTPSを試験する機能を追加しました。アプリ内の実iPhone成功は、現在のUSB未接続が解消後に確認します。以前の手動試験とは区別します。
-
-日本語／英語／システムに合わせる表示切替を実装し、即時反映・再起動後の保持・英語エラー表示を実アプリで確認しました。OS標準メニューや外部ライブラリの診断文はOS・ライブラリ側の言語です。
-
-ヘルパー実行対象と取得IPCは梱包済みですが、現在のad hocビルドは権限付きサービスとしての起動を拒否します。登録は実行していません。MCP ServerとMCP Clientは両方ともPhase 6の計画に含み、現時点では未実装です。
-
-## 開発版を起動する
-
-日英UIを含む動作確認には、以下のスクリプトでリソースを梱包した`.app`を起動してください。Xcodeで`Package.swift`を開くとコードの開発・テストはできますが、SwiftPM実行ファイルの直接起動ではメインバンドルの翻訳リソースが揃わず、一部の固定ラベルが日本語のままになります。完成版の利用者にターミナル操作を要求する設計ではありません。
+Install Xcode, then run:
 
 ```sh
 bash Scripts/build-app.sh
 open 'build/NetworkISPR Mac.app'
-swift test
+swift test --enable-code-coverage
 ```
 
-出力は`build/NetworkISPR Mac.app`です。ローカル開発用のad hoc署名であり、公証済み配布物ではありません。ファイルの「このアプリケーションで開く」からclassic PCAPを読み込めます。PCAPNG読込は未対応です。
+Use the packaged .app for language and icon verification. Running the SwiftPM executable directly can leave some fixed UI labels untranslated because main-bundle resources differ. The build uses ad hoc signatures for development; this is not a notarized release. Bundling the helper does not install or enable it.
 
-## 対象環境
+The app targets Apple Silicon and macOS 14+. Docker and VPN clients are not required. Host network changes, helper installation, and CA trust changes require explicit approval; only authorized test devices are in scope.
 
-- macOS 14以降、Apple Silicon arm64
-- Swift / SwiftUI / Xcode、必要に応じてPython
-- iPhone USBテザリングを上流回線として使用
-- Dockerは必須としない
+## Documentation
 
-## ドキュメント
+Most project specifications are currently in Japanese. The user guides and selected design decisions have English/Japanese versions.
 
-- [開発ゴールと完成条件](Docs/GOAL.md)
-- [ユーザー提供の原仕様](Docs/MASTER_PROMPT.md)
-- [要件](Docs/REQUIREMENTS.md)
-- [USB上流疎通試験の設計](Docs/UPLINK_VERIFICATION.md)
-- [ヘルパー相互署名検証](Docs/HELPER_TRUST.md)
-- [アーキテクチャ方針](Docs/ARCHITECTURE.md)
-- [実装計画](Docs/IMPLEMENTATION_PLAN.md)
-- [セキュリティ方針](Docs/SECURITY.md)
-- [テスト計画](Docs/TEST_PLAN.md)
-- [ユーザーガイドの作成方針](Docs/USER_GUIDE.md)
-- [Phase 0の調査と実機の未検証項目](Docs/PHASE0_EVIDENCE.md)
-- [Lazywebの参考調査とUI方針](Docs/UI_DESIGN.md)
-- [テストと起動の確認結果](Docs/TEST_RESULTS.md)
+- [User guide — English](Docs/USER_GUIDE.en.md) / [日本語](Docs/USER_GUIDE.md)
+- [Goals and acceptance criteria](Docs/GOAL.md)
+- [Original user specification](Docs/MASTER_PROMPT.md)
+- [Requirements](Docs/REQUIREMENTS.md), [architecture](Docs/ARCHITECTURE.md), [implementation plan](Docs/IMPLEMENTATION_PLAN.md)
+- [Security policy](Docs/SECURITY.md), [test plan](Docs/TEST_PLAN.md), [verification results](Docs/TEST_RESULTS.md)
+- [Environment evidence](Docs/PHASE0_EVIDENCE.md), [approved local changes](Docs/LOCAL_ENVIRONMENT_CHANGES.md)
+- [USB verification](Docs/UPLINK_VERIFICATION.md), [helper trust](Docs/HELPER_TRUST.md), [capture service](Docs/HELPER_CAPTURE.md), [helper client](Docs/HELPER_CLIENT.md)
+- [Behavior learning](Docs/BEHAVIOR_BASELINE.md) / [日本語](Docs/BEHAVIOR_BASELINE.ja.md)
+- [VPN decision — English](Docs/DECISIONS/0001-vpn-ingress.md) / [日本語](Docs/DECISIONS/0001-vpn-ingress.ja.md)
+- [UI research](Docs/UI_DESIGN.md), [app icon](Docs/APP_ICON.md)
 
-ネットワークの設定変更、証明書の信頼設定、特権ヘルパー導入は事前承認の対象です。対象機器の管理権限または検証許可を前提に開発します。
+README.md and README.ja.md are maintained together as part of the development rules.
