@@ -65,6 +65,7 @@ public actor CaptureService {
     }
 
     public func start(interface: String, directory: URL, authorized: Bool) async throws {
+        try Task.checkCancellation()
         guard authorized else { throw HelperCaptureError.permissionRequired }
         guard !starting, pendingStop == nil else { throw HelperClientError.busy }
         let token = UUID()
@@ -73,15 +74,25 @@ public actor CaptureService {
         defer { starting = false; pendingStart = nil }
         guard !(await active.status()).isRunning else { throw HelperClientError.busy }
         guard generation == token else { throw CancellationError() }
+        try Task.checkCancellation()
         let chosen = registration() == .enabled ? helper : local
         active = chosen
         let operation = Task { try await chosen.start(interface: interface, directory: directory, authorized: true) }
         pendingStart = operation
-        try await withTaskCancellationHandler {
-            try await operation.value
-            try Task.checkCancellation()
-            guard generation == token else { throw CancellationError() }
-        } onCancel: { operation.cancel() }
+        do {
+            try await withTaskCancellationHandler {
+                try await operation.value
+                try Task.checkCancellation()
+                guard generation == token else { throw CancellationError() }
+            } onCancel: { operation.cancel() }
+        } catch {
+            let primary = error
+            if Task.isCancelled {
+                do { try await chosen.stop() }
+                catch { throw CaptureFileError.invalid(primary.localizedDescription + "\n" + error.localizedDescription) }
+            }
+            throw primary
+        }
     }
 
     public func stop() async throws {
@@ -91,12 +102,17 @@ public actor CaptureService {
         let backend = active
         start?.cancel()
         let operation = Task {
-            let result: Result<Void, Error>
-            do { try await backend.stop(); result = .success(()) }
-            catch { result = .failure(error) }
+            var errors: [String] = []
+            do { try await backend.stop() }
+            catch { errors.append(error.localizedDescription) }
             // Startup failures remain delivered to start()'s caller; joining prevents resurrection after stop.
-            if let start { _ = await start.result }
-            try result.get()
+            if let start {
+                _ = await start.result
+                // A synchronous backend may finish opening after the first stop was queued.
+                do { try await backend.stop() }
+                catch { errors.append(error.localizedDescription) }
+            }
+            if !errors.isEmpty { throw CaptureFileError.invalid(errors.joined(separator: "\n")) }
         }
         pendingStop = operation
         defer { pendingStop = nil }
