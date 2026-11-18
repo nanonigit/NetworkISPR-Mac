@@ -90,7 +90,15 @@ public actor HelperCaptureClient {
             let decoded = try JSONDecoder().decode(HelperCaptureReply.self, from: reply)
             guard decoded.version == 1 else { throw HelperClientError.invalidReply }
             return decoded
-        } catch { close(); throw error }
+        } catch {
+            close()
+            let wire = error as NSError
+            if wire.domain == HelperTrustConfiguration.helperIdentifier {
+                if let typed = HelperCaptureError(rawValue: wire.localizedDescription) { throw typed }
+                if let typed = HelperIPCError(rawValue: wire.localizedDescription) { throw typed }
+            }
+            throw error
+        }
     }
 }
 

@@ -168,3 +168,16 @@
 "署名のTeam IDが不正です。" = "The signing Team ID is invalid.";
 "特権ヘルパーにはAppleの証明書による署名が必要です。ad hoc署名では接続できません。" = "The privileged helper requires signing with an Apple certificate. Ad hoc signatures cannot connect.";
 "コード署名の検証に失敗しました（%@）。" = "Code signature validation failed (%@).";
+"未登録（現在の利用者の権限で取得）" = "Not registered (capture with current-user permissions)";
+"OS登録は有効（接続時に署名を検証）" = "OS registration enabled (signature checked on connection)";
+"OSの承認待ち（現在の利用者の権限で取得）" = "Waiting for OS approval (capture with current-user permissions)";
+"ヘルパー構成が見つかりません" = "Helper configuration not found";
+"ヘルパーの登録状態は不明です" = "Helper registration status is unknown";
+"OS登録が有効なヘルパーは署名を検証して使用し、それ以外は現在の利用者の取得権限で動作します。共有の構築は別途確認が必要です。" = "When OS registration is enabled, capture uses the helper after signature validation. Otherwise it uses current-user permissions. Internet Sharing needs a separate check.";
+"ヘルパーの返答を検証できませんでした。" = "The helper response could not be validated.";
+"ヘルパーが応答しないため接続を閉じました。" = "The helper did not respond; the connection was closed.";
+"ヘルパーとの接続は終了しています。" = "The helper connection is closed.";
+"ヘルパーの要求を処理中です。" = "A helper request is already in progress.";
+"別の取得セッションが使用中です。" = "Another capture session is in use.";
+"この接続は取得セッションの所有者ではありません。" = "This connection does not own the capture session.";
+"ヘルパー要求の形式が不正です。" = "The helper request format is invalid.";
