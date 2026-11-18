@@ -17,3 +17,9 @@ nextは非ブロック取得から最大128パケット・1 MiBのバッチを�
 3. 署名必須・root必須の実行対象、狭いXPC、launchd plistをビルド・梱包する。
 4. ad hoc/非rootの拒否を確認。有効な署名での登録・相互接続・実取得は未検証と記録する。
 5. 通常アプリの取得エンジンとXPC受信バッファの接続、復旧と実機受入を後続作業とする。ヘルパーを梱包しただけでアプリのライブ取得を利用可能と表示しない。
+
+## 現在の到達点（2026-11-18）
+
+実行対象とXPC境界を実装し.appへ梱包済み。30秒の期限はヘルパーの1秒tickで確認する。Coreの期限切れ/所有者/容量、IPC契約とセッション分離は自動テスト済み。常駐サービスとしての監視・実署名相互接続・root取得は未検証。登録APIは呼び出していない。通常ユーザー実行の終了77、移動した.appの署名チェック終了78と正常な翻訳表示を確認した。
+
+配布構成は[AppleのSMAppService移行資料](https://developer.apple.com/documentation/servicemanagement/updating-helper-executables-from-earlier-versions-of-macos)のContents/Library/LaunchDaemonsとBundleProgramに合わせる。これはインストール承認や配布署名を代替しない。

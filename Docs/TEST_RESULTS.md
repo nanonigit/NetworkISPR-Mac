@@ -1,12 +1,12 @@
 # 検証結果
 
-実施日: 2026-11-17。環境: macOS 27.2.1 / arm64 / Xcode 27.2 / Swift 6.4.2。Phase 1基盤の途中結果であり、Phase 1や完成版の合格記録ではない。
+実施日: 2026-11-17〜18。環境: macOS 27.2.1 / arm64 / Xcode 27.2 / Swift 6.4.2。Phase 1基盤の途中結果であり、Phase 1や完成版の合格記録ではない。
 
 ## 自動テスト
 
-`swift test --enable-code-coverage`: **77件、失敗0**。
+`swift test --enable-code-coverage`: **92件、失敗0**。
 
-NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 6、UplinkProbe 10、HelperTrust 6。
+NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 7、UplinkProbe 10、HelperTrust 6、HelperCapture 9、HelperIPC 5。
 
 取得元・保存先を分離し、上限に全ヘッダーを含める計算、ローテーション、停止・取得・保存失敗、統計取得失敗、プレビュー上限を検証。PCAPWriter出力を実libpcapと独立したtcpdumpで読めることを確認。ライブ取得成功の証拠とは分ける。USBの非Appleベンダーと表示名の矛盾もテストした。言語解決・設定保持・カタログキー/書式一致を検証。
 
@@ -21,14 +21,16 @@ Swift生成のcodecov JSONでCoreのみ集計。UIの手動確認は加算しな
 | CaptureEngine | 125 / 148 |
 | CaptureSource | 36 / 58 |
 | HelperTrust | 78 / 108 |
-| Localization | 42 / 45 |
+| HelperCapture | 63 / 64 |
+| HelperIPC | 72 / 74 |
+| Localization | 55 / 58 |
 | NetworkDiscovery | 89 / 94 |
 | NetworkModels | 99 / 100 |
 | PCAP | 108 / 114 |
 | PacketParser | 127 / 133 |
 | USBRegistryDiscovery | 33 / 43 |
 | UplinkProbe | 87 / 123 |
-| Core合計 | **824 / 966 (85.3%)** |
+| Core合計 | **972 / 1117 (87.0%)** |
 
 通常権限でのライブ取得成功と長時間負荷は未検証。
 
@@ -91,4 +93,20 @@ HelperTrust 6件: 固定identifierとApple anchorの要件構文、Team ID不正
 
 コードレビューで、単体実行ヘルパーにBundle.main.bundleURLを使うとディレクトリまたは外側アプリを識別する問題が見つかった。SecCodeCopySelfで現在の実プロセスを取得し、動的署名検証・固定identifier・Team IDで判定する方式へ修正した。修正後77件成功。
 
-梱包済み実行ファイルの`--helper-preflight`を実行し、ad hoc署名を理由に終了78で拒否することを確認。`security find-identity -v -p codesigning`は有効なidentity 0件。これは安全な拒否の証拠であり、有効な署名付き相互XPC接続やヘルパー導入の成功ではない。ヘルパー本体・登録・BPF権限付き取得は未実装。
+梱包済み実行ファイルの`--helper-preflight`を実行し、ad hoc署名を理由に終了78で拒否することを確認。`security find-identity -v -p codesigning`は有効なidentity 0件。これは安全な拒否の証拠であり、有効な署名付き相互XPC接続やヘルパー導入の成功ではない。この時点ではヘルパー本体・登録・BPF権限付き取得は未実装だった。後続の実行対象追加は次節を参照。
+
+## 2026-11-18 ヘルパー実行対象とIPC
+
+`NetworkISPRHelper`実行対象、署名制限付き固定Mach service、4接続上限、入力4 KiB・同時要求1件、start/next/stop、サーバー生成UUIDの所有者、切断停止、1秒ごとのリース監視を実装して.app内へ梱包。ヘルパーは保存先パス・任意コマンド・pf操作を受け付けない。アプリ側CaptureEngineとのXPC受信接続・サービス登録・実署名取得は未完了。
+
+92件成功。HelperCapture/IPCはテスト用取得元で、バッチ1 MiB/128件と持越し、別接続からの取得/停止拒否、切断クローズ、期限切れ、統計取得失敗、入力契約、同時要求ゲート、JSON往復を確認。リース監視の常駐サービス実行は未検証で、actorの期限判定と閉じる処理を検証している。
+
+コードレビューで、裸のヘルパーのリソース探索と、中断時に接続枠だけを解放する問題を検出。親.appのResources探索と、中断時の所有接続invalidateへ修正した。再レビューで追加指摘なし。
+
+- appとhelperのビルド、plist、内側helper/外側appのstrict署名検証: 成功。
+- .appを別のパスへコピーし、作業場所を/private/tmp、環境をenv -iにしてhelper単体を実行。パッケージ用環境変数なし。
+- `--check-signature`: 翻訳されたad hoc拒否を出し終了78。リソース不足の異常終了なし。
+- 通常ユーザーで引数なし実行: root必須のメッセージで終了77。リスナーは起動しない。
+- `launchctl print system/com.nanonigit.NetworkISPRMac.Helper`: serviceなし。登録/インストールは未実行。
+
+UIのライブ取得は引き続き現在の利用者権限の経路のみ。実署名XPC接続、rootでの実取得、停止後の対象機器疎通、macOS 14/M2受入の成功を意味しない。利用者はApple Developerアカウント・証明書が未準備と回答している。

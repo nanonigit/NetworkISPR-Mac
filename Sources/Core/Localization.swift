@@ -44,7 +44,21 @@ public struct Localization: Sendable {
            let bundle = Bundle(url: resources.appendingPathComponent("NetworkISPR_NetworkISPRCore.bundle")) {
             return bundle
         }
+        if let bundle = enclosingAppResources(startingAt: Bundle.main.bundleURL) { return bundle }
         return .module
+    }
+
+    static func enclosingAppResources(startingAt origin: URL) -> Bundle? {
+        var location = origin.standardizedFileURL
+        for _ in 0..<8 {
+            if location.pathExtension == "app" {
+                return Bundle(url: location.appendingPathComponent("Contents/Resources/NetworkISPR_NetworkISPRCore.bundle"))
+            }
+            let parent = location.deletingLastPathComponent()
+            guard parent != location else { return nil }
+            location = parent
+        }
+        return nil
     }
 
     static func catalog(for language: InterfaceLanguage) throws -> [String: String] {

@@ -10,7 +10,7 @@ Coreは`Sources/Core`に集約し、責務別のSwiftファイルに分離して
 
 `.app`は単一ウインドウのSwiftUI Sceneで、WebView・Electron・ブラウザのランタイムを含まない。AppKitはファイル選択・ファイル受渡し・Finder表示・安全な終了を仲介する。公開される開発者向け`--diagnostics`は読取専用で、製品利用に必須ではない。
 
-ヘルパー、pf書換え、Proxy、SQLite、AI、MCPは未実装。Coreの実装済み基盤と今後のモジュール案を区別する。
+ヘルパーの実行対象・署名認証・取得ブローカー・狭いXPCを実装して梱包済み。登録とUI側の受信接続は未完了。pf書換え、Proxy、SQLite、AI、MCPは未実装。Coreの実装済み基盤と今後のモジュール案を区別する。
 
 ### Discoveryの次の実装
 
@@ -45,3 +45,7 @@ UIは管理者として動かさない。ヘルパーは呼び出し元署名・
 まずSwift Package構成でCoreとSwiftUI実行対象を分離する。ヘルパーと署名付き配布の段階でアプリバンドル・Xcode構成を整備する。UI表示をCoreの実測状態に接続し、仮の機器や成功状態を混在させない。
 
 高速パスはパケット取得・保存・メタデータ集約までとし、UI更新とAI処理は間引き・集約した非同期経路に分離する。採用ライブラリ、イベント形式、SQLiteスキーマ、鍵管理は各フェーズ前に設計を確定する。
+
+### Helper取得境界
+
+NetworkISPRHelperはrootとApple署名を必須とし、固定Mach serviceでData/NSErrorのみのXPC契約を公開する。actorが単一のlibpcap取得元を所有し、接続ごとのサーバー生成UUIDで隔離。最大128件/1 MiBの取得バッチを返し、保存ファイルは作らない。接続中断/切断または30秒リース期限で取得を閉じる。詳細と未検証事項はHELPER_CAPTURE.md。

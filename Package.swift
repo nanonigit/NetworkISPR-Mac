@@ -7,12 +7,14 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "NetworkISPRCore", targets: ["NetworkISPRCore"]),
-        .executable(name: "NetworkISPR", targets: ["NetworkISPRApp"])
+        .executable(name: "NetworkISPR", targets: ["NetworkISPRApp"]),
+        .executable(name: "NetworkISPRHelper", targets: ["NetworkISPRHelper"])
     ],
     targets: [
         .systemLibrary(name: "CPcap", path: "Sources/CPcap"),
         .target(name: "NetworkISPRCore", dependencies: ["CPcap"], path: "Sources/Core", resources: [.process("Resources")]),
         .executableTarget(name: "NetworkISPRApp", dependencies: ["NetworkISPRCore"], path: "Sources/App"),
+        .executableTarget(name: "NetworkISPRHelper", dependencies: ["NetworkISPRCore"], path: "Sources/Helper"),
         .testTarget(name: "NetworkISPRCoreTests", dependencies: ["NetworkISPRCore", "CPcap"], path: "Tests/Unit")
     ]
 )

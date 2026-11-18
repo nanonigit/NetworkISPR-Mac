@@ -26,6 +26,39 @@ final class HelperCaptureTests: XCTestCase {
         CaptureFrame(timestamp: Date(timeIntervalSince1970: 123), wireLength: UInt32(count), data: Data(repeating: 0, count: count))
     }
 
+    func testIPCSessionRoundTripAndDisconnectCloseOwnedCapture() async throws {
+        let source = BrokerSource([frame(10)])
+        let broker = HelperCaptureBroker(sourceFactory: { _ in source })
+        let session = HelperConnectionSession(broker: broker)
+        let encoder = JSONEncoder()
+        _ = try await session.handle(encoder.encode(HelperCaptureRequest(action: .start, interface: "lo0", authorized: true)))
+        let reply = try await session.handle(encoder.encode(HelperCaptureRequest(action: .next)))
+        let decoded = try JSONDecoder().decode(HelperCaptureReply.self, from: reply)
+        XCTAssertEqual(decoded.batch?.packets.first?.data, Data(repeating: 0, count: 10))
+        XCTAssertEqual(decoded.batch?.packets.first?.wireLength, 10)
+        await broker.expire()
+        XCTAssertEqual(source.closes, 0)
+        await session.close()
+        await session.close()
+        XCTAssertEqual(source.closes, 1)
+    }
+
+    func testAnotherIPCSessionCannotStopOrReadOwnersCapture() async throws {
+        let source = BrokerSource([frame(10)])
+        let broker = HelperCaptureBroker(sourceFactory: { _ in source })
+        let session = HelperConnectionSession(broker: broker)
+        let other = HelperConnectionSession(broker: broker)
+        let encoder = JSONEncoder()
+        _ = try await session.handle(encoder.encode(HelperCaptureRequest(action: .start, interface: "lo0", authorized: true)))
+        for action in [HelperCaptureRequest.Action.next, .stop] {
+            do { _ = try await other.handle(encoder.encode(HelperCaptureRequest(action: action))); XCTFail() } catch {}
+        }
+        await other.close()
+        XCTAssertEqual(source.closes, 0)
+        _ = try await session.handle(encoder.encode(HelperCaptureRequest(action: .stop)))
+        XCTAssertEqual(source.closes, 1)
+    }
+
     func testConnectionOwnershipSeparatesReadStartAndStop() async throws {
         let source = BrokerSource([frame(10)])
         let broker = HelperCaptureBroker(sourceFactory: { _ in source })
