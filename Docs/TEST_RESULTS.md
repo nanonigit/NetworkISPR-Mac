@@ -4,9 +4,9 @@
 
 ## 自動テスト
 
-`swift test --enable-code-coverage`: **92件、失敗0**。
+`swift test --enable-code-coverage`: **109件、失敗0**。
 
-NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 7、UplinkProbe 10、HelperTrust 6、HelperCapture 9、HelperIPC 5。
+NetworkReadiness 7、PacketParser 14、PCAP 9、DiscoveryCapture 4、CapturePipeline 10、PcapSource 3、USBHardwareEvidence 8、Localization 7、UplinkProbe 10、HelperTrust 6、HelperCapture 9、HelperIPC 5、HelperClient 10、HelperPipeline 7。
 
 取得元・保存先を分離し、上限に全ヘッダーを含める計算、ローテーション、停止・取得・保存失敗、統計取得失敗、プレビュー上限を検証。PCAPWriter出力を実libpcapと独立したtcpdumpで読めることを確認。ライブ取得成功の証拠とは分ける。USBの非Appleベンダーと表示名の矛盾もテストした。言語解決・設定保持・カタログキー/書式一致を検証。
 
@@ -23,14 +23,16 @@ Swift生成のcodecov JSONでCoreのみ集計。UIの手動確認は加算しな
 | HelperTrust | 78 / 108 |
 | HelperCapture | 63 / 64 |
 | HelperIPC | 72 / 74 |
+| HelperClient | 108 / 184 |
+| HelperCapturePipeline | 173 / 194 |
 | Localization | 55 / 58 |
 | NetworkDiscovery | 89 / 94 |
 | NetworkModels | 99 / 100 |
 | PCAP | 108 / 114 |
-| PacketParser | 127 / 133 |
+| PacketParser | 128 / 133 |
 | USBRegistryDiscovery | 33 / 43 |
 | UplinkProbe | 87 / 123 |
-| Core合計 | **972 / 1117 (87.0%)** |
+| Core合計 | **1254 / 1495 (83.9%)** |
 
 通常権限でのライブ取得成功と長時間負荷は未検証。
 
@@ -110,3 +112,13 @@ HelperTrust 6件: 固定identifierとApple anchorの要件構文、Team ID不正
 - `launchctl print system/com.nanonigit.NetworkISPRMac.Helper`: serviceなし。登録/インストールは未実行。
 
 UIのライブ取得は引き続き現在の利用者権限の経路のみ。実署名XPC接続、rootでの実取得、停止後の対象機器疎通、macOS 14/M2受入の成功を意味しない。利用者はApple Developerアカウント・証明書が未準備と回答している。
+
+## 2026-11-18 ヘルパークライアントと通常権限PCAP経路
+
+NativeHelperRPCは自分と相手の署名要件を必須とし、同時1要求・5秒期限・一度だけ完了するreply latchを実装。HelperCaptureClientは版・容量・件数・時刻・連番・リンク形式・統計状態を検証する。HelperCapturePipelineは既存CaptureEngineを再利用し、メモリからPCAPを保存する。UIのStartはまだ通常権限の旧経路のみで、ヘルパー切替は未接続。
+
+- HelperClient 10件: 要求順序、権限拒否、版/容量/件数/連番/リンク不正、署名拒否、二重完了、期限切れ、開始中停止と遅い成功通知、二重開始の状態保持。
+- HelperPipeline 7件: テスト用RPC→所有者つきブローカー→JSON→クライアント→通常権限PCAPの往復、既存保存上限、開始中停止時のファイル作成防止、自動取得の後続失敗、古い停止と新規開始の分離、二次flush失敗の伝播。
+- 保存終了エラーの黙殺を実行時REDで再現し、修正後109件GREENを確認。
+- Core行カバレッジ83.9%。NativeHelperRPCの実署名での相互接続は未検証。テスト用RPCは本番XPC接続の成功ではない。
+- Dock画像はビルド2で明示設定し、利用者が濃紺/シアンへ戻ったことを確認。Coreテストからの推論ではなく利用者による目視確認。
