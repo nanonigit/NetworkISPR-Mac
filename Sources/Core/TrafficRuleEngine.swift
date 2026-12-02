@@ -264,15 +264,11 @@ public struct TrafficRuleSet: Codable, Sendable, Equatable {
         faultSimulation = .disabled
     }
 
-    public func save(to url: URL) throws {
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
+    func save(to url: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(self)
-        try data.write(to: url, options: .atomic)
+        try SecureJSONFileWriter.write(data, to: url)
     }
 
     public static func load(from url: URL) -> TrafficRuleSet {

@@ -4,7 +4,7 @@
 
 ## 単体テスト
 
-Discoveryと識別曖昧性、IPv4/IPv6・不正パケット・断片化、PCAP/Flow読込、Rewriteとループ防止、AI Providerとマスキング、MCP権限と監査、SQLite保存・削除・容量制限を対象とする。Security PolicyはSecure/Testing/Customの初期値・編集・保持、Allow/Ask/Deny、範囲・期限・再利用/単発承認・取消し、管理者認証、破損/過大ファイルのフェイルクローズ、設定スキーマ移行、監査の有効/無効・消去、対象/プロファイル/判定/承認IDの記録、URL資格情報の非保存、Policy Store障害時の安全停止許可をテストする。Flow削除、HAR出力、CA証明書出力はAsk/Deny時にデータ変更・ファイル作成を行わず、Allowまたは有効な承認時にのみ実行することも確認する。Capture・Proxy・Repeater/Intruder・Scanner・AI・MCP各入口での共通評価も検証する。
+Discoveryと識別曖昧性、IPv4/IPv6・不正パケット・断片化、PCAP/Flow読込、Rewriteとループ防止、AI Providerとマスキング、MCP権限と監査、SQLite保存・削除・容量制限を対象とする。Security PolicyはSecure/Testing/Customの初期値・編集・保持、Allow/Ask/Deny、範囲・期限・再利用/単発承認・取消し、管理者認証、破損/過大ファイルのフェイルクローズ、設定スキーマ移行、監査の有効/無効・消去、対象/プロファイル/判定/承認IDの記録、URL資格情報の非保存、Policy Store障害時の安全停止許可をテストする。Flow削除、HAR出力、CA証明書出力、Traffic Rulesと機器別ベースラインの保存はAsk/Deny時にデータ変更・ファイル作成を行わず、Allowまたは有効な承認時にのみ実行することも確認する。両設定ファイルの破損データ保持、保存領域0700・ファイル0600、単発承認の一度だけの消費を確認する。Fault Simulationの緊急解除は通常の解析ポリシー拒否中でも動作し、保存失敗時には稼働中Proxyを停止する。Capture・Proxy・Repeater/Intruder・Scanner・AI・MCP各入口での共通評価も検証する。
 
 ## 統合テスト
 

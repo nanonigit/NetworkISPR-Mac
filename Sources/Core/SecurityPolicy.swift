@@ -343,7 +343,7 @@ public enum SecurityPolicyError: Error, LocalizedError, Sendable, Equatable {
         localizedErrorDescription(using: .current)
     }
 
-    func localizedErrorDescription(using localization: Localization) -> String {
+    public func localizedErrorDescription(using localization: Localization) -> String {
         switch self {
         case .administratorAuthorizationRequired:
             return "Administrator authorization is required to change security policy."

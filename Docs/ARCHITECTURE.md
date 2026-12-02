@@ -69,6 +69,10 @@ CaptureServiceは同じPolicy Engineを通常取得とヘルパー取得の保�
 
 CaptureServiceはバックエンドを選ぶ前に`selectNetworkInterface`、`packetCapture`、`trafficAnalysis`を同じ対象インターフェースで評価する。PCAP読込はAppModelのファイル選択・macOSのファイルオープン両方が通る`PCAPAnalysisService`で`trafficAnalysis`を評価し、許可後だけバックグラウンドでファイルを開く。オフライン解析の監査スコープは固定値とし、ユーザーのファイル名やパスを残さない。
 
+Traffic Rulesの保存も`TrafficRuleStore`を通し、固定スコープ`traffic rule configuration`で`trafficAnalysis`を評価してから原子的に保存する。Ask/Denyでは既存ルールを保持する。設定ディレクトリは0700、ファイルは0600とし、低レベルの`TrafficRuleSet.save`はCore内部に限定する。Fault Simulationの緊急解除は通常の`trafficAnalysis`とは別に`automaticStopAndRecovery`で判定し、破損したルールファイルを既定値で上書きしない。解除を安全に永続化できない場合は稼働中Proxyを停止する。
+
+機器別ベースラインの生成・編集・削除は`DeviceBaselineStore`に保存し、`trafficAnalysis`の固定スコープ`device baseline profile configuration`で許可を得る。Ask/Denyでは既存プロファイルを保持し、破損ファイルも通常保存で上書きしない。Traffic Rulesと共通の`SecureJSONFileWriter`で0700/0600を設定する。
+
 複数の開始前提は`requireAll`で同じポリシー状態から評価し、いずれかがAsk/Denyなら開始せず単発承認も消費しない。同一操作が異なるスコープで重複する要求も拒否する。Proxyは通常/透過の両モードで`tlsDecryption`、透過モードでは加えて`networkSharing`を確認する。mitmproxyの秘密鍵付きCAバンドルがない初回生成では`manageCertificates`も同時評価し、許可より先に設定ディレクトリやmitmproxy設定を作成しない。USB HTTPS疎通試験は固定スコープの`generateTestEvidence`をcurl起動・インターフェース探索より前に評価する。
 
 期限切れFlowを削除する`FlowDatabase.pruneExpired`も`deleteTrafficData`を評価し、Ask/Denyで行を保持する。ポリシーは削除メソッドの境界で適用するが、保持期間の管理UIと定期実行は未接続。

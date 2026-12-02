@@ -112,6 +112,12 @@ final class AppModel {
     private var uplinkTask: Task<Void, Never>?
     private var observationTime = Date()
     private let securityPolicy: SecurityPolicyEngine
+    private let trafficRuleStore: TrafficRuleStore
+    private let baselineStore: DeviceBaselineStore
+    private var persistedTrafficRules = TrafficRuleSet()
+    private var persistedBaselineProfiles: [DeviceBaselineProfile] = []
+    private var trafficRuleSaveTask: Task<Void, Never>?
+    private var baselineSaveTask: Task<Void, Never>?
     private let pcapAnalysisService: PCAPAnalysisService
     private let engine: CaptureService
     private var lastPreviewNumber: Int?
@@ -162,8 +168,24 @@ final class AppModel {
     }
 
     func disableAllFaultSimulations() {
-        trafficRules.disableAllFaults()
-        saveTrafficRules()
+        let previousSave = trafficRuleSaveTask
+        trafficRuleSaveTask = Task {
+            await previousSave?.value
+            do {
+                let rules = try await trafficRuleStore.disableAllFaults()
+                persistedTrafficRules = rules
+                trafficRules = rules
+            } catch is SecureJSONFileError {
+                if let mitmproxyService { await mitmproxyService.stop() }
+                errorMessage = localization.text("Traffic rule data is unreadable. The proxy was stopped and the file was preserved.")
+            } catch let error as SecurityPolicyError {
+                if let mitmproxyService { await mitmproxyService.stop() }
+                errorMessage = error.localizedErrorDescription(using: localization)
+            } catch {
+                if let mitmproxyService { await mitmproxyService.stop() }
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     // MARK: - Phase 5: AI Providers & Device Baseline (G10-G12, G20)
@@ -175,7 +197,20 @@ final class AppModel {
 
     init() {
         let policy = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+        let rulesURL = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("rules.json")
+        let baselineURL = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("baselines.json")
+        let initialRules = TrafficRuleSet.load(from: rulesURL)
+        let initialBaselines = DeviceBaselineEngine.loadProfiles(from: baselineURL)
         securityPolicy = policy
+        trafficRuleStore = TrafficRuleStore(
+            fileURL: rulesURL,
+            securityPolicy: policy
+        )
+        baselineStore = DeviceBaselineStore(fileURL: baselineURL, securityPolicy: policy)
+        trafficRules = initialRules
+        persistedTrafficRules = initialRules
+        baselineProfiles = initialBaselines
+        persistedBaselineProfiles = initialBaselines
         pcapAnalysisService = PCAPAnalysisService(securityPolicy: policy)
         engine = CaptureService(securityPolicy: policy)
         repeaterService = RepeaterService(securityPolicy: policy)
@@ -185,11 +220,27 @@ final class AppModel {
     }
 
     func saveBaselineProfiles() {
-        let url = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("baselines.json")
-        do {
-            try DeviceBaselineEngine.saveProfiles(baselineProfiles, to: url)
-        } catch {
-            errorMessage = error.localizedDescription
+        let profiles = baselineProfiles
+        guard profiles != persistedBaselineProfiles else { return }
+        let previousSave = baselineSaveTask
+        baselineSaveTask = Task {
+            await previousSave?.value
+            do {
+                try await baselineStore.save(profiles)
+                persistedBaselineProfiles = profiles
+            } catch is SecureJSONFileError {
+                errorMessage = localization.text("Device baseline data is unreadable. Existing data was preserved.")
+            } catch let error as SecurityPolicyError {
+                errorMessage = error.localizedErrorDescription(using: localization)
+                switch error {
+                case .approvalRequired, .operationDenied:
+                    baselineProfiles = persistedBaselineProfiles
+                default:
+                    break
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -319,14 +370,26 @@ final class AppModel {
 
     func saveTrafficRules() {
         let rules = trafficRules
-        let url = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("rules.json")
-        do {
-            try rules.save(to: url)
-            if let service = mitmproxyService {
-                Task { try? await service.syncRules(rules) }
+        guard rules != persistedTrafficRules else { return }
+        let previousSave = trafficRuleSaveTask
+        trafficRuleSaveTask = Task {
+            await previousSave?.value
+            do {
+                try await trafficRuleStore.save(rules)
+                persistedTrafficRules = rules
+            } catch is SecureJSONFileError {
+                errorMessage = localization.text("Traffic rule data is unreadable. Existing data was preserved.")
+            } catch let error as SecurityPolicyError {
+                errorMessage = error.localizedErrorDescription(using: localization)
+                switch error {
+                case .approvalRequired, .operationDenied:
+                    trafficRules = persistedTrafficRules
+                default:
+                    break
+                }
+            } catch {
+                errorMessage = error.localizedDescription
             }
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 

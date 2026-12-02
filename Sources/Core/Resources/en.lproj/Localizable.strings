@@ -285,6 +285,9 @@
 "MCP server access" = "MCP server access";
 "Call external MCP tools" = "Call external MCP tools";
 "Active scanning" = "Active scanning";
+"Traffic rule data is unreadable. Existing data was preserved." = "Traffic rule data is unreadable. Existing data was preserved.";
+"Traffic rule data is unreadable. The proxy was stopped and the file was preserved." = "Traffic rule data is unreadable. The proxy was stopped and the file was preserved.";
+"Device baseline data is unreadable. Existing data was preserved." = "Device baseline data is unreadable. Existing data was preserved.";
 "Approve an operation" = "Approve an operation";
 "Automatic stop and recovery" = "Automatic stop and recovery";
 "Enforced in this build" = "Enforced in this build";

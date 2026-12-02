@@ -486,9 +486,9 @@ public actor MitmproxyService {
         self.securityPolicy = securityPolicy
     }
 
-    public func syncRules(_ rules: TrafficRuleSet) throws {
+    public func syncRules(_ rules: TrafficRuleSet) async throws {
         let rulesURL = currentConfig.configDirectory.appendingPathComponent("rules.json")
-        try rules.save(to: rulesURL)
+        try await TrafficRuleStore(fileURL: rulesURL, securityPolicy: securityPolicy).save(rules)
     }
 
     public func status() -> ProxyStatus {

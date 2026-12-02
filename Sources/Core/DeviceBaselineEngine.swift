@@ -226,12 +226,11 @@ public enum DeviceBaselineEngine {
         )
     }
 
-    public static func saveProfiles(_ profiles: [DeviceBaselineProfile], to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    static func saveProfiles(_ profiles: [DeviceBaselineProfile], to url: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(profiles)
-        try data.write(to: url, options: .atomic)
+        try SecureJSONFileWriter.write(data, to: url)
     }
 
     public static func loadProfiles(from url: URL) -> [DeviceBaselineProfile] {

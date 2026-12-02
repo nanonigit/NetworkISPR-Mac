@@ -1,6 +1,10 @@
 import XCTest
 @testable import NetworkISPRCore
 
+private struct TrafficRulesPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 final class Phase3TrafficRulesTests: XCTestCase {
     func testRewriteAppliesInPriorityOrderForRequestAndResponse() {
         let baseFlow = HTTPFlow(
@@ -173,6 +177,143 @@ final class Phase3TrafficRulesTests: XCTestCase {
         try saved.save(to: file)
         let loaded = TrafficRuleSet.load(from: file)
         XCTAssertEqual(loaded, saved)
+    }
+
+    func testTrafficRuleSaveRequiresPolicyBeforeChangingStoredRules() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent("rules.json")
+        let stored = TrafficRuleSet(rewriteRules: [RewriteRule(name: "Existing")])
+        try stored.save(to: fileURL)
+        let originalData = try Data(contentsOf: fileURL)
+
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: TrafficRulesPolicyTestAuthorizer())
+        try await policy.setDisposition(.ask, for: .trafficAnalysis, in: .secure)
+        let store = TrafficRuleStore(fileURL: fileURL, securityPolicy: policy)
+        let candidate = TrafficRuleSet(rewriteRules: [RewriteRule(name: "Unapproved")])
+
+        do {
+            try await store.save(candidate)
+            XCTFail("Ask must stop traffic-rule persistence until an approval exists.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .trafficAnalysis, scope: "traffic rule configuration"))
+        }
+
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalData)
+        let event = await policy.snapshot().auditEvents.last
+        XCTAssertEqual(event?.operation, .trafficAnalysis)
+        XCTAssertEqual(event?.scope, "traffic rule configuration")
+        XCTAssertEqual(event?.outcome, .approvalRequired)
+    }
+
+    func testTrafficRuleSaveUsesScopedApprovalAndPreservesDenyBehavior() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent("rules.json")
+        let stored = TrafficRuleSet(rewriteRules: [RewriteRule(name: "Existing")])
+        try stored.save(to: fileURL)
+
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: TrafficRulesPolicyTestAuthorizer())
+        try await policy.setDisposition(.deny, for: .trafficAnalysis, in: .secure)
+        let store = TrafficRuleStore(fileURL: fileURL, securityPolicy: policy)
+        let candidate = TrafficRuleSet(rewriteRules: [RewriteRule(name: "Approved")])
+
+        do {
+            try await store.save(candidate)
+            XCTFail("Deny must keep the stored rules unchanged.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .trafficAnalysis, scope: "traffic rule configuration"))
+        }
+        XCTAssertEqual(TrafficRuleSet.load(from: fileURL), stored)
+
+        try await policy.setDisposition(.ask, for: .trafficAnalysis, in: .secure)
+        let approval = try await policy.grantApproval(
+            for: .trafficAnalysis,
+            scope: "traffic rule configuration",
+            expiresAt: Date().addingTimeInterval(60),
+            oneShot: true
+        )
+        try await store.save(candidate)
+        XCTAssertEqual(TrafficRuleSet.load(from: fileURL), candidate)
+        let afterApprovalUse = await policy.snapshot()
+        XCTAssertFalse(afterApprovalUse.approvals.contains { $0.id == approval.id })
+        let fileAttributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let directoryAttributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+        XCTAssertEqual((fileAttributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual((directoryAttributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+
+        do {
+            try await store.save(stored)
+            XCTFail("A consumed one-shot approval must not authorize another save.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .trafficAnalysis, scope: "traffic rule configuration"))
+        }
+        XCTAssertEqual(TrafficRuleSet.load(from: fileURL), candidate)
+    }
+
+    func testEmergencyFaultDisablePersistsEvenWhenTrafficAnalysisIsDenied() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent("rules.json")
+        let stored = TrafficRuleSet(
+            rewriteRules: [RewriteRule(name: "Keep this rule")],
+            throttle: .forPreset(.wifi),
+            faultSimulation: FaultSimulationConfig(enabled: true, mode: .drop502)
+        )
+        try stored.save(to: fileURL)
+
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: TrafficRulesPolicyTestAuthorizer())
+        try await policy.setDisposition(.deny, for: .trafficAnalysis, in: .secure)
+        let store = TrafficRuleStore(fileURL: fileURL, securityPolicy: policy)
+        let result = try await store.disableAllFaults()
+
+        XCTAssertFalse(result.faultSimulation.enabled)
+        XCTAssertEqual(result.faultSimulation, .disabled)
+        XCTAssertEqual(result.rewriteRules, stored.rewriteRules)
+        XCTAssertEqual(result.throttle, stored.throttle)
+        XCTAssertEqual(TrafficRuleSet.load(from: fileURL), result)
+        let event = await policy.snapshot().auditEvents.last
+        XCTAssertEqual(event?.operation, .automaticStopAndRecovery)
+        XCTAssertEqual(event?.outcome, .allowed)
+    }
+
+    func testEmergencyFaultDisableDoesNotOverwriteUnreadableRuleData() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileURL = directory.appendingPathComponent("rules.json")
+        let unreadableData = Data("{invalid rules".utf8)
+        try unreadableData.write(to: fileURL)
+
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: TrafficRulesPolicyTestAuthorizer())
+        let store = TrafficRuleStore(fileURL: fileURL, securityPolicy: policy)
+
+        do {
+            try await store.disableAllFaults()
+            XCTFail("An emergency reset must not replace unreadable user data with defaults.")
+        } catch is SecureJSONFileError {
+        }
+
+        XCTAssertEqual(try Data(contentsOf: fileURL), unreadableData)
+    }
+
+    func testTrafficRuleSavePreservesCorruptFileForRecovery() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileURL = directory.appendingPathComponent("rules.json")
+        let unreadableData = Data("{invalid rules".utf8)
+        try unreadableData.write(to: fileURL)
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: TrafficRulesPolicyTestAuthorizer())
+        let store = TrafficRuleStore(fileURL: fileURL, securityPolicy: policy)
+
+        do {
+            try await store.save(TrafficRuleSet(rewriteRules: [RewriteRule(name: "Replacement")]))
+            XCTFail("A normal save must not replace unreadable traffic-rule data.")
+        } catch is SecureJSONFileError {
+        }
+
+        XCTAssertEqual(try Data(contentsOf: fileURL), unreadableData)
     }
 
     func testFlowStructureBuilderGroupsByHostAndFirstPathSegment() {

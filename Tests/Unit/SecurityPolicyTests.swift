@@ -39,9 +39,11 @@ final class SecurityPolicyTests: XCTestCase {
         )
 
         let capture = try await policy.evaluate(.packetCapture, scope: "en7")
+        let analysis = try await policy.evaluate(.trafficAnalysis, scope: "traffic rule configuration")
         let network = try await policy.evaluate(.networkConfiguration, scope: "Wi-Fi AP")
 
         XCTAssertEqual(capture, .allowedByPolicy)
+        XCTAssertEqual(analysis, .allowedByPolicy)
         XCTAssertEqual(network, .approvalRequired)
     }
 

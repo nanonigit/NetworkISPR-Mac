@@ -182,3 +182,15 @@ CaptureServiceは通常取得/ヘルパー取得の開始前に`trafficAnalysis`
 複数の開始前提をSecurity Policy Engineで一括評価し、Ask/Deny時に一部の単発承認を消費しないようにした。同一操作の異なるスコープが重複する要求も拒否する。通常/透過ProxyのTLS復号、透過Proxyのネットワーク共有、秘密鍵付きmitmproxy CAバンドルがない場合の証明書管理を起動前に確認する。公開CA証明書だけが残る部分状態も試験した。USB HTTPS疎通試験は`generateTestEvidence`で制御し、Secure ModeのDenyをインターフェース探索・curl起動より先に返す。期限切れHTTP Flowの削除にも`deleteTrafficData`を追加し、Ask/Denyでは保存行を維持する。ライブ取得では選択インターフェースの`selectNetworkInterface`も実処理前に評価する。
 
 関連テスト: **56件、失敗0**。全`swift test`: **195件、失敗0**。`bash Scripts/build-app.sh`、梱包`.app`の`codesign --verify --strict --deep`、Info.plistとlaunchd plistの`plutil -lint`に成功。期限切れFlowのAsk/Deny保持と選択インターフェースのDenyを確認した。保持期間の設定・定期実行、TLS実端末の復号、OS管理者認証、管理画面の接続状況表示は未検証。SEC-02に表示文言の更新を記録した。
+
+## 2026-12-02 Traffic Rules保存ポリシー
+
+AppModelとProxyサービスのTraffic Rules保存を共通`TrafficRuleStore`へ集約し、固定スコープ`traffic rule configuration`の`trafficAnalysis`判定を保存前に適用。Ask/Denyでは既存ファイルを維持し、承認は単発/再利用の既存ルールに従う。保存領域を0700、JSONを0600とし、未承認の直接保存APIをCore内部に限定した。Fault Simulation緊急解除は`automaticStopAndRecovery`で利用可能にし、破損したルールデータを既定値で上書きしない。解除の永続化に失敗した場合は稼働中Proxyを停止する。
+
+関連する`Phase3TrafficRulesTests`: **11件、失敗0**。Ask/Denyのファイル保持、期限付き単発承認、権限設定、解析拒否中の緊急解除、通常保存での破損データ保護を確認。全`swift test`: **202件、失敗0**。`bash Scripts/build-app.sh`、梱包`.app`の`codesign --verify --strict --deep`、Info.plistとlaunchd plistの`plutil -lint`、`git diff --check`に成功。実macOS画面操作、管理者認証プロンプト、実機通信は未検証。
+
+## 2026-12-02 ベースライン保存ポリシー
+
+機器別ベースラインの生成・編集・削除を`DeviceBaselineStore`へ集約し、固定スコープ`device baseline profile configuration`の`trafficAnalysis`判定を保存前に適用。Ask/Denyでは既存データを保持し、再利用可能な範囲・期限付き承認のうち単発承認も一度だけ消費する。Traffic Rulesと共通のJSON保存処理で0700ディレクトリ・0600ファイルを設定し、破損ファイルは通常保存で上書きしない。
+
+関連する`Phase5AIAndBaselineTests`: **7件、失敗0**。全`swift test`: **202件、失敗0**。`bash Scripts/build-app.sh`、梱包`.app`の`codesign --verify --strict --deep`、Info.plistとlaunchd plistの`plutil -lint`に成功。実機でのベースライン長時間学習・比較、Security Settingsからの承認操作、実macOS認証は未検証。

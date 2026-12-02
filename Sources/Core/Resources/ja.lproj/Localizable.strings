@@ -285,6 +285,9 @@
 "MCP server access" = "MCPサーバーへのアクセス";
 "Call external MCP tools" = "外部MCPツールの呼び出し";
 "Active scanning" = "アクティブスキャン";
+"Traffic rule data is unreadable. Existing data was preserved." = "通信ルールのデータを読み込めませんでした。既存データは保持しました。";
+"Traffic rule data is unreadable. The proxy was stopped and the file was preserved." = "通信ルールのデータを読み込めませんでした。Proxyを停止し、ファイルは保持しました。";
+"Device baseline data is unreadable. Existing data was preserved." = "機器別ベースラインを読み込めませんでした。既存データは保持しました。";
 "Approve an operation" = "操作の承認";
 "Automatic stop and recovery" = "自動停止と復旧";
 "Enforced in this build" = "このビルドで適用中";

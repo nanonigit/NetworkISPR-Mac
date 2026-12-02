@@ -178,6 +178,88 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertEqual(reloaded.knownHosts, ["iot.test"])
     }
 
+    func testDeviceBaselineStoreRequiresPolicyAndScopedApprovalBeforeSaving() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent("baselines.json")
+        let existing = makeBaselineProfile(id: "existing", host: "existing.test")
+        let candidate = makeBaselineProfile(id: "candidate", host: "candidate.test")
+        try DeviceBaselineEngine.saveProfiles([existing], to: fileURL)
+        let originalData = try Data(contentsOf: fileURL)
+
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        try await policy.setDisposition(.deny, for: .trafficAnalysis, in: .secure)
+        let store = DeviceBaselineStore(fileURL: fileURL, securityPolicy: policy)
+
+        do {
+            try await store.save([candidate])
+            XCTFail("Deny must preserve the existing device baseline.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .trafficAnalysis, scope: "device baseline profile configuration"))
+        }
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalData)
+
+        try await policy.setDisposition(.ask, for: .trafficAnalysis, in: .secure)
+        let approval = try await policy.grantApproval(
+            for: .trafficAnalysis,
+            scope: "device baseline profile configuration",
+            expiresAt: Date().addingTimeInterval(60),
+            oneShot: true
+        )
+        try await store.save([candidate])
+        XCTAssertEqual(DeviceBaselineEngine.loadProfiles(from: fileURL), [candidate])
+        let snapshot = await policy.snapshot()
+        XCTAssertFalse(snapshot.approvals.contains { $0.id == approval.id })
+        let fileAttributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let directoryAttributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+        XCTAssertEqual((fileAttributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual((directoryAttributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+
+        do {
+            try await store.save([existing])
+            XCTFail("A consumed approval must not authorize a second baseline edit.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .trafficAnalysis, scope: "device baseline profile configuration"))
+        }
+        XCTAssertEqual(DeviceBaselineEngine.loadProfiles(from: fileURL), [candidate])
+    }
+
+    func testDeviceBaselineStorePreservesCorruptFileForRecovery() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileURL = directory.appendingPathComponent("baselines.json")
+        let unreadableData = Data("{invalid profiles".utf8)
+        try unreadableData.write(to: fileURL)
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        let store = DeviceBaselineStore(fileURL: fileURL, securityPolicy: policy)
+
+        do {
+            try await store.save([makeBaselineProfile(id: "replacement", host: "new.test")])
+            XCTFail("A normal save must not silently replace unreadable baseline data.")
+        } catch is SecureJSONFileError {
+        }
+
+        XCTAssertEqual(try Data(contentsOf: fileURL), unreadableData)
+    }
+
+    private func makeBaselineProfile(id: String, host: String) -> DeviceBaselineProfile {
+        DeviceBaselineProfile(
+            id: id,
+            deviceIdentifier: "sensor-1",
+            observedSpanSeconds: 600,
+            sampleFlowCount: 6,
+            knownHosts: [host],
+            knownProtocols: ["https"],
+            knownMethods: ["GET"],
+            averageBytesPerFlow: 100,
+            maxObservedBytes: 150,
+            flowsPerMinute: 0.6,
+            isInsufficientData: false,
+            insufficiencyReason: nil
+        )
+    }
+
     func testOfflineReportSeparatesFactsFromHypothesesInJapaneseAndEnglish() {
         let flow = HTTPFlow(id: "ev-42", method: "GET", scheme: "http", host: "cam.test", port: 80, path: "/stream")
         let finding = PassiveFinding(
