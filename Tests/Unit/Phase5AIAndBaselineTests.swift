@@ -8,9 +8,14 @@ private final class InMemorySecretStore: SecretStore, @unchecked Sendable {
     func delete(account: String) throws { storage.removeValue(forKey: account) }
 }
 
+private struct AIpolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 private actor MockAITransport: HTTPTransport {
     var lastRequest: HTTPExecutionRequest?
     var responseBody: Data
+    var requestCount = 0
 
     init(responseBody: Data) {
         self.responseBody = responseBody
@@ -18,10 +23,12 @@ private actor MockAITransport: HTTPTransport {
 
     func send(_ request: HTTPExecutionRequest) async throws -> HTTPExecutionResponse {
         lastRequest = request
+        requestCount += 1
         return HTTPExecutionResponse(statusCode: 200, headers: [], body: responseBody, durationMs: 12.0)
     }
 
     func capturedRequest() -> HTTPExecutionRequest? { lastRequest }
+    func count() -> Int { requestCount }
 }
 
 final class Phase5AIAndBaselineTests: XCTestCase {
@@ -31,7 +38,8 @@ final class Phase5AIAndBaselineTests: XCTestCase {
 
         let openAIResponse = Data(#"{"choices":[{"message":{"content":"Analysis OK"}}]}"#.utf8)
         let transport = MockAITransport(responseBody: openAIResponse)
-        let client = AIClient(transport: transport, secretStore: secrets)
+        let securityPolicy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        let client = AIClient(transport: transport, secretStore: secrets, securityPolicy: securityPolicy)
 
         // 1. Unapproved cloud send must fail
         let unapproved = AIProviderConfig(kind: .openAI, explicitSendApproved: false)
@@ -53,12 +61,22 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         let sentBody = String(data: captured?.body ?? Data(), encoding: .utf8) ?? ""
         XCTAssertFalse(sentBody.contains("secret999"))
         XCTAssertTrue(sentBody.contains(SensitiveDataMasker.redactedPlaceholder))
+
+        try await securityPolicy.setDisposition(.deny, for: .cloudAITransmission, in: .secure)
+        let countBeforeDeny = await transport.count()
+        do {
+            _ = try await client.complete(systemPrompt: "sys", userPrompt: "hello", config: approved)
+            XCTFail("A policy Deny must override per-request user approval.")
+        } catch SecurityPolicyError.operationDenied(operation: .cloudAITransmission, scope: "api.openai.com") {}
+        let countAfterDeny = await transport.count()
+        XCTAssertEqual(countAfterDeny, countBeforeDeny)
     }
 
     func testLocalOllamaWorksWithoutCloudApprovalAndListsModels() async throws {
         let tagsBody = Data(#"{"models":[{"name":"qwen2.5:7b"},{"name":"llama3.2:3b"}]}"#.utf8)
         let tagsTransport = MockAITransport(responseBody: tagsBody)
-        let tagsClient = AIClient(transport: tagsTransport, secretStore: InMemorySecretStore())
+        let securityPolicy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        let tagsClient = AIClient(transport: tagsTransport, secretStore: InMemorySecretStore(), securityPolicy: securityPolicy)
         let config = AIProviderConfig(kind: .ollama, explicitSendApproved: false)
 
         let models = try await tagsClient.listLocalModels(config: config)
@@ -66,10 +84,27 @@ final class Phase5AIAndBaselineTests: XCTestCase {
 
         let chatBody = Data(#"{"message":{"content":"Local summary"}}"#.utf8)
         let chatTransport = MockAITransport(responseBody: chatBody)
-        let chatClient = AIClient(transport: chatTransport, secretStore: InMemorySecretStore())
+        let chatClient = AIClient(transport: chatTransport, secretStore: InMemorySecretStore(), securityPolicy: securityPolicy)
         let result = try await chatClient.complete(systemPrompt: "sys", userPrompt: "hello", config: config)
         XCTAssertEqual(result.text, "Local summary")
         XCTAssertEqual(result.usage.estimatedUSD, 0)
+    }
+
+    func testLocalProviderHostnameCannotMasqueradeAsLoopbackIPv4() async throws {
+        let response = Data(#"{"message":{"content":"unexpected"}}"#.utf8)
+        let transport = MockAITransport(responseBody: response)
+        let securityPolicy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        try await securityPolicy.setDisposition(.deny, for: .cloudAITransmission, in: .secure)
+        let client = AIClient(transport: transport, secretStore: InMemorySecretStore(), securityPolicy: securityPolicy)
+        let config = AIProviderConfig(kind: .ollama, baseURL: "http://127.attacker.test:11434")
+
+        do {
+            _ = try await client.complete(systemPrompt: "sys", userPrompt: "private traffic", config: config)
+            XCTFail("A DNS name with a 127 prefix must not be treated as loopback.")
+        } catch SecurityPolicyError.operationDenied(operation: .cloudAITransmission, scope: "127.attacker.test") {}
+
+        let sent = await transport.count()
+        XCTAssertEqual(sent, 0)
     }
 
     func testDeviceBaselineFlagsInsufficientDataPersistsAndDetectsAnomalies() throws {

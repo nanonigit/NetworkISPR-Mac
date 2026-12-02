@@ -130,3 +130,17 @@ NativeHelperRPCは自分と相手の署名要件を必須とし、同時1要求�
 CaptureServiceをAppModelへ接続。SMAppServiceの読取専用登録状態がenabledの時だけ署名必須ヘルパーへ進み、それ以外は現在の利用者権限で取得する。ヘルパー失敗を通常取得へ黙って切り替えない。6件の経路/停止テストと、サービスエラーを型付きに戻す11件のクライアントテストを含む全116件成功、Core82.3%。停止/キャンセル後の遅い開始で取得が残る2件をRED再現して修正した。
 
 日英カタログの新しい登録状態・エラー・案内を梱包し、strict署名とplist検証は成功。README.md（英語）とREADME.ja.md（日本語）を更新し、各25リンクを検査済み。今回の新しい日英状態文の実画面確認、実署名ヘルパー取得は未検証。登録API・ネットワーク変更は実行していない。
+
+## 2026-12-02 必須機能の棚卸し
+
+対象コミット `fbef3ad`。macOS 27.2.1のApple Silicon / 16GB環境で `swift test` は151件、失敗0。 `bash Scripts/build-app.sh`、梱包.appのad hoc署名のstrict検証、Info.plistと同梱launchd plistの検証に成功。
+
+今回は現行コード・既存記録・テストを照合した。対象端末込みのWi-Fi AP → USB経路、実署名ヘルパー、実機HTTPS/WS、長時間動作、公証は引き続き受入未完了。キーチェーンに無関係なローカル署名identityはあるが、NetworkISPRの配布および署名済みヘルパーの受入に使えるDeveloper IDは確認できなかった。機能別の実装残件、受入証拠、外部条件は [Feature Completion Matrix](FEATURE_COMPLETION_MATRIX.md) に記録した。
+
+## 2026-12-02 Security Policy Foundation
+
+ポリシーのサイズ上限・プロファイル、管理者認証、Allow/Ask/Deny、範囲・期限付きの再利用/単発承認、承認の差替え・取消し、複数プロセス間の単発承認消費、破損設定のフェイルクローズを追加し、Capture、Proxy、Repeater/Intruder、Active Scanner、AI、MCPの主要入口へ共通判定を接続。`127.attacker.test`のようなDNS名がLoopback扱いでAI送信ポリシーを回避しないこと、および外部MCPのDeny監査を追加確認。`swift test`: **163件、失敗0**。`bash Scripts/build-app.sh`、梱包.appの `codesign --verify --strict --deep`、Info.plistとlaunchd plistの `plutil -lint` に成功。
+
+梱包物の静的確認では、調査対象の9テキスト構成要素に認証情報マーカーは見つからず、デバッグ用隣接ファイルも観測されなかった。これは評価対象外の条件を含むため安全性全体の証明ではない。Main executableはad hoc署名でTeam ID・entitlementsなし、Hardened Runtime無効。PIE有効、実行可能スタック無効。Developer ID署名と公証は未達のまま。
+
+G25/G26の完了を妨げる同一macOSユーザー権限の別プロセスによるポリシーJSON直接改ざん、管理画面、未接続のDecision Pointは `SEC-01` / `SEC-02` に記録。管理者認証の実際のmacOSプロンプト、非管理者拒否、OS権限不足案内は未実機検証。Lazyweb連携が利用できず管理画面の着手条件を満たしていない。Codex Security差分スキャンは、作業ツリーとHEADの確認が取れているにもかかわらず「non-bare Git worktree with a resolvable HEADが必要」と返り完了しなかった。スキャン合格として扱わない。

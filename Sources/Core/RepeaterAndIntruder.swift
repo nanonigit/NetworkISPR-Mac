@@ -127,16 +127,26 @@ public struct RepeaterHistoryEntry: Identifiable, Sendable, Equatable {
 
 public actor RepeaterService {
     private let transport: HTTPTransport
+    private let securityPolicy: SecurityPolicyEngine
     private let maxHistory: Int
     private var entries: [RepeaterHistoryEntry] = []
 
-    public init(transport: HTTPTransport = URLSessionHTTPTransport(), maxHistory: Int = 200) {
+    public init(
+        transport: HTTPTransport = URLSessionHTTPTransport(),
+        maxHistory: Int = 200,
+        securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+    ) {
         self.transport = transport
         self.maxHistory = max(1, maxHistory)
+        self.securityPolicy = securityPolicy
     }
 
     public func send(_ request: HTTPExecutionRequest) async -> RepeaterHistoryEntry {
         do {
+            guard let host = URL(string: request.urlString)?.host?.lowercased(), !host.isEmpty else {
+                throw HTTPTransportError.invalidURL(request.urlString)
+            }
+            try await securityPolicy.require(.activeScan, scope: host)
             let response = try await transport.send(request)
             let entry = RepeaterHistoryEntry(request: request, response: response, errorMessage: nil)
             append(entry)
@@ -199,12 +209,17 @@ public struct IntruderResultEntry: Identifiable, Sendable, Equatable {
 
 public actor IntruderService {
     private let transport: HTTPTransport
+    private let securityPolicy: SecurityPolicyEngine
     private var stopped = false
     private var running = false
     private var results: [IntruderResultEntry] = []
 
-    public init(transport: HTTPTransport = URLSessionHTTPTransport()) {
+    public init(
+        transport: HTTPTransport = URLSessionHTTPTransport(),
+        securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+    ) {
         self.transport = transport
+        self.securityPolicy = securityPolicy
     }
 
     public func isRunning() -> Bool { running }
@@ -222,6 +237,7 @@ public actor IntruderService {
         guard !config.authorizedHost.isEmpty, host == config.authorizedHost else {
             throw HTTPTransportError.unauthorizedHost(expected: config.authorizedHost, actual: host)
         }
+        try await securityPolicy.require(.activeScan, scope: host)
 
         stopped = false
         running = true

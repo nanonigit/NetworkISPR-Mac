@@ -51,10 +51,16 @@ public protocol ExternalMCPTransport: Sendable {
 public actor ExternalMCPClient {
     private let governance: MCPGovernanceStore
     private let transport: ExternalMCPTransport
+    private let securityPolicy: SecurityPolicyEngine
 
-    public init(governance: MCPGovernanceStore, transport: ExternalMCPTransport) {
+    public init(
+        governance: MCPGovernanceStore,
+        transport: ExternalMCPTransport,
+        securityPolicy: SecurityPolicyEngine
+    ) {
         self.governance = governance
         self.transport = transport
+        self.securityPolicy = securityPolicy
     }
 
     public func callTool(
@@ -90,10 +96,25 @@ public actor ExternalMCPClient {
             throw ExternalMCPError.toolNotAllowed(server: server.name, tool: toolName)
         }
 
-        if server.requireHumanApproval {
+        let scope = "\(server.name).\(toolName)"
+        do {
+            try await securityPolicy.require(.externalMCPCall, scope: scope, now: now)
+        } catch SecurityPolicyError.approvalRequired {
+            guard server.requireHumanApproval else {
+                await governance.recordAudit(MCPAuditEntry(
+                    timestamp: now,
+                    sessionID: sessionID,
+                    direction: .outboundClient,
+                    toolName: scope,
+                    category: .activeAction,
+                    decision: .approvalRequired,
+                    detail: "Blocked: security policy requires an operation approval."
+                ))
+                throw ExternalMCPError.approvalRequired(server: server.name, tool: toolName)
+            }
             let approved = await governance.consumeActiveApproval(
                 sessionID: sessionID,
-                toolName: "\(server.name).\(toolName)",
+                toolName: scope,
                 now: now
             )
             guard approved else {
@@ -101,13 +122,38 @@ public actor ExternalMCPClient {
                     timestamp: now,
                     sessionID: sessionID,
                     direction: .outboundClient,
-                    toolName: "\(server.name).\(toolName)",
+                    toolName: scope,
                     category: .activeAction,
                     decision: .approvalRequired,
                     detail: "Blocked: explicit human approval required for external MCP call."
                 ))
                 throw ExternalMCPError.approvalRequired(server: server.name, tool: toolName)
             }
+            do {
+                try await securityPolicy.require(.externalMCPCall, scope: scope, now: now, operationApproved: true)
+            } catch {
+                await governance.recordAudit(MCPAuditEntry(
+                    timestamp: now,
+                    sessionID: sessionID,
+                    direction: .outboundClient,
+                    toolName: scope,
+                    category: .activeAction,
+                    decision: .denied,
+                    detail: "Blocked by the shared security policy."
+                ))
+                throw error
+            }
+        } catch {
+            await governance.recordAudit(MCPAuditEntry(
+                timestamp: now,
+                sessionID: sessionID,
+                direction: .outboundClient,
+                toolName: scope,
+                category: .activeAction,
+                decision: .denied,
+                detail: "Blocked by the shared security policy."
+            ))
+            throw error
         }
 
         let output = try await transport.callTool(server: server, toolName: toolName, argumentsJSON: argumentsJSON)

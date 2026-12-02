@@ -1,7 +1,7 @@
 # Technical Debt & Blocker Backlog
 
 基本機能を一通り動かすことを最優先とし、時間のかかるブロッカーや軽微な未解決事項・後回し可能な品質改善をここに集約する。
-未実装・未検証の必須機能は「完了」扱いにせず、ここで追跡する。
+必須機能の実装残件と受入証拠は [Feature Completion Matrix](FEATURE_COMPLETION_MATRIX.md) を正とし、本書では外部条件と後回し可能な改善を追跡する。
 
 ## 1. External / Environment Blockers（解決待ち・独立機能の実装は継続）
 
@@ -26,3 +26,10 @@
 | TD-08 | G06 | TLSハンドシェイク失敗（`bad_certificate` / `unknown_ca` 等）からの「TLS Pinning疑いホスト」自動抽出 | 完了 | `TLSPinningDetector`＋HTTP Flows画面の疑いホスト一覧シートを実装・テスト済み |
 | TD-09 | G05, G06 | PCAP（B1）↔ HTTP Flows（B2）の 5-tuple＋UTC時刻による相互リンク | 完了 | `TrafficCorrelator`＋HTTP Flows概要タブから該当Packetへのワンクリックジャンプを実装・テスト済み |
 | TD-10 | G05, G16 | PCAP 256MiB上限の「停止／リングバッファ上書き」モード切替 | 完了 | `PCAPStorageLimitMode`（`stopAtLimit` / `ringBufferOverwrite`）を `CaptureEngine`・Dashboard UIへ実装・テスト済み |
+
+## 3. Security Exit Criteria（B8を閉じる前に必須）
+
+| ID | 関連 | 内容 | 現状・理由 | 再開条件 / 次のアクション |
+| --- | --- | --- | --- | --- |
+| SEC-01 | G25, G26 | 同一ユーザーの別プロセスからのポリシー改ざん防止 | 現在の保管はApplication Support内のJSON。0700/0600権限とflockは他ユーザーのアクセスと並行更新を制御するが、同じUIDのMCPプロセスがファイルを直接変更することを防がない。 | 署名済みXPC管理サービスまたは同等のOS保護領域へ保管を移し、呼び出し元検証・改ざん拒否・復旧の受入テストを行う。Developer ID署名準備（BLK-01）も必要。 |
+| SEC-02 | G23, G27 | 管理画面と全Decision Pointへの反映 | Security Policy Engineと主要実行入口を実装。UIと保存/出力、証明書、ネットワーク構成、監査、隔離などの接続は未完了。 | Lazyweb連携を復旧してから日英の管理画面を設計・実装し、操作一覧を機能別に試験する。 |

@@ -10,6 +10,10 @@ private actor MockExternalMCPTransport: ExternalMCPTransport {
     func callCount() -> Int { calls.count }
 }
 
+private struct SecurityPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 private final class LockedStringBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private var chunks: [String] = []
@@ -26,6 +30,30 @@ private final class LockedStringBuffer: @unchecked Sendable {
 }
 
 final class Phase6MCPAndAgentTests: XCTestCase {
+    func testMCPReadToolIsBlockedByCommonPolicyEvenWhenLegacyPolicyAllowsIt() async throws {
+        let db = try FlowDatabase(fileURL: nil)
+        try await db.upsert(HTTPFlow(
+            id: "private-flow",
+            method: "GET",
+            scheme: "https",
+            host: "iot.test",
+            port: 443,
+            path: "/"
+        ))
+        let governance = MCPGovernanceStore()
+        let securityPolicy = makeSecurityPolicy()
+        try await securityPolicy.setDisposition(.deny, for: .mcpServerAccess, in: .secure)
+        let server = MCPServer(database: db, governance: governance, securityPolicy: securityPolicy)
+        let request = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_flows","arguments":{}}}"#
+
+        let rawResponse = await server.handleJSONRPCLine(request, sessionID: "policy-denied")
+        let response = try XCTUnwrap(rawResponse)
+        XCTAssertTrue(response.contains("\"isError\":true"))
+        XCTAssertFalse(response.contains("private-flow"))
+        let audit = await governance.recentAuditEntries()
+        XCTAssertEqual(audit.first?.decision, .denied)
+    }
+
     func testListFlowsSeparatesMetadataFromRawBodyForInjectionSafety() async throws {
         let db = try FlowDatabase(fileURL: nil)
         let flow = HTTPFlow(
@@ -41,7 +69,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         try await db.upsert(flow)
 
         let gov = MCPGovernanceStore()
-        let server = MCPServer(database: db, governance: gov)
+        let server = MCPServer(database: db, governance: gov, securityPolicy: makeSecurityPolicy())
 
         let req = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_flows","arguments":{"limit":10}}}"#
         let rawResp = await server.handleJSONRPCLine(req, sessionID: "agent-1")
@@ -85,7 +113,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let auditFile = dir.appendingPathComponent("mcp_audit.jsonl")
         let gov = MCPGovernanceStore(auditLogURL: auditFile)
-        let server = MCPServer(database: db, governance: gov)
+        let server = MCPServer(database: db, governance: gov, securityPolicy: makeSecurityPolicy())
 
         // 1. Default masked call masks secret
         let maskedReq = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_flow_body","arguments":{"flow_id":"flow-A","side":"response"}}}"#
@@ -131,7 +159,9 @@ final class Phase6MCPAndAgentTests: XCTestCase {
     func testActiveActionBoundaryAndExternalMCPClientEnforceAllowlistAndApproval() async throws {
         let db = try FlowDatabase(fileURL: nil)
         let gov = MCPGovernanceStore() // allowActiveTools defaults to false
-        let server = MCPServer(database: db, governance: gov)
+        let securityPolicy = makeSecurityPolicy()
+        try await securityPolicy.setDisposition(.ask, for: .activeScan, in: .secure)
+        let server = MCPServer(database: db, governance: gov, securityPolicy: securityPolicy)
 
         let activeReq = #"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"request_active_action","arguments":{}}}"#
         let rawBlocked = await server.handleJSONRPCLine(activeReq, sessionID: "agent-x")
@@ -151,7 +181,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
 
         // External MCP client allowlist & approval
         let transport = MockExternalMCPTransport()
-        let client = ExternalMCPClient(governance: gov, transport: transport)
+        let client = ExternalMCPClient(governance: gov, transport: transport, securityPolicy: securityPolicy)
         let serverCfg = ExternalMCPServerConfig(
             name: "codex-fs",
             command: "/usr/bin/true",
@@ -175,12 +205,46 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertEqual(out, #"{"ok":true}"#)
         let count = await transport.callCount()
         XCTAssertEqual(count, 1)
+
+        // An administrator-level Allow skips a duplicate operation prompt while retaining the tool allowlist.
+        try await securityPolicy.setDisposition(.allow, for: .externalMCPCall, in: .secure)
+        let approvedServerConfig = ExternalMCPServerConfig(
+            name: "codex-fs",
+            command: "/usr/bin/true",
+            enabled: true,
+            allowedTools: ["read_status"],
+            requireHumanApproval: true
+        )
+        _ = try await client.callTool(
+            server: approvedServerConfig,
+            toolName: "read_status",
+            argumentsJSON: "{}",
+            sessionID: "agent-x"
+        )
+        let totalCalls = await transport.callCount()
+        XCTAssertEqual(totalCalls, 2)
+
+        try await securityPolicy.setDisposition(.deny, for: .externalMCPCall, in: .secure)
+        do {
+            _ = try await client.callTool(
+                server: approvedServerConfig,
+                toolName: "read_status",
+                argumentsJSON: "{}",
+                sessionID: "agent-x"
+            )
+            XCTFail("A shared policy Deny must block an allowlisted tool and override earlier approvals.")
+        } catch SecurityPolicyError.operationDenied(operation: .externalMCPCall, scope: "codex-fs.read_status") {}
+        let callsAfterDeny = await transport.callCount()
+        XCTAssertEqual(callsAfterDeny, totalCalls)
+        let audit = await gov.recentAuditEntries()
+        XCTAssertEqual(audit.first?.decision, .denied)
+        XCTAssertEqual(audit.first?.toolName, "codex-fs.read_status")
     }
 
     func testStdioRunnerKeepsStdoutStrictlyJSONRPCAndRoutesDiagnosticsToStderr() async throws {
         let db = try FlowDatabase(fileURL: nil)
         let gov = MCPGovernanceStore()
-        let server = MCPServer(database: db, governance: gov)
+        let server = MCPServer(database: db, governance: gov, securityPolicy: makeSecurityPolicy())
 
         let stdoutBuf = LockedStringBuffer()
         let stderrBuf = LockedStringBuffer()
@@ -215,5 +279,9 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertTrue(stderrLines.contains { $0.contains("stdio session started") })
         XCTAssertTrue(stderrLines.contains { $0.contains("Invalid JSON-RPC frame") })
         XCTAssertTrue(stderrLines.contains { $0.contains("stdio session ended") })
+    }
+
+    private func makeSecurityPolicy() -> SecurityPolicyEngine {
+        SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityPolicyTestAuthorizer())
     }
 }

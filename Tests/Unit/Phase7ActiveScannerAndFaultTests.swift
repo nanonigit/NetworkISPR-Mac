@@ -17,12 +17,18 @@ private actor MockScanTransport: HTTPTransport {
     func count() -> Int { sentRequests.count }
 }
 
+private struct ActiveScanPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 final class Phase7ActiveScannerAndFaultTests: XCTestCase {
     func testActiveScannerIsDisabledByDefaultAndRejectsOutOfScopeHost() async throws {
         let transport = MockScanTransport { _ in
             HTTPExecutionResponse(statusCode: 200, headers: [], body: Data(), durationMs: 1.0)
         }
-        let scanner = ActiveScannerService(transport: transport)
+        let securityPolicy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ActiveScanPolicyTestAuthorizer())
+        try await securityPolicy.setDisposition(.allow, for: .activeScan, in: .secure)
+        let scanner = ActiveScannerService(transport: transport, securityPolicy: securityPolicy)
 
         // Default config has enabled == false
         do {
@@ -39,6 +45,18 @@ final class Phase7ActiveScannerAndFaultTests: XCTestCase {
             XCTFail("Expected outOfScope")
         } catch ActiveScanError.outOfScope {}
 
+        let defaultPolicyScanner = ActiveScannerService(
+            transport: transport,
+            securityPolicy: SecurityPolicyEngine(fileURL: nil)
+        )
+        do {
+            _ = try await defaultPolicyScanner.scan(
+                targetURL: "https://allowed.test/api",
+                config: ActiveScanConfig(enabled: true, approvedHosts: ["allowed.test"])
+            )
+            XCTFail("The secure profile must block active scans until an administrator allows them.")
+        } catch SecurityPolicyError.operationDenied(operation: .activeScan, scope: "allowed.test") {}
+
         let sent = await transport.count()
         XCTAssertEqual(sent, 0)
     }
@@ -53,7 +71,9 @@ final class Phase7ActiveScannerAndFaultTests: XCTestCase {
                 durationMs: 2.0
             )
         }
-        let scanner = ActiveScannerService(transport: transport)
+        let securityPolicy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ActiveScanPolicyTestAuthorizer())
+        try await securityPolicy.setDisposition(.allow, for: .activeScan, in: .secure)
+        let scanner = ActiveScannerService(transport: transport, securityPolicy: securityPolicy)
         let config = ActiveScanConfig(enabled: true, approvedHosts: ["staging.local"], maxRequests: 1, requestsPerSecond: 20.0)
         let summary = try await scanner.scan(targetURL: "https://staging.local/login", config: config)
 
@@ -80,7 +100,9 @@ final class Phase7ActiveScannerAndFaultTests: XCTestCase {
             }
             return HTTPExecutionResponse(statusCode: 200, headers: [], body: Data(), durationMs: 2.0)
         }
-        let scanner = ActiveScannerService(transport: transport)
+        let securityPolicy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ActiveScanPolicyTestAuthorizer())
+        try await securityPolicy.setDisposition(.allow, for: .activeScan, in: .secure)
+        let scanner = ActiveScannerService(transport: transport, securityPolicy: securityPolicy)
         let config = ActiveScanConfig(enabled: true, approvedHosts: ["staging.local"], maxRequests: 10, requestsPerSecond: 20.0)
         let summary = try await scanner.scan(targetURL: "https://staging.local/api", config: config)
 

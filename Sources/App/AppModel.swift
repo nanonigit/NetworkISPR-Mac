@@ -109,7 +109,8 @@ final class AppModel {
     var isProbingUplink = false
     private var uplinkTask: Task<Void, Never>?
     private var observationTime = Date()
-    private let engine = CaptureService()
+    private let securityPolicy: SecurityPolicyEngine
+    private let engine: CaptureService
     private var lastPreviewNumber: Int?
 
     // MARK: - Phase 2: HTTP Flows, SQLite & mitmproxy
@@ -131,9 +132,9 @@ final class AppModel {
 
     // MARK: - Phase 4 & 7: Repeater, Intruder & Active Scanner
     var repeaterHistory: [RepeaterHistoryEntry] = []
-    private let repeaterService = RepeaterService()
-    private let intruderService = IntruderService()
-    private let activeScannerService = ActiveScannerService()
+    private let repeaterService: RepeaterService
+    private let intruderService: IntruderService
+    private let activeScannerService: ActiveScannerService
 
     func sendRepeater(_ request: HTTPExecutionRequest) async -> RepeaterHistoryEntry {
         let entry = await repeaterService.send(request)
@@ -150,7 +151,7 @@ final class AppModel {
     }
 
     func runActiveScan(targetURL: String, config: ActiveScanConfig) async throws -> ActiveScanSummary {
-        try await activeScannerService.scan(targetURL: targetURL, config: config)
+        return try await activeScannerService.scan(targetURL: targetURL, config: config)
     }
 
     func stopActiveScan() async {
@@ -167,7 +168,17 @@ final class AppModel {
     var baselineProfiles: [DeviceBaselineProfile] = DeviceBaselineEngine.loadProfiles(
         from: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("baselines.json")
     )
-    private let aiClient = AIClient()
+    private let aiClient: AIClient
+
+    init() {
+        let policy = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+        securityPolicy = policy
+        engine = CaptureService(securityPolicy: policy)
+        repeaterService = RepeaterService(securityPolicy: policy)
+        intruderService = IntruderService(securityPolicy: policy)
+        activeScannerService = ActiveScannerService(securityPolicy: policy)
+        aiClient = AIClient(securityPolicy: policy)
+    }
 
     func saveBaselineProfiles() {
         let url = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("baselines.json")
@@ -179,15 +190,49 @@ final class AppModel {
     }
 
     func listLocalAIModels() async throws -> [String] {
-        try await aiClient.listLocalModels(config: aiConfig)
+        return try await aiClient.listLocalModels(config: aiConfig)
     }
 
     func runAIAnalysis(userPrompt: String) async throws -> AICompletionResult {
-        try await aiClient.complete(
+        return try await aiClient.complete(
             systemPrompt: AITrafficReportGenerator.promptInjectionSafeSystemPrompt,
             userPrompt: userPrompt,
             config: aiConfig
         )
+    }
+
+    func securityPolicySnapshot() async -> SecurityPolicySnapshot {
+        await securityPolicy.snapshot()
+    }
+
+    func setSecurityProfile(_ profile: SecurityProfile) async throws {
+        try await securityPolicy.setActiveProfile(profile)
+    }
+
+    func setSecurityDisposition(
+        _ disposition: SecurityDisposition,
+        for operation: SecurityOperation,
+        in profile: SecurityProfile
+    ) async throws {
+        try await securityPolicy.setDisposition(disposition, for: operation, in: profile)
+    }
+
+    func grantSecurityApproval(
+        for operation: SecurityOperation,
+        scope: String,
+        expiresAt: Date,
+        oneShot: Bool
+    ) async throws -> SecurityPolicyApproval {
+        try await securityPolicy.grantApproval(
+            for: operation,
+            scope: scope,
+            expiresAt: expiresAt,
+            oneShot: oneShot
+        )
+    }
+
+    func revokeSecurityApproval(id: String) async throws {
+        try await securityPolicy.revokeApproval(id: id)
     }
 
     // MARK: - Phase 6: MCP Server / Client & Governance (G13)
@@ -229,7 +274,12 @@ final class AppModel {
         do {
             let (db, _) = try ensureFlowServices()
             let profiles = baselineProfiles
-            let server = MCPServer(database: db, governance: mcpGovernance, baselineProvider: { profiles })
+            let server = MCPServer(
+                database: db,
+                governance: mcpGovernance,
+                baselineProvider: { profiles },
+                securityPolicy: securityPolicy
+            )
             let response = await server.handleJSONRPCLine(line, sessionID: "ui-console")
             await refreshMCPState()
             return response
@@ -259,7 +309,7 @@ final class AppModel {
         let dbURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("NetworkISPR Mac/flows.sqlite")
         let db = try FlowDatabase(fileURL: dbURL)
-        let service = MitmproxyService(database: db)
+        let service = MitmproxyService(database: db, securityPolicy: securityPolicy)
         self.flowDatabase = db
         self.mitmproxyService = service
         return (db, service)

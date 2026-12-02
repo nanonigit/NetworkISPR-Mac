@@ -1,6 +1,10 @@
 import XCTest
 @testable import NetworkISPRCore
 
+private struct ProxyPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 final class Phase2FlowAndProxyTests: XCTestCase {
     func testSQLiteFlowPersistenceFilteringAndReopen() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -203,7 +207,9 @@ final class Phase2FlowAndProxyTests: XCTestCase {
 
     func testMitmproxyServiceReportsMissingBinaryHonestly() async throws {
         let db = try FlowDatabase(fileURL: nil)
-        let service = MitmproxyService(database: db)
+        let securityPolicy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        try await securityPolicy.setDisposition(.allow, for: .tlsDecryption, in: .secure)
+        let service = MitmproxyService(database: db, securityPolicy: securityPolicy)
         let config = MitmproxyConfig(binaryPathOverride: "/nonexistent/path/to/mitmdump")
         do {
             try await service.start(config: config)

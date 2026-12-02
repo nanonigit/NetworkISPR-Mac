@@ -42,26 +42,30 @@ public actor CaptureService {
     private let local: any CaptureBackend
     private let helper: any CaptureBackend
     private let registration: @Sendable () -> HelperRegistrationStatus
+    private let securityPolicy: SecurityPolicyEngine
     private var active: any CaptureBackend
     private var starting = false
     private var generation: UUID?
     private var pendingStart: Task<Void, Error>?
     private var pendingStop: Task<Void, Error>?
 
-    public init() {
+    public init(securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)) {
         let engine = CaptureEngine()
         local = engine
         active = engine
         helper = HelperCapturePipeline()
         registration = { HelperRegistrationStatus.read() }
+        self.securityPolicy = securityPolicy
     }
 
     init(local: any CaptureBackend, helper: any CaptureBackend,
-         registration: @escaping @Sendable () -> HelperRegistrationStatus) {
+         registration: @escaping @Sendable () -> HelperRegistrationStatus,
+         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)) {
         self.local = local
         self.helper = helper
         self.active = local
         self.registration = registration
+        self.securityPolicy = securityPolicy
     }
 
     public func setStorageLimitMode(_ mode: PCAPStorageLimitMode) async {
@@ -73,6 +77,7 @@ public actor CaptureService {
     public func start(interface: String, directory: URL, authorized: Bool) async throws {
         try Task.checkCancellation()
         guard authorized else { throw HelperCaptureError.permissionRequired }
+        try await securityPolicy.require(.packetCapture, scope: interface)
         guard !starting, pendingStop == nil else { throw HelperClientError.busy }
         let token = UUID()
         generation = token

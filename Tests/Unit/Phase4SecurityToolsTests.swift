@@ -26,6 +26,10 @@ private actor MockHTTPTransport: HTTPTransport {
     func recordedURLs() -> [String] { received.map(\.urlString) }
 }
 
+private struct SecurityToolsPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 final class Phase4SecurityToolsTests: XCTestCase {
     func testDecoderRoundTripsAndJWTInspect() throws {
         let original = "hello world & <test>=1"
@@ -115,9 +119,11 @@ final class Phase4SecurityToolsTests: XCTestCase {
         XCTAssertTrue(findings.contains { $0.flowID == "flow-https" && $0.category == "Security Headers" })
     }
 
-    func testRepeaterRecordsExecutionHistory() async {
+    func testRepeaterRecordsExecutionHistory() async throws {
         let transport = MockHTTPTransport()
-        let repeater = RepeaterService(transport: transport, maxHistory: 5)
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityToolsPolicyTestAuthorizer())
+        try await policy.setDisposition(.allow, for: .activeScan, in: .secure)
+        let repeater = RepeaterService(transport: transport, maxHistory: 5, securityPolicy: policy)
         let entry = await repeater.send(HTTPExecutionRequest(method: "POST", urlString: "https://api.test/ping"))
         XCTAssertEqual(entry.response?.statusCode, 200)
         XCTAssertNil(entry.errorMessage)
@@ -126,9 +132,35 @@ final class Phase4SecurityToolsTests: XCTestCase {
         XCTAssertEqual(history.first?.request.urlString, "https://api.test/ping")
     }
 
+    func testRepeaterAndIntruderAreBlockedBySecurePolicyWithoutSending() async throws {
+        let transport = MockHTTPTransport()
+        let policy = SecurityPolicyEngine(fileURL: nil)
+        let repeater = RepeaterService(transport: transport, securityPolicy: policy)
+        let entry = await repeater.send(HTTPExecutionRequest(urlString: "https://api.test/ping"))
+
+        XCTAssertNil(entry.response)
+        XCTAssertTrue(entry.errorMessage?.contains("Security policy denied") == true)
+
+        let intruder = IntruderService(transport: transport, securityPolicy: policy)
+        let config = IntruderConfig(
+            authorizedHost: "api.test",
+            template: HTTPExecutionRequest(urlString: "https://api.test/item/§PAYLOAD§"),
+            payloads: ["one"]
+        )
+        do {
+            _ = try await intruder.run(config: config)
+            XCTFail("Secure policy must deny active request tools by default.")
+        } catch SecurityPolicyError.operationDenied(operation: .activeScan, scope: "api.test") {}
+
+        let sent = await transport.recordedCount()
+        XCTAssertEqual(sent, 0)
+    }
+
     func testIntruderEnforcesScopeCapAndEmergencyStop() async throws {
         let transport = MockHTTPTransport()
-        let intruder = IntruderService(transport: transport)
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityToolsPolicyTestAuthorizer())
+        try await policy.setDisposition(.allow, for: .activeScan, in: .secure)
+        let intruder = IntruderService(transport: transport, securityPolicy: policy)
 
         // 1. Rejects unauthorized host
         let badScope = IntruderConfig(
@@ -162,7 +194,7 @@ final class Phase4SecurityToolsTests: XCTestCase {
 
         // 3. Emergency stop halts long run early
         let slowTransport = MockHTTPTransport(delayMs: 30)
-        let slowIntruder = IntruderService(transport: slowTransport)
+        let slowIntruder = IntruderService(transport: slowTransport, securityPolicy: policy)
         let longConfig = IntruderConfig(
             authorizedHost: "allowed.test",
             template: HTTPExecutionRequest(urlString: "https://allowed.test/item/§PAYLOAD§"),

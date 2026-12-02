@@ -471,14 +471,19 @@ addons = [NetworkISPRBridge()]
 
 public actor MitmproxyService {
     private let database: FlowDatabase
+    private let securityPolicy: SecurityPolicyEngine
     private var process: Process?
     private var readerTask: Task<Void, Never>?
     private var currentConfig: MitmproxyConfig = MitmproxyConfig()
     private var capturedCount = 0
     private var lastError: String?
 
-    public init(database: FlowDatabase) {
+    public init(
+        database: FlowDatabase,
+        securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+    ) {
         self.database = database
+        self.securityPolicy = securityPolicy
     }
 
     public func syncRules(_ rules: TrafficRuleSet) throws {
@@ -501,6 +506,8 @@ public actor MitmproxyService {
     }
 
     public func start(config: MitmproxyConfig) async throws {
+        let operation: SecurityOperation = config.mode == .transparent ? .networkSharing : .tlsDecryption
+        try await securityPolicy.require(operation, scope: "\(config.listenHost):\(config.listenPort)")
         if process?.isRunning == true {
             throw MitmproxyError.alreadyRunning
         }

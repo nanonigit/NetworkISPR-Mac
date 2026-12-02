@@ -14,15 +14,18 @@ public actor MCPServer {
 
     private let database: FlowDatabase
     private let governance: MCPGovernanceStore
+    private let securityPolicy: SecurityPolicyEngine
     private let baselineProvider: @Sendable () async -> [DeviceBaselineProfile]
 
     public init(
         database: FlowDatabase,
         governance: MCPGovernanceStore,
-        baselineProvider: @escaping @Sendable () async -> [DeviceBaselineProfile] = { [] }
+        baselineProvider: @escaping @Sendable () async -> [DeviceBaselineProfile] = { [] },
+        securityPolicy: SecurityPolicyEngine
     ) {
         self.database = database
         self.governance = governance
+        self.securityPolicy = securityPolicy
         self.baselineProvider = baselineProvider
     }
 
@@ -140,6 +143,22 @@ public actor MCPServer {
         stderrLogger: @Sendable (String) -> Void
     ) async -> [String: Any] {
         let policy = await governance.currentPolicy()
+
+        if name != "request_active_action" {
+            let target = (arguments["flow_id"] as? String)
+                ?? (arguments["device_id"] as? String)
+                ?? "*"
+            do {
+                try await securityPolicy.require(.mcpServerAccess, scope: "\(name):\(target)", now: now)
+            } catch {
+                return await deny(
+                    sessionID: sessionID,
+                    tool: name,
+                    category: Self.toolCatalog.first(where: { $0.name == name })?.category ?? .activeAction,
+                    reason: error.localizedDescription
+                )
+            }
+        }
 
         switch name {
         case "list_flows":
@@ -357,18 +376,34 @@ public actor MCPServer {
             guard policy.allowActiveTools else {
                 return await deny(sessionID: sessionID, tool: name, category: .activeAction, reason: "Active tools are disabled (Read-Only mode).")
             }
-            let approved = await governance.consumeActiveApproval(sessionID: sessionID, toolName: name, now: now)
-            guard approved else {
-                await governance.recordAudit(MCPAuditEntry(
-                    timestamp: now,
-                    sessionID: sessionID,
-                    direction: .inboundServer,
-                    toolName: name,
-                    category: .activeAction,
-                    decision: .approvalRequired,
-                    detail: "Active tool call blocked pending explicit Human-in-the-Loop approval."
-                ))
-                return wrapErrorContent("approval_required: Human-in-the-Loop approval is required for active action '\(name)'.")
+            do {
+                try await securityPolicy.require(.activeScan, scope: "mcp:\(name)", now: now)
+            } catch SecurityPolicyError.approvalRequired {
+                let approved = await governance.consumeActiveApproval(sessionID: sessionID, toolName: name, now: now)
+                guard approved else {
+                    await governance.recordAudit(MCPAuditEntry(
+                        timestamp: now,
+                        sessionID: sessionID,
+                        direction: .inboundServer,
+                        toolName: name,
+                        category: .activeAction,
+                        decision: .approvalRequired,
+                        detail: "Active tool call blocked pending explicit Human-in-the-Loop approval."
+                    ))
+                    return wrapErrorContent("approval_required: Human-in-the-Loop approval is required for active action '\(name)'.")
+                }
+                do {
+                    try await securityPolicy.require(
+                        .activeScan,
+                        scope: "mcp:\(name)",
+                        now: now,
+                        operationApproved: true
+                    )
+                } catch {
+                    return await deny(sessionID: sessionID, tool: name, category: .activeAction, reason: error.localizedDescription)
+                }
+            } catch {
+                return await deny(sessionID: sessionID, tool: name, category: .activeAction, reason: error.localizedDescription)
             }
             await governance.recordAudit(MCPAuditEntry(
                 timestamp: now,

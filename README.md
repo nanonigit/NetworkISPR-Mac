@@ -8,7 +8,7 @@ A native macOS app for portable network inspection and security testing using a 
 
 ## Product goal
 
-Complete Phases 0–7 as a signed, notarized app usable on a MacBook Air M2 / 16 GB, macOS 14 or later. Phase 1 Gateway/Capture is an intermediate milestone. The authoritative acceptance criteria are [G01–G22](Docs/GOAL.md).
+Complete Phases 0–7 as a signed, notarized app usable on a MacBook Air M2 / 16 GB, macOS 14 or later. Phase 1 Gateway/Capture is an intermediate milestone. The authoritative acceptance criteria are [G01–G27](Docs/GOAL.md).
 
 Target topology, not yet verified end to end:
 
@@ -18,7 +18,7 @@ Authorized test device → Mac Wi-Fi AP → Mac DHCP/NAT and analysis → iPhone
 
 The three use cases are IoT black-box investigation, AI-assisted development/security analysis with source-code correlation, and a portable independent test network. Later phases include HTTP/HTTPS inspection, traffic editing, security tools, cloud/local AI, per-device behavior learning/anomaly candidates, and both MCP Server and Client.
 
-## Current development build (Phase 1–7 core modules implemented; hardware/signing acceptance pending)
+## Current development build
 
 - **Phase 1 (Gateway/Capture foundation)**: Read-only interface discovery, four-step setup guidance, explicit USB candidate selection, interface-bound IPv4 HTTPS test, classic PCAP import/export/rotation (32 MiB files, 256 MiB session cap), packaged privileged helper binary & XPC/signature verification, and live JP/EN/system-language switching.
 - **Phase 2 (SQLite + mitmproxy + HAR/CA)**: Thread-safe SQLite flow store (WAL, search/filter, retention pruning, size cap), HAR 1.2 import/export with default secret masking, isolated CA certificate inspection/export, `mitmdump` bridge addon & **HTTP Flows** view (verified live against local HTTP server with `mitmproxy 12.3.1`).
@@ -27,14 +27,15 @@ The three use cases are IoT black-box investigation, AI-assisted development/sec
 - **Phase 5 & G20 (AI + Per-Device Baseline)**: 4 Cloud providers (OpenAI, Anthropic, Gemini, OpenAI-compatible) + 4 Local providers (Ollama, LM Studio, MLX, llama.cpp), Keychain API key storage, explicit Cloud send approval & secret masking, per-device normal-traffic baseline learning (explicit insufficient-data warnings, no silent mutation) & anomaly candidates, plus bilingual evidence-linked reports in **AI & Baseline**.
 - **Phase 6 (MCP Server/Client + Agent)**: JSON-RPC 2.0 `stdio` MCP Server (strict `stdout`/`stderr` separation, prompt-injection output separation, per-Flow-ID one-shot/TTL unmask approvals, Read-Only/Active boundary, JSONL audit log) and External MCP Client allowlist/approval gate in **MCP & Agent**.
 - **Phase 7 (Active Scanner + Proxy Fault Simulation + QUIC)**: Default-disabled **Active Scanner** (approved scope only, no auto-redirect following, rate/request limits, emergency stop), scoped proxy-layer **Fault Simulation** (latency jitter, 502 drop, flow kill/RST) with instant Off kill-switch, and QUIC v1/v2 header inspection & capability matrix.
+- **B8 Security Policy Foundation (G23–G27, in progress)**: Secure/Testing/Custom profiles, Allow/Ask/Deny, expiring scoped and one-shot approvals, macOS administrator authorization for policy edits, and shared enforcement at capture, proxy, Repeater/Intruder, Active Scanner, AI, and MCP entry points. The management screen and several security decision points remain. Current user-level JSON storage does not resist direct changes by another process running as the same macOS user; a signed, OS-protected policy authority is still required.
 
 ### Honest status & remaining verification (Batch B8)
 
-All core modules, SwiftUI screens, and unit tests (**147 tests GREEN**) are implemented and the `.app` bundle builds cleanly. Full end-to-end release acceptance is **not yet complete**:
+The development build passed **163 unit tests** and the `.app` bundle builds locally. The current development slice is the administrator-controlled Security Policy Foundation. See the [Feature Completion Matrix](Docs/FEATURE_COMPLETION_MATRIX.md) for acceptance evidence and remaining implementation, including Gateway Only and Intercept startup from the dashboard, traffic baseline comparisons, and encryption of sensitive stored data. Hardware and distribution checks also remain.
 - `BLK-01` / `BLK-03`: Developer ID signing, privileged helper SMAppService installation, and notarized distribution are pending signing credentials.
 - `BLK-02`: End-to-end live hardware verification (`Authorized test device → Mac Wi-Fi AP → iPhone USB`, IPv6 bypass & DoH/DoT checks) is pending.
-- `BLK-04`: Live `mitmdump` HTTP proxy + Rewrite + CA generation is verified locally; CA-trusted device HTTPS/WebSocket live testing remains.
-- See [Technical Debt & Blocker Backlog](Docs/TECHNICAL_DEBT_BACKLOG.md) for all deferred polish & M2 endurance test items (`TD-01`–`TD-10`). OpenVPN is not required and is not scheduled for integration.
+- `BLK-04`: Local `mitmdump` smoke tests cover HTTP/Rewrite, HTTPS decryption, WebSocket capture, and CA generation. Testing HTTPS/WebSocket from an authorized device through the Mac Wi-Fi AP remains.
+- See [Technical Debt & Blocker Backlog](Docs/TECHNICAL_DEBT_BACKLOG.md) for B8 security exit criteria (`SEC-01`–`SEC-02`), deferred polish, and M2 endurance tests (`TD-01`–`TD-10`). OpenVPN is not required and is not scheduled for integration.
 
 ## Build and launch
 

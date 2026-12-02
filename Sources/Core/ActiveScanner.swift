@@ -138,11 +138,16 @@ public final class NoRedirectHTTPTransport: NSObject, HTTPTransport, URLSessionT
 
 public actor ActiveScannerService {
     private let transport: HTTPTransport
+    private let securityPolicy: SecurityPolicyEngine
     private var stopped = false
     private var running = false
 
-    public init(transport: HTTPTransport = NoRedirectHTTPTransport()) {
+    public init(
+        transport: HTTPTransport = NoRedirectHTTPTransport(),
+        securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+    ) {
         self.transport = transport
+        self.securityPolicy = securityPolicy
     }
 
     public func isRunning() -> Bool { running }
@@ -163,6 +168,7 @@ public actor ActiveScannerService {
         guard approvedSet.contains(host) else {
             throw ActiveScanError.outOfScope(host: host)
         }
+        try await securityPolicy.require(.activeScan, scope: host)
 
         stopped = false
         running = true

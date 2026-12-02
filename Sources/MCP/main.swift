@@ -26,7 +26,8 @@ struct NetworkISPRMCPMain {
             let server = MCPServer(
                 database: db,
                 governance: gov,
-                baselineProvider: { DeviceBaselineEngine.loadProfiles(from: baselinesPath) }
+                baselineProvider: { DeviceBaselineEngine.loadProfiles(from: baselinesPath) },
+                securityPolicy: SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
             )
 
             stderrWrite("[NetworkISPRMCP] ready (db=\(dbPath), session=\(sessionID))\n")

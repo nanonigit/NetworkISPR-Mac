@@ -55,3 +55,18 @@ NetworkISPRHelperはrootとApple署名を必須とし、固定Mach serviceでDat
 必須のWi-Fi APゲートウェイ経路にOpenVPNは不要。明示プロキシ・透過プロキシ・VPNトンネルは別の責務として扱う。任意のVPN入力が必要になった場合はmitmproxyのWireGuardを先に評価し、OpenVPNは互換性要求が確認されてから検討する。どちらも未実装で、AP構成の受入を代替しない。詳細は[判断0001](DECISIONS/0001-vpn-ingress.md)。
 
 AppModelはCaptureServiceへStart/Stop/statusを委譲する。OS登録enabledだけでヘルパー経路を選び、接続時の相互署名検証を省略しない。停止は進行中の開始を待ち、その後もう一度閉じて遅い開始による取得残留を防ぐ。
+
+
+## 共通Security Policy Engine（設計追加 2026-12-02）
+
+UI操作、Capture/Proxy/Network API、MCP Server/Client、AI Agentは、実行直前に同じSecurity Policy Engineへ操作と正規化した対象範囲を渡す。EngineはSecure / Testing / Customの管理者設定と、範囲・期限付きの承認を照合してAllow / Ask / Denyを返す。未登録操作はAskへ倒す。永続化失敗・破損時に許可へフォールバックしない。
+
+ポリシー設定と事前承認の変更は管理者認証サービスを通す。macOS Authorization Servicesはアプリ内ポリシーを編集する管理者確認に用いる。特権ヘルパーやネットワーク設定に必要なOS権限・署名・利用者承認は別に評価し、Policy EngineのAllowをOS権限として使わない。外部Agent/MCPに管理者認証オブジェクトやポリシー変更関数を公開しない。
+
+操作ごとのDecision Pointは UI/Start/Stop、Flow/PCAPの読み書き・出力、mitmproxy/TLS/証明書、ネットワーク構成と共有、特権ヘルパー、AI送信、MCPツール、Active Scanner。全経路の統合は段階的に移行し、未接続の経路は完成扱いにしない。ポリシーの判断とOSが拒否した理由を別々にUI・監査へ表示する。
+
+### Security Policy Foundationの実装範囲と制約
+
+`SecurityPolicyEngine`はSecure / Testing / Custom、Allow / Ask / Deny、スコープ・期限付き事前承認、単発承認、取消しを保持する。更新時の管理者確認はmacOS Authorization Servicesを要求し、変更先はCoreの内部認証依存に限定する。JSONは専用0700ディレクトリ・0600ファイルへ保存し、flockでプロセス間の再読込・更新・単発消費を直列化する。アプリ内のCapture、Proxy、Repeater/Intruder、Active Scanner、AI、MCP Server/Client入口は同じEngineを共有し、別プロセスのMCP実行対象は同じファイルを評価する。
+
+この保存方式は同一ログインユーザー権限の別プロセスによる直接編集を防止しない。特にローカルMCPプロセスを敵対的・侵害済みコードとして扱う完全な耐改ざん境界ではない。G25/G26の完了前に、署名検証付きXPCで接続する特権管理サービスまたは同等のOS保護されたポリシー保管先へ移行し、非管理クライアントによる直接変更を試験する。現行の署名証明書が未準備のため、この境界は設計・実機検証が残っている。

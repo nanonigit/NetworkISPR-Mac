@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import Darwin
 
 public enum AIProviderKind: String, Codable, CaseIterable, Identifiable, Sendable {
     // Cloud (G10)
@@ -193,13 +194,16 @@ public struct AICompletionResult: Sendable, Equatable {
 public actor AIClient {
     private let transport: HTTPTransport
     private let secretStore: SecretStore
+    private let securityPolicy: SecurityPolicyEngine
 
     public init(
         transport: HTTPTransport = URLSessionHTTPTransport(timeoutSeconds: 45),
-        secretStore: SecretStore = KeychainSecretStore()
+        secretStore: SecretStore = KeychainSecretStore(),
+        securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) {
         self.transport = transport
         self.secretStore = secretStore
+        self.securityPolicy = securityPolicy
     }
 
     public func complete(
@@ -207,12 +211,23 @@ public actor AIClient {
         userPrompt: String,
         config: AIProviderConfig
     ) async throws -> AICompletionResult {
-        if !config.kind.isLocal && !config.explicitSendApproved {
-            throw AIProviderError.approvalRequired
+        let (operation, scope, localEndpoint) = policyTarget(config)
+        do {
+            try await securityPolicy.require(
+                operation,
+                scope: scope,
+                now: Date(),
+                operationApproved: config.explicitSendApproved
+            )
+        } catch SecurityPolicyError.approvalRequired {
+            if !localEndpoint && !config.explicitSendApproved {
+                throw AIProviderError.approvalRequired
+            }
+            throw SecurityPolicyError.approvalRequired(operation: operation, scope: scope)
         }
 
         let apiKey: String?
-        if config.kind.isLocal {
+        if localEndpoint {
             apiKey = secretStore.load(account: config.kind.rawValue)
         } else {
             guard let stored = secretStore.load(account: config.kind.rawValue), !stored.isEmpty else {
@@ -261,6 +276,9 @@ public actor AIClient {
     }
 
     public func listLocalModels(config: AIProviderConfig) async throws -> [String] {
+        guard config.kind.isLocal else { return [] }
+        let (operation, scope, _) = policyTarget(config)
+        try await securityPolicy.require(operation, scope: scope)
         let base = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let urlString: String
         switch config.kind {
@@ -283,6 +301,24 @@ public actor AIClient {
             return data.compactMap { $0["id"] as? String }.sorted()
         }
         return []
+    }
+
+    private func policyTarget(_ config: AIProviderConfig) -> (SecurityOperation, String, Bool) {
+        let components = URLComponents(string: config.baseURL)
+        let host = components?.host?.lowercased() ?? config.baseURL.lowercased()
+        let loopback = Self.isLoopbackHost(host)
+        let isLocalEndpoint = config.kind.isLocal && loopback
+        let operation: SecurityOperation = isLocalEndpoint ? .localLLMUse : .cloudAITransmission
+        return (operation, host.isEmpty ? config.baseURL : host, isLocalEndpoint)
+    }
+
+    private static func isLoopbackHost(_ host: String) -> Bool {
+        if host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || host == "[::1]" {
+            return true
+        }
+        var address = in_addr()
+        let isIPv4Address = host.withCString { inet_pton(AF_INET, $0, &address) } == 1
+        return isIPv4Address && (UInt32(bigEndian: address.s_addr) >> 24) == 127
     }
 
     private func buildRequest(
