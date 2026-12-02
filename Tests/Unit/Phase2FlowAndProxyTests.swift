@@ -1,3 +1,5 @@
+import CryptoKit
+import SQLite3
 import XCTest
 @testable import NetworkISPRCore
 
@@ -6,6 +8,64 @@ private struct ProxyPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
 }
 
 final class Phase2FlowAndProxyTests: XCTestCase {
+    func testProtectedDatabaseEncryptsPayloadsAndRequiresTheOriginalKey() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("protected.sqlite")
+        let key = SymmetricKey(size: .bits256)
+        let flow = HTTPFlow(
+            id: "protected-flow", method: "POST", scheme: "https", host: "iot.test", port: 443, path: "/",
+            requestHeaders: [.init(name: "Authorization", value: "header-private-sample")],
+            requestBody: Data("request-private-sample".utf8),
+            responseHeaders: [.init(name: "Set-Cookie", value: "cookie-private-sample")],
+            responseBody: Data("response-private-sample".utf8),
+            webSocketFrames: [.init(flowID: "protected-flow", direction: .serverToClient, opcode: .text,
+                                    payloadPreview: "websocket-private-sample", byteCount: 24)]
+        )
+        let writer = try FlowDatabase(fileURL: url, payloadKey: key)
+        try await writer.upsert(flow)
+        let walURL = URL(fileURLWithPath: url.path + "-wal")
+        let diskData = try Data(contentsOf: url) + Data(contentsOf: walURL)
+        for secret in ["header", "request", "cookie", "response", "websocket"] {
+            XCTAssertNil(diskData.range(of: Data("\(secret)-private-sample".utf8)))
+        }
+        XCTAssertThrowsError(try FlowDatabase(fileURL: url))
+        XCTAssertThrowsError(try FlowDatabase(fileURL: url, payloadKey: SymmetricKey(size: .bits256)))
+        let reopened = try FlowDatabase(fileURL: url, payloadKey: key)
+        let row = try await reopened.fetchFlow(id: flow.id)
+        XCTAssertEqual(row?.requestHeaders, flow.requestHeaders)
+        XCTAssertEqual(row?.requestBody, flow.requestBody)
+        XCTAssertEqual(row?.responseHeaders, flow.responseHeaders)
+        XCTAssertEqual(row?.responseBody, flow.responseBody)
+        XCTAssertEqual(row?.webSocketFrames.first?.payloadPreview, flow.webSocketFrames.first?.payloadPreview)
+
+        // Swapping authenticated fields must fail even though both fields use the same key.
+        var connection: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(url.path, &connection, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        defer { sqlite3_close(connection) }
+        XCTAssertEqual(sqlite3_exec(connection, "UPDATE http_flows SET request_body = response_body;", nil, nil, nil), SQLITE_OK)
+        do {
+            _ = try await reopened.fetchFlow(id: flow.id)
+            XCTFail("A payload from another field must fail authentication.")
+        } catch FlowDatabaseError.payloadProtection {
+        }
+        withExtendedLifetime(writer) {}
+    }
+
+    func testEnablingProtectionOnAnExistingPlaintextDatabasePreservesItsData() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("legacy.sqlite")
+        let legacy = try FlowDatabase(fileURL: url)
+        let flow = HTTPFlow(id: "old", method: "POST", scheme: "https", host: "iot.test", port: 443, path: "/",
+                            requestBody: Data("legacy data".utf8))
+        try await legacy.upsert(flow)
+        XCTAssertThrowsError(try FlowDatabase(fileURL: url, payloadKey: SymmetricKey(size: .bits256)))
+        let reopened = try FlowDatabase(fileURL: url)
+        let stored = try await reopened.fetchFlow(id: flow.id)
+        XCTAssertEqual(stored?.requestBody, flow.requestBody)
+    }
+
     func testFileBackedFlowDatabaseProtectsDatabaseAndWALFiles() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

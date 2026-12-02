@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Darwin
 import SQLite3
 
@@ -8,6 +9,7 @@ public enum FlowDatabaseError: Error, LocalizedError, Sendable {
     case prepareFailed(String)
     case stepFailed(String)
     case corruptRecord(String)
+    case payloadProtection(String)
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +18,7 @@ public enum FlowDatabaseError: Error, LocalizedError, Sendable {
         case .prepareFailed(let message): return "SQLite prepare failed: \(message)"
         case .stepFailed(let message): return "SQLite step failed: \(message)"
         case .corruptRecord(let message): return "Corrupt flow record: \(message)"
+        case .payloadProtection(let message): return "Flow payload protection: \(message)"
         }
     }
 }
@@ -83,6 +86,7 @@ public actor FlowDatabase {
     public let maxBytes: Int64
     public let retentionDays: Int
     private let securityPolicy: SecurityPolicyEngine
+    private let payloadKey: SymmetricKey?
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
@@ -90,12 +94,17 @@ public actor FlowDatabase {
         fileURL: URL?,
         maxBytes: Int64 = 512 * 1024 * 1024,
         retentionDays: Int = 30,
+        payloadKey: SymmetricKey? = nil,
         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) throws {
         self.fileURL = fileURL
         self.maxBytes = max(64 * 1024, maxBytes)
         self.retentionDays = max(1, retentionDays)
         self.securityPolicy = securityPolicy
+        self.payloadKey = payloadKey
+        if let payloadKey, payloadKey.bitCount != 256 {
+            throw FlowDatabaseError.payloadProtection("A 256-bit key is required.")
+        }
 
         let path: String
         if let fileURL {
@@ -127,7 +136,7 @@ public actor FlowDatabase {
         }
         let connection = ConnectionBox(opened)
         if fileURL != nil { try Self.protectSQLiteFiles(at: path) }
-        try Self.configureAndMigrate(db: opened, isFileBacked: fileURL != nil)
+        try Self.configureAndMigrate(db: opened, isFileBacked: fileURL != nil, payloadKey: payloadKey)
         self.connection = connection
     }
 
@@ -212,16 +221,16 @@ public actor FlowDatabase {
                 bindText(flowStmt, 9, flow.httpVersion)
                 bindOptionalText(flowStmt, 10, flow.clientAddress)
                 bindOptionalText(flowStmt, 11, flow.serverAddress)
-                bindText(flowStmt, 12, reqHeaders)
-                bindBlob(flowStmt, 13, flow.requestBody)
+                try bindProtectedText(flowStmt, 12, reqHeaders, domain: ["flow", flow.id, "requestHeaders"])
+                bindBlob(flowStmt, 13, try protect(flow.requestBody, domain: ["flow", flow.id, "requestBody"]))
                 if let status = flow.statusCode {
                     sqlite3_bind_int(flowStmt, 14, Int32(status))
                 } else {
                     sqlite3_bind_null(flowStmt, 14)
                 }
                 bindOptionalText(flowStmt, 15, flow.reasonPhrase)
-                bindText(flowStmt, 16, resHeaders)
-                bindBlob(flowStmt, 17, flow.responseBody)
+                try bindProtectedText(flowStmt, 16, resHeaders, domain: ["flow", flow.id, "responseHeaders"])
+                bindBlob(flowStmt, 17, try protect(flow.responseBody, domain: ["flow", flow.id, "responseBody"]))
                 bindText(flowStmt, 18, tlsState)
                 sqlite3_bind_int(flowStmt, 19, flow.isWebSocket ? 1 : 0)
                 sqlite3_bind_int(flowStmt, 20, flow.tlsState.isDecrypted ? 1 : 0)
@@ -246,7 +255,7 @@ public actor FlowDatabase {
                     bindText(insertFrameStmt, 2, flow.id)
                     bindText(insertFrameStmt, 3, frame.direction.rawValue)
                     bindText(insertFrameStmt, 4, frame.opcode.rawValue)
-                    bindText(insertFrameStmt, 5, frame.payloadPreview)
+                    try bindProtectedText(insertFrameStmt, 5, frame.payloadPreview, domain: ["websocket", flow.id, frame.id])
                     sqlite3_bind_int(insertFrameStmt, 6, Int32(frame.byteCount))
                     sqlite3_bind_double(insertFrameStmt, 7, frame.timestamp.timeIntervalSince1970)
                     guard sqlite3_step(insertFrameStmt) == SQLITE_DONE else {
@@ -444,6 +453,111 @@ public actor FlowDatabase {
 
     // MARK: - Private Helpers
 
+    private static let protectionVerifier = Data("NetworkISPR Flow Payload v1".utf8)
+
+    private static func configurePayloadProtection(db: OpaquePointer, key: SymmetricKey?) throws {
+        let schemaSQL = """
+        SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'flow_payload_protection'),
+               EXISTS(SELECT 1 FROM sqlite_master);
+        """
+        guard let state = try protectionState(db: db, sql: schemaSQL) else {
+            throw FlowDatabaseError.payloadProtection("Could not inspect the storage format.")
+        }
+        if state.hasVerifier {
+            guard let key else { throw FlowDatabaseError.payloadProtection("The encryption key is required.") }
+            var stmt: OpaquePointer?
+            let sql = "SELECT verifier FROM flow_payload_protection WHERE id = 1;"
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+                throw FlowDatabaseError.payloadProtection("Could not read the key verifier.")
+            }
+            defer { sqlite3_finalize(stmt) }
+            guard sqlite3_step(stmt) == SQLITE_ROW, let bytes = sqlite3_column_blob(stmt, 0) else {
+                throw FlowDatabaseError.payloadProtection("The key verifier is missing.")
+            }
+            let verifier = Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, 0)))
+            guard (try? openPayload(verifier, key: key, domain: ["verifier"])) == protectionVerifier else {
+                throw FlowDatabaseError.payloadProtection("The encryption key or key verifier is invalid.")
+            }
+        } else if let key {
+            guard !state.hasSchema else {
+                throw FlowDatabaseError.payloadProtection("Encryption can only be enabled for a new database.")
+            }
+            try exec(db: db, sql: """
+                CREATE TABLE flow_payload_protection (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    verifier BLOB NOT NULL
+                );
+                """)
+            let verifier = try sealPayload(protectionVerifier, key: key, domain: ["verifier"])
+            var stmt: OpaquePointer?
+            let sql = "INSERT INTO flow_payload_protection (id, verifier) VALUES (1, ?);"
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+                throw FlowDatabaseError.prepareFailed(lastError(db))
+            }
+            defer { sqlite3_finalize(stmt) }
+            let bound = verifier.withUnsafeBytes { bytes in
+                sqlite3_bind_blob(stmt, 1, bytes.baseAddress, Int32(verifier.count), transientDestructor)
+            }
+            guard bound == SQLITE_OK, sqlite3_step(stmt) == SQLITE_DONE else {
+                throw FlowDatabaseError.stepFailed(lastError(db))
+            }
+        }
+    }
+
+    private static func protectionState(db: OpaquePointer, sql: String) throws -> (hasVerifier: Bool, hasSchema: Bool)? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw FlowDatabaseError.prepareFailed(lastError(db))
+        }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return (sqlite3_column_int(stmt, 0) != 0, sqlite3_column_int(stmt, 1) != 0)
+    }
+
+    private static func sealPayload(_ data: Data, key: SymmetricKey, domain: [String]) throws -> Data {
+        let context = try JSONEncoder().encode(["NetworkISPR Flow Payload v1"] + domain)
+        guard let combined = try AES.GCM.seal(data, using: key, authenticating: context).combined else {
+            throw FlowDatabaseError.payloadProtection("Could not encode the encrypted record.")
+        }
+        return combined
+    }
+
+    private static func openPayload(_ data: Data, key: SymmetricKey, domain: [String]) throws -> Data {
+        let context = try JSONEncoder().encode(["NetworkISPR Flow Payload v1"] + domain)
+        do {
+            return try AES.GCM.open(AES.GCM.SealedBox(combined: data), using: key, authenticating: context)
+        } catch {
+            throw FlowDatabaseError.payloadProtection("An encrypted record could not be authenticated.")
+        }
+    }
+
+    private func protect(_ data: Data, domain: [String]) throws -> Data {
+        guard let payloadKey else { return data }
+        return try Self.sealPayload(data, key: payloadKey, domain: domain)
+    }
+
+    private func unprotect(_ data: Data, domain: [String]) throws -> Data {
+        guard let payloadKey else { return data }
+        return try Self.openPayload(data, key: payloadKey, domain: domain)
+    }
+
+    private func bindProtectedText(_ stmt: OpaquePointer, _ index: Int32, _ value: String, domain: [String]) throws {
+        if payloadKey == nil {
+            bindText(stmt, index, value)
+        } else {
+            bindBlob(stmt, index, try protect(Data(value.utf8), domain: domain))
+        }
+    }
+
+    private func readProtectedText(_ stmt: OpaquePointer, _ index: Int32, domain: [String]) throws -> String {
+        guard payloadKey != nil else { return columnText(stmt, index) }
+        let data = try unprotect(columnBlob(stmt, index), domain: domain)
+        guard let value = String(data: data, encoding: .utf8) else {
+            throw FlowDatabaseError.payloadProtection("An encrypted text record is not UTF-8.")
+        }
+        return value
+    }
+
     private static func protectSQLiteFiles(at databasePath: String) throws {
         for suffix in ["", "-wal", "-shm", "-journal"] {
             let path = databasePath + suffix
@@ -464,12 +578,24 @@ public actor FlowDatabase {
         }
     }
 
-    private static func configureAndMigrate(db: OpaquePointer, isFileBacked: Bool) throws {
+    private static func configureAndMigrate(db: OpaquePointer, isFileBacked: Bool, payloadKey: SymmetricKey?) throws {
         try exec(db: db, sql: "PRAGMA foreign_keys = ON;")
         if isFileBacked {
             try exec(db: db, sql: "PRAGMA journal_mode = WAL;")
             try exec(db: db, sql: "PRAGMA synchronous = NORMAL;")
         }
+        try exec(db: db, sql: "BEGIN IMMEDIATE;")
+        do {
+            try configurePayloadProtection(db: db, key: payloadKey)
+            try migrateSchema(db: db)
+            try exec(db: db, sql: "COMMIT;")
+        } catch {
+            try? exec(db: db, sql: "ROLLBACK;")
+            throw error
+        }
+    }
+
+    private static func migrateSchema(db: OpaquePointer) throws {
         var stmt: OpaquePointer?
         var version: Int32 = 0
         if sqlite3_prepare_v2(db, "PRAGMA user_version;", -1, &stmt, nil) == SQLITE_OK, let stmt {
@@ -535,12 +661,12 @@ public actor FlowDatabase {
         let httpVersion = columnText(stmt, 8)
         let clientAddress = columnOptionalText(stmt, 9)
         let serverAddress = columnOptionalText(stmt, 10)
-        let reqHeaders: [HTTPHeader] = try decodeJSON(columnText(stmt, 11))
-        let reqBody = columnBlob(stmt, 12)
+        let reqHeaders: [HTTPHeader] = try decodeJSON(readProtectedText(stmt, 11, domain: ["flow", id, "requestHeaders"]))
+        let reqBody = try unprotect(columnBlob(stmt, 12), domain: ["flow", id, "requestBody"])
         let statusCode: Int? = sqlite3_column_type(stmt, 13) == SQLITE_NULL ? nil : Int(sqlite3_column_int(stmt, 13))
         let reasonPhrase = columnOptionalText(stmt, 14)
-        let resHeaders: [HTTPHeader] = try decodeJSON(columnText(stmt, 15))
-        let resBody = columnBlob(stmt, 16)
+        let resHeaders: [HTTPHeader] = try decodeJSON(readProtectedText(stmt, 15, domain: ["flow", id, "responseHeaders"]))
+        let resBody = try unprotect(columnBlob(stmt, 16), domain: ["flow", id, "responseBody"])
         let tlsState: TLSInspectionState = try decodeJSON(columnText(stmt, 17))
         let tags: [String] = try decodeJSON(columnText(stmt, 18))
         let note = columnOptionalText(stmt, 19)
@@ -590,7 +716,7 @@ public actor FlowDatabase {
                 flowID: columnText(stmt, 1),
                 direction: WebSocketDirection(rawValue: columnText(stmt, 2)) ?? .clientToServer,
                 opcode: WebSocketOpcode(rawValue: columnText(stmt, 3)) ?? .unknown,
-                payloadPreview: columnText(stmt, 4),
+                payloadPreview: try readProtectedText(stmt, 4, domain: ["websocket", flowID, columnText(stmt, 0)]),
                 byteCount: Int(sqlite3_column_int(stmt, 5)),
                 timestamp: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6))
             ))
