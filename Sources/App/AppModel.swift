@@ -53,6 +53,32 @@ final class AppModel {
     var language = LanguagePreferences().language {
         didSet { LanguagePreferences().setLanguage(language) }
     }
+    var uiMode = UIPreferences().complexityMode {
+        didSet {
+            UIPreferences().setComplexityMode(uiMode)
+            if let current = destination, !visibleDestinations.contains(current) {
+                destination = .dashboard
+            }
+        }
+    }
+    var appearanceMode = UIPreferences().appearanceMode {
+        didSet { UIPreferences().setAppearanceMode(appearanceMode) }
+    }
+    var preferredColorScheme: ColorScheme? {
+        switch appearanceMode {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+    var visibleDestinations: [Destination] {
+        switch uiMode {
+        case .simple:
+            return [.dashboard, .setup, .flows, .aiBaseline, .packets]
+        case .advanced:
+            return Destination.allCases
+        }
+    }
     var localization: Localization { Localization(language: language) }
     var destination: Destination? = .dashboard
     var snapshot: NetworkSnapshot?

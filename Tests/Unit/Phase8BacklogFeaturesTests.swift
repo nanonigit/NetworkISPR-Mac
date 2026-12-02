@@ -116,6 +116,23 @@ final class Phase8BacklogFeaturesTests: XCTestCase {
         try await engine.stop()
     }
 
+    func testUIPreferencesPersistSimpleAdvancedAndAppearanceModes() throws {
+        let suiteName = "NetworkISPRUITest-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let prefs = UIPreferences(defaults: defaults)
+        XCTAssertEqual(prefs.complexityMode, .advanced)
+        XCTAssertEqual(prefs.appearanceMode, .system)
+
+        prefs.setComplexityMode(.simple)
+        prefs.setAppearanceMode(.dark)
+
+        let reloaded = UIPreferences(defaults: defaults)
+        XCTAssertEqual(reloaded.complexityMode, .simple)
+        XCTAssertEqual(reloaded.appearanceMode, .dark)
+    }
+
     private func makeIPv4TCPFrame(srcIP: [UInt8], dstIP: [UInt8], srcPort: UInt16, dstPort: UInt16) -> Data {
         var bytes: [UInt8] = []
         // Ethernet header (14 bytes): dst MAC (6), src MAC (6), EtherType IPv4 (0x0800)

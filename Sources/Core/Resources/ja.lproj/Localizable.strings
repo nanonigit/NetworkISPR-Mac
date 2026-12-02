@@ -212,3 +212,17 @@
 "Security Tools" = "セキュリティ検証ツール";
 "AI & Baseline" = "AI解析・ベースライン";
 "MCP & Agent" = "MCP・エージェント";
+"Simple" = "Simple";
+"Advanced" = "Advanced";
+"表示モード" = "表示モード";
+"Simple/Advanced表示切替" = "Simple/Advanced表示切替";
+"外観" = "外観";
+"システム外観" = "システム外観";
+"ライトモード" = "ライトモード";
+"ダークモード" = "ダークモード";
+"Phase 1–7 コア実装済み" = "Phase 1–7 コア実装済み";
+"256 MiB保存上限の動作" = "256 MiB保存上限の動作";
+"上限停止（証跡保全）" = "上限停止（証跡保全）";
+"リングバッファ上書き（常時監視）" = "リングバッファ上書き（常時監視）";
+"関連PCAPパケット（5-tuple + UTC照合）" = "関連PCAPパケット（5-tuple + UTC照合）";
+"TLS Pinning 疑いホスト一覧（TD-08）" = "TLS Pinning 疑いホスト一覧（TD-08）";

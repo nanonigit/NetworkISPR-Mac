@@ -6,7 +6,7 @@ struct RootView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(Destination.allCases, selection: $model.destination) { item in
+            List(model.visibleDestinations, selection: $model.destination) { item in
                 Label(LocalizedStringKey(item.rawValue), systemImage: item.symbol).tag(item)
             }
             .navigationTitle("NetworkISPR Mac")
@@ -14,10 +14,18 @@ struct RootView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(LocalizedStringKey(model.capture.isRunning ? "キャプチャ中" : "解析停止中"),
                           systemImage: model.capture.isRunning ? "record.circle" : "pause.circle")
-                    Text("開発版 · Phase 1").font(.caption).foregroundStyle(.secondary)
+                        .foregroundStyle(model.capture.isRunning ? .green : .primary)
+                    HStack(spacing: 6) {
+                        Text(LocalizedStringKey("Phase 1–7 コア実装済み"))
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text(model.uiMode.rawValue)
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Color.accentColor.opacity(0.18), in: Capsule())
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding()
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 215)
         } detail: {
             Group {
                 switch model.destination ?? .dashboard {
@@ -36,6 +44,22 @@ struct RootView: View {
             .navigationTitle(model.localization.text((model.destination ?? .dashboard).rawValue))
             .toolbar {
                 ToolbarItemGroup {
+                    Picker("表示モード", selection: $model.uiMode) {
+                        Text(LocalizedStringKey("Simple")).tag(UIComplexityMode.simple)
+                        Text(LocalizedStringKey("Advanced")).tag(UIComplexityMode.advanced)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 155)
+                    .help(model.localization.text("Simple/Advanced表示切替"))
+
+                    Menu {
+                        Picker("外観", selection: $model.appearanceMode) {
+                            Text(LocalizedStringKey("システム外観")).tag(AppAppearanceMode.system)
+                            Text(LocalizedStringKey("ライトモード")).tag(AppAppearanceMode.light)
+                            Text(LocalizedStringKey("ダークモード")).tag(AppAppearanceMode.dark)
+                        }
+                    } label: { Label("外観", systemImage: model.appearanceMode == .dark ? "moon.fill" : "sun.max") }
+
                     Menu {
                         Picker("言語", selection: $model.language) {
                             Text("システムに合わせる").tag(InterfaceLanguage.system)
@@ -56,6 +80,7 @@ struct RootView: View {
                 }
             }
         }
+        .preferredColorScheme(model.preferredColorScheme)
         .alert("操作を完了できません", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("閉じる", role: .cancel) { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
@@ -214,16 +239,16 @@ struct DevelopmentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("完成版まで段階的に開発").font(.title2.bold())
-                Text("最終目標はPhase 7までの実用完成版です。現在のビルドはPhase 1の基盤です。")
+                Text("Phase 1〜7 のコア機能・UI・単体テストを実装済みです。実機受入・署名公証が残件です。")
                 GroupBox("このビルドで使える機能") {
-                    Text("実インターフェースの検出、4ステップの設定案内、取得権限がある回線のキャプチャ、classic PCAP保存・読込、IPv4/IPv6/TCP/UDPの基礎表示、Hex、32 MiBローテーション、256 MiB上限停止。")
+                    Text("回線検出、4ステップ設定案内、PCAP保存/読込/リングバッファ切替、SQLite・mitmproxy統合（HTTP/HTTPS/WS/HAR/CA）、TLS Pinning疑い抽出、PCAP↔HTTP相互リンク、Structure/Sequence・Rewrite・Map・Breakpoint・Throttling・プロキシ層障害シミュレーション、Repeater・Intruder・Decoder・Comparer・Site Map・Passive/Active Scanner、Cloud/Local AI・機器ベースライン異常候補・根拠レポート、stdio MCP Server/Client・監査ログ、Simple/Advanced・ダークモード・日英切替。")
                         .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 }
                 GroupBox("実装・実機検証が残る機能") {
-                    Text("iPhone USBの確実な識別、共有・DHCP/NAT疎通検証、署名済み特権ヘルパー、透過HTTP/HTTPS、通信編集、セキュリティ検証、AI、MCP、SQLite・暗号化、対応OSとM2での長時間試験、署名・公証。")
+                    Text("Developer ID署名による特権ヘルパー登録・pf anchor適用（BLK-01）、対象端末→Mac AP→iPhone USB実機E2EとIPv6/DoH・DoT確認（BLK-02）、公証済み配布（BLK-03）、外部端末CA導入でのHTTPS/WS実疎通（BLK-04）、M2長時間負荷実測（TD-04）。")
                         .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 }
-                Text("Internet Sharing、pf、ルート、CA、sudoersを変更する処理は、このビルドにはありません。")
+                Text("ホストのネットワーク設定・OSキーチェーン・特権ヘルパー登録は自動変更しません。")
                     .foregroundStyle(.secondary)
             }.padding(28)
         }
