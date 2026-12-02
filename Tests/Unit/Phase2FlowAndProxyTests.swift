@@ -6,6 +6,55 @@ private struct ProxyPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
 }
 
 final class Phase2FlowAndProxyTests: XCTestCase {
+    func testFileBackedFlowDatabaseProtectsDatabaseAndWALFiles() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("flows.sqlite")
+        let db = try FlowDatabase(fileURL: url)
+        let flow = HTTPFlow(id: "private-flow", method: "GET", scheme: "https",
+                            host: "device.test", port: 443, path: "/")
+        try await db.upsert(flow)
+        let files = [url, URL(fileURLWithPath: url.path + "-wal"), URL(fileURLWithPath: url.path + "-shm")]
+        let directoryAttributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+        XCTAssertEqual((directoryAttributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        for file in files {
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+            XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600, file.lastPathComponent)
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        }
+        let reopened = try FlowDatabase(fileURL: url)
+        let stored = try await reopened.fetchFlow(id: flow.id)
+        XCTAssertEqual(stored?.id, flow.id)
+        for file in files {
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+            XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600, file.lastPathComponent)
+        }
+        withExtendedLifetime(db) {}
+    }
+
+    func testFlowDatabaseRefusesLinksToOtherFiles() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = directory.appendingPathComponent("keep.txt")
+        let contents = Data("preserve".utf8)
+        try contents.write(to: target)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: target.path)
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let url = directory.appendingPathComponent("flows.sqlite")
+            let link = URL(fileURLWithPath: url.path + suffix)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+            XCTAssertThrowsError(try FlowDatabase(fileURL: url))
+            try FileManager.default.removeItem(at: link)
+        }
+        let hardLink = directory.appendingPathComponent("hardlink.sqlite")
+        try FileManager.default.linkItem(at: target, to: hardLink)
+        XCTAssertThrowsError(try FlowDatabase(fileURL: hardLink))
+        XCTAssertEqual(try Data(contentsOf: target), contents)
+        let attributes = try FileManager.default.attributesOfItem(atPath: target.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o644)
+    }
+
     func testSQLiteFlowPersistenceFilteringAndReopen() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

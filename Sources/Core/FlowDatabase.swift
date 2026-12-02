@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import SQLite3
 
 public enum FlowDatabaseError: Error, LocalizedError, Sendable {
@@ -98,25 +99,36 @@ public actor FlowDatabase {
 
         let path: String
         if let fileURL {
+            let directory = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
             )
-            path = fileURL.path
+            // macOS temporary directories can be reached through the /var symlink.
+            guard let resolved = realpath(directory.path, nil) else {
+                throw FlowDatabaseError.openFailed("Could not resolve the database directory.")
+            }
+            defer { free(resolved) }
+            path = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+                .appendingPathComponent(fileURL.lastPathComponent).path
+            try Self.protectSQLiteFiles(at: path)
         } else {
             path = ":memory:"
         }
 
         var handle: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW
         let code = sqlite3_open_v2(path, &handle, flags, nil)
         guard code == SQLITE_OK, let opened = handle else {
             let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "code \(code)"
             if let handle { sqlite3_close(handle) }
             throw FlowDatabaseError.openFailed(message)
         }
-        self.connection = ConnectionBox(opened)
+        let connection = ConnectionBox(opened)
+        if fileURL != nil { try Self.protectSQLiteFiles(at: path) }
         try Self.configureAndMigrate(db: opened, isFileBacked: fileURL != nil)
+        self.connection = connection
     }
 
     public func upsert(_ flow: HTTPFlow) throws {
@@ -431,6 +443,26 @@ public actor FlowDatabase {
     }
 
     // MARK: - Private Helpers
+
+    private static func protectSQLiteFiles(at databasePath: String) throws {
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let path = databasePath + suffix
+            var info = stat()
+            guard lstat(path, &info) == 0 else {
+                if errno == ENOENT { continue }
+                throw FlowDatabaseError.openFailed("Could not inspect the database or a companion file.")
+            }
+            guard (info.st_mode & S_IFMT) == S_IFREG, info.st_uid == geteuid(), info.st_nlink == 1 else {
+                throw FlowDatabaseError.openFailed("The database and its companion files must be regular files owned by the current user, with no additional hard links.")
+            }
+            if (info.st_mode & 0o7777) != 0o600 {
+                // Opening and closing a second descriptor could drop this process's SQLite locks.
+                guard fchmodat(AT_FDCWD, path, 0o600, AT_SYMLINK_NOFOLLOW) == 0 || errno == ENOENT else {
+                    throw FlowDatabaseError.openFailed("Could not restrict access to the database or a companion file.")
+                }
+            }
+        }
+    }
 
     private static func configureAndMigrate(db: OpaquePointer, isFileBacked: Bool) throws {
         try exec(db: db, sql: "PRAGMA foreign_keys = ON;")

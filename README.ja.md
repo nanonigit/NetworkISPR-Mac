@@ -33,7 +33,7 @@ Phase0〜7を完成させ、MacBook Air M2/16GB・macOS14以降で使える署�
 
 ### 現状の未検証事項（Batch B8 残件）
 
-開発版は**単体テスト202件**に合格し、ローカルで `.app` をビルドできました。現在は管理者制御のSecurity Policy Foundationを実装しています。DashboardからのGateway Only・Intercept開始、通信ベースラインの比較、保存時の機密データ暗号化など、残る実装と検証証拠は[Feature Completion Matrix](Docs/FEATURE_COMPLETION_MATRIX.md)に記録しています。アプリとMCPコマンドライン版は共通の監査記録設定を使い、保存失敗を通知します。MCP監査ログの保持・削除設定は未統合です。実機と配布物の確認も残っています。
+開発版は**単体テスト202件**に合格し、ローカルで `.app` をビルドできました。現在は管理者制御のSecurity Policy Foundationを実装しています。SQLiteの通信データベースと関連ファイルは所有者だけが読み書きできます。DashboardからのGateway Only・Intercept開始、通信ベースラインの比較、保存時の機密データ暗号化など、残る実装と検証証拠は[Feature Completion Matrix](Docs/FEATURE_COMPLETION_MATRIX.md)に記録しています。アプリとMCPコマンドライン版は共通の監査記録設定を使い、保存失敗を通知します。MCP監査ログの保持・削除設定は未統合です。実機と配布物の確認も残っています。
 - `BLK-01` / `BLK-03`: Developer ID署名、特権ヘルパーのSMAppService登録、公証済み配布は署名証明書準備後に実施。
 - `BLK-02`: 対象端末 → Mac Wi-Fi AP → iPhone USB の実機E2E疎通（IPv6プロキシバイパス・DoH/DoT検知含む）は未検証。
 - `BLK-04`: `mitmdump` のローカル試験でHTTP/Rewrite、HTTPS復号、WebSocket取得、CA生成を確認済み。MacのWi-Fi APを通した許可端末のHTTPS/WebSocket実疎通が残件。
