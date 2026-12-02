@@ -71,6 +71,22 @@ public enum PCAPReader {
     }
 }
 
+/// Applies the shared analysis policy before opening or parsing an offline capture.
+public struct PCAPAnalysisService: Sendable {
+    private let securityPolicy: SecurityPolicyEngine
+
+    public init(securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)) {
+        self.securityPolicy = securityPolicy
+    }
+
+    public func read(url: URL) async throws -> PCAPImport {
+        try await securityPolicy.require(.trafficAnalysis, scope: "offline PCAP analysis")
+        return try await Task.detached(priority: .userInitiated) {
+            try PCAPReader.read(url: url)
+        }.value
+    }
+}
+
 /// Single-owner writer. Create and use on the capture actor, never across executors.
 public final class PCAPWriter {
     private let handle: FileHandle

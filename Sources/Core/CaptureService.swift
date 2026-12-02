@@ -78,6 +78,7 @@ public actor CaptureService {
         try Task.checkCancellation()
         guard authorized else { throw HelperCaptureError.permissionRequired }
         try await securityPolicy.require(.packetCapture, scope: interface)
+        try await securityPolicy.require(.trafficAnalysis, scope: interface)
         guard !starting, pendingStop == nil else { throw HelperClientError.busy }
         let token = UUID()
         generation = token

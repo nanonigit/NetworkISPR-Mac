@@ -46,7 +46,7 @@ Appleの[Authorization Services](https://developer.apple.com/documentation/secur
 
 共通Policy Engineは操作の判定、プロファイル、対象スコープ、承認IDを最大512件の履歴として設定ファイルに保持する。URLスコープはoriginだけに正規化し、認証情報、パス、クエリを保存しない。監査の停止・再開・消去はmacOS管理者認証を必要とし、監査無効中もその設定変更記録は残す。ポリシー保存先が読めない、または監査履歴を書けない場合でも、`automaticStopAndRecovery` の評価は許可する。
 
-HTTP Flowの個別/一括削除、HAR書き出し、CA証明書の書き出しは、各サービス境界で同じPolicy Engineへ判定を要求する。既定のAskまたはDenyではデータ変更やファイル作成に進まず、AppModelとMCP CLIは同じEngineを注入する。製品UIには「概要・ルール・承認・監査」の4区分を追加し、プロファイル/ルールの編集、範囲・期限・単発/再利用承認の追加・編集・取消し、監査記録の有効/無効・消去を管理できる。ポリシー変更は各操作時にmacOS Authorization Servicesで管理者認証を要求する。実画面からの操作と実際のOS認証プロンプトは未検証であり、ネットワーク構成・ヘルパー・隔離・暗号化・保持期間など多数のDecision Pointも未接続である。
+HTTP Flowの個別/一括削除、HAR書き出し、CA証明書の書き出しは、各サービス境界で同じPolicy Engineへ判定を要求する。ライブ取得はバックエンドを選ぶ前に`packetCapture`と`trafficAnalysis`を評価し、Ask/Denyではどちらの取得経路も開始しない。オフラインPCAP読込は共通`PCAPAnalysisService`で`trafficAnalysis`を評価してからファイルを開く。監査スコープは固定の「offline PCAP analysis」とし、ローカルのファイル名やパスを記録しない。AskまたはDenyに設定した場合は解析へ進まず、AppModelとMCP CLIは同じEngineを注入する。製品UIには「概要・ルール・承認・監査」の4区分を追加し、プロファイル/ルールの編集、範囲・期限・単発/再利用承認の追加・編集・取消し、監査記録の有効/無効・消去を管理できる。ポリシー変更は各操作時にmacOS Authorization Servicesで管理者認証を要求する。実画面からの操作と実際のOS認証プロンプトは未検証であり、ネットワーク構成・ヘルパー・隔離・暗号化・保持期間など多数のDecision Pointも未接続である。
 
 ### 管理画面の情報設計
 

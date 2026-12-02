@@ -112,6 +112,7 @@ final class AppModel {
     private var uplinkTask: Task<Void, Never>?
     private var observationTime = Date()
     private let securityPolicy: SecurityPolicyEngine
+    private let pcapAnalysisService: PCAPAnalysisService
     private let engine: CaptureService
     private var lastPreviewNumber: Int?
 
@@ -175,6 +176,7 @@ final class AppModel {
     init() {
         let policy = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
         securityPolicy = policy
+        pcapAnalysisService = PCAPAnalysisService(securityPolicy: policy)
         engine = CaptureService(securityPolicy: policy)
         repeaterService = RepeaterService(securityPolicy: policy)
         intruderService = IntruderService(securityPolicy: policy)
@@ -598,7 +600,7 @@ final class AppModel {
         isBusy = true
         defer { isBusy = false }
         do {
-            let result = try await Task.detached(priority: .userInitiated) { try PCAPReader.read(url: url) }.value
+            let result = try await pcapAnalysisService.read(url: url)
             rows = result.packets.map(PacketRow.init)
             importedFile = url
             importHasMore = result.hasMore

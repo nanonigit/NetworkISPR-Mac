@@ -1,7 +1,55 @@
 import XCTest
 @testable import NetworkISPRCore
 
+private struct PCAPPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 final class PCAPTests: XCTestCase {
+    func testOfflineAnalysisPolicyDenialPrecedesPCAPFileAccess() async throws {
+        let missingFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+
+        for (disposition, expectedOutcome) in [
+            (SecurityDisposition.ask, SecurityPolicyAuditOutcome.approvalRequired),
+            (.deny, .denied)
+        ] {
+            let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: PCAPPolicyTestAuthorizer())
+            try await policy.setDisposition(disposition, for: .trafficAnalysis, in: .secure)
+
+            do {
+                _ = try await PCAPAnalysisService(securityPolicy: policy).read(url: missingFile)
+                XCTFail("Ask or Deny must stop offline analysis before PCAP file access.")
+            } catch let error as SecurityPolicyError {
+                switch (disposition, error) {
+                case (.ask, .approvalRequired(operation: .trafficAnalysis, scope: "offline PCAP analysis")),
+                     (.deny, .operationDenied(operation: .trafficAnalysis, scope: "offline PCAP analysis")):
+                    break
+                default:
+                    XCTFail("Unexpected policy error: \(error)")
+                }
+            }
+
+            let event = await policy.snapshot().auditEvents.last(where: { $0.operation == .trafficAnalysis })
+            XCTAssertEqual(event?.outcome, expectedOutcome)
+            XCTAssertEqual(event?.scope, "offline PCAP analysis")
+        }
+    }
+
+    func testOfflineAnalysisServiceReadsPCAPWhenPolicyAllows() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pcap")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try PCAPWriter(url: url, linkType: 1)
+        try writer.append(CapturedPacket(number: 1, timestamp: Date(timeIntervalSince1970: 123.25),
+                                         wireLength: 3, data: Data([1, 2, 3]), linkType: 1))
+        try writer.close()
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: PCAPPolicyTestAuthorizer())
+        let result = try await PCAPAnalysisService(securityPolicy: policy).read(url: url)
+
+        XCTAssertEqual(result.packets.map(\.data), [Data([1, 2, 3])])
+        let event = await policy.snapshot().auditEvents.last(where: { $0.operation == .trafficAnalysis })
+        XCTAssertEqual(event?.outcome, .allowed)
+    }
+
     func testBigEndianNanosecondPCAPFromExternalLayout() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }

@@ -1,6 +1,10 @@
 import XCTest
 @testable import NetworkISPRCore
 
+private struct CaptureServicePolicyAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 private actor RoutingBackend: CaptureBackend {
     var starts = 0
     var stops = 0
@@ -85,6 +89,41 @@ final class CaptureServiceTests: XCTestCase {
         do { try await service.start(interface: "lo0", directory: directory, authorized: false); XCTFail() } catch {}
         let localStarts = await local.starts, helperStarts = await helper.starts
         XCTAssertEqual(localStarts, 0); XCTAssertEqual(helperStarts, 0)
+    }
+    func testTrafficAnalysisAskAndDenyPreventCaptureBackendStart() async throws {
+        for (disposition, expectedOutcome) in [
+            (SecurityDisposition.ask, SecurityPolicyAuditOutcome.approvalRequired),
+            (.deny, .denied)
+        ] {
+            let local = RoutingBackend(), helper = RoutingBackend()
+            let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: CaptureServicePolicyAuthorizer())
+            try await policy.setDisposition(disposition, for: .trafficAnalysis, in: .secure)
+            let service = CaptureService(
+                local: local,
+                helper: helper,
+                registration: { .notRegistered },
+                securityPolicy: policy
+            )
+
+            do {
+                try await service.start(interface: "en7", directory: directory, authorized: true)
+                XCTFail("Traffic analysis must be authorized before a capture backend starts.")
+            } catch let error as SecurityPolicyError {
+                switch (disposition, error) {
+                case (.ask, .approvalRequired(operation: .trafficAnalysis, scope: "en7")),
+                     (.deny, .operationDenied(operation: .trafficAnalysis, scope: "en7")):
+                    break
+                default:
+                    XCTFail("Unexpected policy error: \(error)")
+                }
+            }
+
+            let localStarts = await local.starts, helperStarts = await helper.starts
+            XCTAssertEqual(localStarts, 0)
+            XCTAssertEqual(helperStarts, 0)
+            let decision = await policy.snapshot().auditEvents.last(where: { $0.operation == .trafficAnalysis })
+            XCTAssertEqual(decision?.outcome, expectedOutcome)
+        }
     }
     func testStorageLimitModeIsSentToBothCaptureBackends() async {
         let local = RoutingBackend(), helper = RoutingBackend()

@@ -170,3 +170,9 @@ FlowDatabaseの個別/一括削除、HAR書き出し、CA証明書書き出し�
 通常取得・ヘルパー取得の保存エンジンへ同じSecurity Policy Engineを注入。リングバッファが完了済みPCAPを削除する直前に、対象インターフェースを範囲として`deleteTrafficData`を評価する。Ask/Denyやポリシー・監査の保存失敗ではファイル削除を行わず、取得を停止する。許可された削除のファイルシステムエラーも握りつぶさない。リングバッファモードは通常取得とヘルパー取得の両方へ伝播する。
 
 `CapturePipelineTests`、`CaptureServiceTests`、`HelperPipelineTests`、`Phase8BacklogFeaturesTests`の関連試験は**33件、失敗0**。Ask/Denyでの保持と停止、Allowでの削除、対象インターフェースに対する単発承認のID監査記録、両取得経路への上限モード伝播を確認。承認要求・拒否のエラーは日英表示を追加した。`swift test`: **183件、失敗0**。`bash Scripts/build-app.sh`、梱包`.app`の`codesign --verify --strict --deep`に成功。判定は合成パケットとテスト用保存先で確認した。実署名ヘルパー経由の長時間取得、実機キャプチャ、macOSの実管理者認証、アプリ画面での承認操作は未検証。
+
+## 2026-12-02 PCAP解析ポリシー
+
+CaptureServiceは通常取得/ヘルパー取得の開始前に`trafficAnalysis`も評価する。オフライン読込を`PCAPAnalysisService`へまとめ、AppModelとファイルオープン経路が共通で使うよう変更。Ask/Denyではバックエンド開始やPCAPファイルアクセスに到達しない。監査のオフライン解析スコープには固定説明を使い、ファイル名・パスを保存しない。
+
+`CaptureServiceTests`と`PCAPTests`: **19件、失敗0**。Ask/Denyでの開始拒否、監査結果、Ask/Deny時に存在しないPCAPより先にポリシー判断となる順序、Allow時の読込を確認。全`swift test`: **186件、失敗0**。`bash Scripts/build-app.sh`、梱包`.app`の`codesign --verify --strict --deep`、Info.plistとlaunchd plistの`plutil -lint`に成功。実画面からの承認操作、実機キャプチャ、実macOS認証は未検証。
