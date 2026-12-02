@@ -34,6 +34,85 @@ private final class TestFlowPayloadKeyStore: FlowPayloadKeyStoring, @unchecked S
 }
 
 final class Phase2FlowAndProxyTests: XCTestCase {
+    func testEncryptedCopyPublishesAllBatchesWithoutReplacingSourceOrDestination() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sourceURL = root.appendingPathComponent("source.sqlite")
+        let targetURL = root.appendingPathComponent("encrypted.sqlite")
+        let policy = try await policyAllowing(.exportTrafficData)
+        let source = try FlowDatabase(fileURL: sourceURL, securityPolicy: policy)
+        let keyStore = TestFlowPayloadKeyStore()
+        let payload = Data("snapshot-secret-942".utf8)
+        let rows: [HTTPFlow] = (0..<130).map { index in
+            HTTPFlow(id: "flow-\(index)", method: "POST", scheme: "https", host: "test.local",
+                     port: 443, path: "/", requestBody: payload)
+        }
+        try await source.upsertBatch(rows)
+        let result = try await source.copyToProtectedDatabase(at: targetURL) {
+            try FlowDatabase(fileURL: $0, keyStore: keyStore)
+        }
+        XCTAssertEqual(result, rows.count)
+        XCTAssertNil(try Data(contentsOf: targetURL).range(of: payload))
+        let copied = try FlowDatabase(fileURL: targetURL, keyStore: keyStore)
+        let copiedRows = try await copied.fetchFlows()
+        XCTAssertEqual(Set(copiedRows.map(\.id)), Set(rows.map(\.id)))
+        XCTAssertTrue(copiedRows.allSatisfy { $0.requestBody == payload })
+        let original = try await source.fetchFlow(id: rows[0].id)
+        XCTAssertEqual(original?.requestBody, payload)
+        do {
+            _ = try await source.copyToProtectedDatabase(at: targetURL) {
+                try FlowDatabase(fileURL: $0, keyStore: keyStore)
+            }
+            XCTFail("A published destination must not be replaced.")
+        } catch FlowDatabaseError.payloadProtection {
+            XCTAssertEqual(keyStore.keyCount, 1)
+        }
+    }
+
+    func testEncryptedCopyLeavesNoDestinationWhenPolicyOrProtectionFails() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sourceURL = root.appendingPathComponent("source.sqlite")
+        let targetURL = root.appendingPathComponent("encrypted.sqlite")
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        let source = try FlowDatabase(fileURL: sourceURL, securityPolicy: policy)
+        do {
+            _ = try await source.copyToProtectedDatabase(at: targetURL) { try FlowDatabase(fileURL: $0) }
+            XCTFail("A copy must pass export policy first.")
+        } catch SecurityPolicyError.approvalRequired(let operation, let scope) {
+            XCTAssertEqual(operation, .exportTrafficData)
+            XCTAssertEqual(scope, "encrypted flow database copy")
+        }
+        try await policy.setDisposition(.allow, for: .exportTrafficData, in: .secure)
+        do {
+            _ = try await source.copyToProtectedDatabase(at: targetURL) { try FlowDatabase(fileURL: $0) }
+            XCTFail("A plaintext target must be refused.")
+        } catch FlowDatabaseError.payloadProtection {
+        }
+        let keyStore = TestFlowPayloadKeyStore()
+        let rows = (0..<65).map { index in
+            HTTPFlow(id: String(format: "%03d", index), method: "GET", scheme: "https",
+                     host: "test.local", port: 443, path: "/")
+        }
+        try await source.upsertBatch(rows)
+        var connection: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(sourceURL.path, &connection, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        defer { sqlite3_close(connection) }
+        let corruptLastRow = "UPDATE http_flows SET request_headers_json = 'broken' WHERE id = '064';"
+        XCTAssertEqual(sqlite3_exec(connection, corruptLastRow, nil, nil, nil), SQLITE_OK)
+        do {
+            _ = try await source.copyToProtectedDatabase(at: targetURL) {
+                try FlowDatabase(fileURL: $0, keyStore: keyStore)
+            }
+            XCTFail("A failure after the first batch must not publish the partial copy.")
+        } catch is DecodingError {
+            XCTAssertEqual(keyStore.keyCount, 1)
+        }
+        let files = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        XCTAssertFalse(files.contains(targetURL.lastPathComponent))
+        XCTAssertFalse(files.contains { $0.hasPrefix(".networkispr-copy-") })
+    }
+
     func testManagedFlowKeyFollowsDatabaseIdentifierAndNeverRegeneratesOnLookupFailure() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

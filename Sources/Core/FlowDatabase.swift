@@ -171,6 +171,118 @@ public actor FlowDatabase {
         try upsertBatch([flow])
     }
 
+    /// Copy a consistent snapshot into a new database. The caller decides when to switch databases.
+    public func copyToManagedDatabase(at destination: URL, accessGroup: String) async throws -> Int {
+        let policy = securityPolicy
+        return try await copyToProtectedDatabase(at: destination) { stagingURL in
+            try Self.openWithManagedPayloadKey(
+                fileURL: stagingURL, accessGroup: accessGroup, securityPolicy: policy
+            )
+        }
+    }
+
+    func copyToProtectedDatabase(
+        at destination: URL,
+        makeDestination: @Sendable (URL) throws -> FlowDatabase
+    ) async throws -> Int {
+        try await securityPolicy.require(.exportTrafficData, scope: "encrypted flow database copy")
+        guard fileURL != nil, destination.isFileURL,
+              let sourcePath = sqlite3_db_filename(connection.pointer, "main") else {
+            throw FlowDatabaseError.payloadProtection("A file-backed source and local destination are required.")
+        }
+        let source = String(cString: sourcePath)
+        try Task.checkCancellation()
+        try Self.requireUnusedCopyDestination(destination)
+        let stagingDirectory = destination.deletingLastPathComponent()
+            .appendingPathComponent(".networkispr-copy-" + UUID().uuidString, isDirectory: true)
+        guard mkdir(stagingDirectory.path, 0o700) == 0 else {
+            throw FlowDatabaseError.payloadProtection("Could not create the private copy directory.")
+        }
+        defer { try? FileManager.default.removeItem(at: stagingDirectory) }
+        let stagingURL = stagingDirectory.appendingPathComponent("flows.sqlite")
+        let copied: Int
+        do {
+            let copy = try makeDestination(stagingURL)
+            try await copy.requireProtectedCopyTarget()
+            copied = try await copyFlowSnapshot(from: source, to: copy)
+            try await copy.sealCopyForPublication()
+        }
+        try Task.checkCancellation()
+        try Self.requireUnusedCopyDestination(destination)
+        guard renamex_np(stagingURL.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+            throw FlowDatabaseError.payloadProtection("Could not publish the encrypted copy without replacing an existing file.")
+        }
+        return copied
+    }
+
+    private static func requireUnusedCopyDestination(_ url: URL) throws {
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            var attributes = stat()
+            guard lstat(url.path + suffix, &attributes) != 0, errno == ENOENT else {
+                throw FlowDatabaseError.payloadProtection("The destination or a SQLite companion file already exists or cannot be checked.")
+            }
+        }
+    }
+
+    private func requireProtectedCopyTarget() throws {
+        guard payloadKey != nil else {
+            throw FlowDatabaseError.payloadProtection("The copy destination is not encrypted.")
+        }
+    }
+
+    private func copyFlowSnapshot(from path: String, to copy: FlowDatabase) async throws -> Int {
+        // A separate read connection keeps the snapshot stable while the source actor serves other requests.
+        var reader: OpaquePointer?
+        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW
+        guard sqlite3_open_v2(path, &reader, flags, nil) == SQLITE_OK, let reader else {
+            if let reader { sqlite3_close(reader) }
+            throw FlowDatabaseError.openFailed("Could not open a read snapshot of the source database.")
+        }
+        defer { sqlite3_close(reader) }
+        let sql = """
+        SELECT id, started_at, duration_ms, method, scheme, host, port, path, http_version,
+               client_address, server_address, request_headers_json, request_body,
+               status_code, reason_phrase, response_headers_json, response_body,
+               tls_state_json, tags_json, note
+        FROM http_flows ORDER BY id;
+        """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(reader, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(reader))
+        }
+        defer { sqlite3_finalize(statement) }
+        var batch: [HTTPFlow] = []
+        var copied = 0
+        while true {
+            try Task.checkCancellation()
+            let result = sqlite3_step(statement)
+            if result == SQLITE_DONE {
+                try await copy.upsertBatch(batch)
+                return copied + batch.count
+            }
+            guard result == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(reader)) }
+            batch.append(try readFlowRow(stmt: statement, db: reader))
+            if batch.count == 64 {
+                try await copy.upsertBatch(batch)
+                copied += batch.count
+                batch.removeAll(keepingCapacity: true)
+            }
+        }
+    }
+
+    private func sealCopyForPublication() throws {
+        // Exiting WAL mode checkpoints the staging DB into a single file for atomic publication.
+        let db = connection.pointer
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA journal_mode = DELETE;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { throw FlowDatabaseError.prepareFailed(Self.lastError(db)) }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW, columnText(statement, 0) == "delete",
+              sqlite3_step(statement) == SQLITE_DONE else {
+            throw FlowDatabaseError.payloadProtection("Could not consolidate the copied database into one file.")
+        }
+    }
+
     public func upsertBatch(_ flows: [HTTPFlow]) throws {
         guard !flows.isEmpty, let db else { return }
         try Self.exec(db: db, sql: "BEGIN IMMEDIATE TRANSACTION;")
@@ -782,7 +894,10 @@ public actor FlowDatabase {
         bindText(stmt, 1, flowID)
 
         var frames: [WebSocketFrameRecord] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        while true {
+            let result = sqlite3_step(stmt)
+            if result == SQLITE_DONE { return frames }
+            guard result == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(db)) }
             frames.append(WebSocketFrameRecord(
                 id: columnText(stmt, 0),
                 flowID: columnText(stmt, 1),
@@ -793,7 +908,6 @@ public actor FlowDatabase {
                 timestamp: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6))
             ))
         }
-        return frames
     }
 
     private func currentDatabaseBytes(db: OpaquePointer) throws -> Int64 {
