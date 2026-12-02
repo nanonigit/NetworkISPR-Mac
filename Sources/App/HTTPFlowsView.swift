@@ -8,6 +8,7 @@ struct HTTPFlowsView: View {
     @State private var detailTab: FlowDetailTab = .overview
     @State private var viewMode: FlowViewMode = .sequence
     @State private var showCASheet = false
+    @State private var showPinningSheet = false
 
     enum FlowViewMode: String, CaseIterable, Identifiable {
         case sequence = "Sequence"
@@ -43,6 +44,9 @@ struct HTTPFlowsView: View {
         }
         .sheet(isPresented: $showCASheet) {
             caSheet
+        }
+        .sheet(isPresented: $showPinningSheet) {
+            pinningSheet
         }
         .task {
             await model.refreshFlows()
@@ -95,6 +99,15 @@ struct HTTPFlowsView: View {
                 }
 
                 Spacer()
+
+                if !model.tlsPinningSuspects.isEmpty {
+                    Button {
+                        showPinningSheet = true
+                    } label: {
+                        Label("TLS Pinning疑い (\(model.tlsPinningSuspects.count))", systemImage: "exclamationmark.shield.fill")
+                    }
+                    .foregroundStyle(.orange)
+                }
 
                 Button {
                     showCASheet = true
@@ -332,6 +345,27 @@ struct HTTPFlowsView: View {
             if let server = flow.serverAddress {
                 LabeledContent("Server") { Text(server).font(.monospaced(.body)()) }
             }
+            Divider()
+            let corr = model.correlatedPackets(for: flow)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("関連PCAPパケット（5-tuple + UTC照合）").font(.headline)
+                if corr.matchedPacketNumbers.isEmpty {
+                    Text("一致するPCAPパケットはありません（Packets画面でPCAP読込または取得後に照合されます）。")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("信頼度: \(corr.confidence.rawValue) · 一致 \(corr.matchedPacketNumbers.count)件")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        ForEach(corr.matchedPacketNumbers.prefix(6), id: \.self) { num in
+                            Button("Packet #\(num)") {
+                                model.jumpToPacket(number: num)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -428,6 +462,35 @@ struct HTTPFlowsView: View {
         }
         .padding(20)
         .frame(width: 520)
+    }
+
+    private var pinningSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("TLS Pinning 疑いホスト一覧（TD-08）").font(.title3.bold())
+            Text("TLSハンドシェイク失敗（bad_certificate / unknown_ca 等）から自動抽出したホストです。")
+                .font(.caption).foregroundStyle(.secondary)
+            List(model.tlsPinningSuspects) { s in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(s.host).font(.headline.monospaced())
+                        Spacer()
+                        Text("\(s.failureCount)回失敗").font(.caption.bold()).foregroundStyle(.orange)
+                    }
+                    Text("検出指標: \(s.matchedIndicators.joined(separator: ", "))").font(.caption)
+                    Text("Flow ID: \(s.sampleFlowIDs.prefix(4).joined(separator: ", "))").font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    Text(s.recommendedAction).font(.caption2).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
+            .frame(minHeight: 180)
+            HStack {
+                Spacer()
+                Button("閉じる") { showPinningSheet = false }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 540)
     }
 
     private func statusColor(_ code: Int?) -> Color {

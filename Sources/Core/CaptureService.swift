@@ -64,6 +64,12 @@ public actor CaptureService {
         self.registration = registration
     }
 
+    public func setStorageLimitMode(_ mode: PCAPStorageLimitMode) async {
+        if let engine = local as? CaptureEngine {
+            await engine.setStorageLimitMode(mode)
+        }
+    }
+
     public func start(interface: String, directory: URL, authorized: Bool) async throws {
         try Task.checkCancellation()
         guard authorized else { throw HelperCaptureError.permissionRequired }

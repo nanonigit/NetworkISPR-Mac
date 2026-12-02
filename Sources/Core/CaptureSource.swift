@@ -30,9 +30,16 @@ protocol CaptureSink: AnyObject {
 
 extension PCAPWriter: CaptureSink {}
 
+public enum PCAPStorageLimitMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case stopAtLimit = "stop_at_limit"
+    case ringBufferOverwrite = "ring_buffer_overwrite"
+    public var id: String { rawValue }
+}
+
 struct CaptureLimits: Sendable {
     var fileBytes: UInt64 = 32 * 1024 * 1024
     var sessionBytes: UInt64 = 256 * 1024 * 1024
+    var limitMode: PCAPStorageLimitMode = .stopAtLimit
 }
 
 /// The only raw libpcap owner. Cleanup is idempotent, including failed initialization and deinit.

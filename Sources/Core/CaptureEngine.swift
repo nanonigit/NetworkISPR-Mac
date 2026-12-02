@@ -11,6 +11,8 @@ public struct CaptureStatus: Sendable {
     public var interfaceDrops: UInt32?
     public var statisticsError: String?
     public var files: [URL] = []
+    public var evictedFileCount = 0
+    public var storageLimitMode: PCAPStorageLimitMode = .stopAtLimit
     public var preview: [CapturedPacket] = []
     public var failure: String?
     public var warning: String?
@@ -27,8 +29,10 @@ public actor CaptureEngine {
     private var linkType: Int32 = 1
     private let sourceFactory: @Sendable (String) throws -> any CaptureSource
     private let sinkFactory: @Sendable (URL, Int32) throws -> any CaptureSink
-    private let limits: CaptureLimits
+    private var limits: CaptureLimits
     private let automaticPolling: Bool
+    private var fileSizes: [UInt64] = []
+    private var nextFileSequence = 1
 
     public init() {
         sourceFactory = { try PcapCaptureSource(interface: $0) }
@@ -44,6 +48,11 @@ public actor CaptureEngine {
         self.sinkFactory = sinkFactory
         self.limits = limits
         self.automaticPolling = automaticPolling
+    }
+
+    public func setStorageLimitMode(_ mode: PCAPStorageLimitMode) {
+        limits.limitMode = mode
+        value.storageLimitMode = mode
     }
 
     deinit { worker?.cancel() }
@@ -68,6 +77,9 @@ public actor CaptureEngine {
                                                    attributes: [.posixPermissions: 0o700])
             linkType = opened.linkType
             value = CaptureStatus()
+            value.storageLimitMode = limits.limitMode
+            fileSizes = []
+            nextFileSequence = 1
             sessionDirectory = session
             try rotateFile()
             source = opened
@@ -106,10 +118,22 @@ public actor CaptureEngine {
     private func rotateFile() throws {
         try writer?.close()
         guard let sessionDirectory else { throw CaptureFileError.invalid("保存先が未設定です。") }
-        let url = sessionDirectory.appendingPathComponent(String(format: "capture-%04d.pcap", value.files.count + 1))
+        let url = sessionDirectory.appendingPathComponent(String(format: "capture-%04d.pcap", nextFileSequence))
+        nextFileSequence += 1
         writer = try sinkFactory(url, linkType)
         value.files.append(url)
+        fileSizes.append(24)
         value.storedBytes += 24
+    }
+
+    private func evictOldestCompletedFilesIfNeeded(for incomingBytes: UInt64) {
+        while value.storedBytes + incomingBytes > limits.sessionBytes && value.files.count > 1 {
+            let oldestURL = value.files.removeFirst()
+            let oldestSize = fileSizes.removeFirst()
+            try? FileManager.default.removeItem(at: oldestURL)
+            value.storedBytes = value.storedBytes >= oldestSize ? (value.storedBytes - oldestSize) : 0
+            value.evictedFileCount += 1
+        }
     }
 
     func processAvailablePackets() -> Bool {
@@ -128,8 +152,13 @@ public actor CaptureEngine {
                 }
                 let needsRotation = writer.bytesWritten + required > limits.fileBytes
                 let headerBytes: UInt64 = needsRotation ? 24 : 0
-                guard value.storedBytes + required + headerBytes <= limits.sessionBytes else {
-                    throw CaptureFileError.invalid(Localization.current.format("保存上限に達したため解析を停止しました（%@ bytes）。インターネット共有は変更していません。", String(limits.sessionBytes)))
+                if value.storedBytes + required + headerBytes > limits.sessionBytes {
+                    if limits.limitMode == .ringBufferOverwrite {
+                        evictOldestCompletedFilesIfNeeded(for: required + headerBytes)
+                    }
+                    guard value.storedBytes + required + headerBytes <= limits.sessionBytes else {
+                        throw CaptureFileError.invalid(Localization.current.format("保存上限に達したため解析を停止しました（%@ bytes）。インターネット共有は変更していません。", String(limits.sessionBytes)))
+                    }
                 }
                 if needsRotation { try rotateFile() }
                 let packet = CapturedPacket(number: value.packetCount + 1,
@@ -139,6 +168,9 @@ public actor CaptureEngine {
                 value.packetCount += 1
                 value.byteCount += UInt64(frame.data.count)
                 value.storedBytes += required
+                if !fileSizes.isEmpty {
+                    fileSizes[fileSizes.count - 1] += required
+                }
                 value.preview.append(packet)
                 // Retain a small UI window; all packets still go to PCAP within the session budget.
                 while value.preview.count > 200 || value.preview.reduce(0, { $0 + $1.data.count }) > 4 * 1024 * 1024 {

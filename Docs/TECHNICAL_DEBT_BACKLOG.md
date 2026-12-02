@@ -23,6 +23,6 @@
 | TD-05 | G18 | 高度なQUIC解析およびパケットレベル障害シミュレーションの対応範囲拡張 | 低 | 実現可能範囲の整理と未対応制約の明示を優先 |
 | TD-06 | G03 | iPhone識別の曖昧性エッジケース改善・DHCP/NAT接続機器一覧の精緻化 | 中 | 手動選択とUSB疎通試験は実装済み |
 | TD-07 | G18 | QUIC（UDP/443）遮断によるTCP/HTTPSフォールバック強制トグル | 中 | 基本機能完成後にpf/プロキシ層と連携して追加 |
-| TD-08 | G06 | TLSハンドシェイク失敗（`bad_certificate` / `unknown_ca` 等）からの「TLS Pinning疑いホスト」自動抽出 | 中 | 現在は `tls_failed` フローとして個別記録済み |
-| TD-09 | G05, G06 | PCAP（B1）↔ HTTP Flows（B2）の 5-tuple＋UTC時刻による相互リンク | 中 | パケット層とHTTP層の横断調査を強化 |
-| TD-10 | G05, G16 | PCAP 256MiB上限の「停止／リングバッファ上書き」モード切替 | 低 | 現在は256MiB上限での安全停止を実装済み |
+| TD-08 | G06 | TLSハンドシェイク失敗（`bad_certificate` / `unknown_ca` 等）からの「TLS Pinning疑いホスト」自動抽出 | 完了 | `TLSPinningDetector`＋HTTP Flows画面の疑いホスト一覧シートを実装・テスト済み |
+| TD-09 | G05, G06 | PCAP（B1）↔ HTTP Flows（B2）の 5-tuple＋UTC時刻による相互リンク | 完了 | `TrafficCorrelator`＋HTTP Flows概要タブから該当Packetへのワンクリックジャンプを実装・テスト済み |
+| TD-10 | G05, G16 | PCAP 256MiB上限の「停止／リングバッファ上書き」モード切替 | 完了 | `PCAPStorageLimitMode`（`stopAtLimit` / `ringBufferOverwrite`）を `CaptureEngine`・Dashboard UIへ実装・テスト済み |

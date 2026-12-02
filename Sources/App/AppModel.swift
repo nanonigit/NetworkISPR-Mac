@@ -61,6 +61,7 @@ final class AppModel {
     var rows: [PacketRow] = []
     var selectedInterface = ""
     var mode: OperatingMode = .capture
+    var pcapLimitMode: PCAPStorageLimitMode = .stopAtLimit
     var authorized = false
     var isBusy = false
     var isRefreshing = false
@@ -277,6 +278,19 @@ final class AppModel {
         }
     }
 
+    var tlsPinningSuspects: [TLSPinningSuspect] {
+        TLSPinningDetector.detect(from: flows)
+    }
+
+    func correlatedPackets(for flow: HTTPFlow) -> FlowPacketCorrelation {
+        TrafficCorrelator.correlate(flow: flow, packets: rows.map(\.packet))
+    }
+
+    func jumpToPacket(number: Int) {
+        filter = String(number)
+        destination = .packets
+    }
+
     func clearFlows() async {
         do {
             let (db, _) = try ensureFlowServices()
@@ -436,6 +450,7 @@ final class AppModel {
         isBusy = true
         defer { isBusy = false }
         do {
+            await engine.setStorageLimitMode(pcapLimitMode)
             try await engine.start(interface: selectedInterface, directory: saveDirectory, authorized: authorized)
             importedFile = nil
             importHasMore = false

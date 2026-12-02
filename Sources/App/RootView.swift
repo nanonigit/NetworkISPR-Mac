@@ -126,6 +126,11 @@ struct DashboardView: View {
                                 .onChange(of: model.selectedInterface) { model.authorized = false }
                             Toggle("選択した回線の対象機器を管理しているか、検証許可を得ています", isOn: $model.authorized)
                                 .disabled(model.capture.isRunning || model.isBusy)
+                            Picker("256 MiB保存上限の動作", selection: $model.pcapLimitMode) {
+                                Text("上限停止（証跡保全）").tag(PCAPStorageLimitMode.stopAtLimit)
+                                Text("リングバッファ上書き（常時監視）").tag(PCAPStorageLimitMode.ringBufferOverwrite)
+                            }
+                            .disabled(model.capture.isRunning || model.isBusy)
                             HStack {
                                 Button(LocalizedStringKey(model.capture.isRunning ? "キャプチャ中" : "Start Capture")) { Task { await model.start() } }
                                     .buttonStyle(.borderedProminent)
