@@ -16,6 +16,8 @@
 "bridge" = "Bridge";
 "loopback" = "Loopback";
 "Start Capture" = "Start Capture";
+"Security policy approval is required for this operation on %@." = "Security policy approval is required for this operation on %@.";
+"The security policy denied this operation on %@." = "The security policy denied this operation on %@.";
 "設定" = "Settings";
 "言語" = "Language";
 "システムに合わせる" = "Follow system language";

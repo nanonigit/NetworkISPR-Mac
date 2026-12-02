@@ -10,6 +10,28 @@ private struct FixedAdminAuthorizer: SecurityPolicyAdminAuthorizing {
 }
 
 final class SecurityPolicyTests: XCTestCase {
+    func testCapturePolicyErrorsUseTheSelectedLanguage() {
+        let approval = SecurityPolicyError.approvalRequired(operation: .deleteTrafficData, scope: "en7")
+        let denied = SecurityPolicyError.operationDenied(operation: .deleteTrafficData, scope: "en7")
+
+        XCTAssertEqual(
+            approval.localizedErrorDescription(using: Localization(language: .english)),
+            "Security policy approval is required for this operation on en7."
+        )
+        XCTAssertEqual(
+            approval.localizedErrorDescription(using: Localization(language: .japanese)),
+            "この操作（対象: en7）にはセキュリティポリシーの承認が必要です。"
+        )
+        XCTAssertEqual(
+            denied.localizedErrorDescription(using: Localization(language: .english)),
+            "The security policy denied this operation on en7."
+        )
+        XCTAssertEqual(
+            denied.localizedErrorDescription(using: Localization(language: .japanese)),
+            "対象「en7」への操作はセキュリティポリシーにより拒否されました。"
+        )
+    }
+
     func testSecureDefaultsAllowCaptureButAskBeforeHostNetworkChanges() async throws {
         let policy = SecurityPolicyEngine(
             fileURL: nil,

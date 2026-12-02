@@ -7,6 +7,8 @@ public actor HelperCapturePipeline {
     private let sinkFactory: @Sendable (URL, Int32) throws -> any CaptureSink
     private let limits: CaptureLimits
     private let automaticPolling: Bool
+    private let securityPolicy: SecurityPolicyEngine
+    private var storageLimitMode: PCAPStorageLimitMode
     private var engine: CaptureEngine?
     private var client: HelperCaptureClient?
     private var buffer: HelperBatchSource?
@@ -16,20 +18,25 @@ public actor HelperCapturePipeline {
     private var opening: HelperOpeningCompletion?
     private var failure: String?
 
-    public init() {
+    public init(securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)) {
         clientFactory = { try HelperCaptureClient.connect() }
         sinkFactory = { try PCAPWriter(url: $0, linkType: $1) }
         limits = CaptureLimits()
         automaticPolling = true
+        storageLimitMode = limits.limitMode
+        self.securityPolicy = securityPolicy
     }
 
     init(clientFactory: @escaping @Sendable () throws -> HelperCaptureClient,
          sinkFactory: @escaping @Sendable (URL, Int32) throws -> any CaptureSink = { try PCAPWriter(url: $0, linkType: $1) },
-         limits: CaptureLimits = CaptureLimits(), automaticPolling: Bool = true) {
+         limits: CaptureLimits = CaptureLimits(), automaticPolling: Bool = true,
+         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: nil)) {
         self.clientFactory = clientFactory
         self.sinkFactory = sinkFactory
         self.limits = limits
         self.automaticPolling = automaticPolling
+        storageLimitMode = limits.limitMode
+        self.securityPolicy = securityPolicy
     }
 
     deinit { worker?.cancel() }
@@ -38,6 +45,11 @@ public actor HelperCapturePipeline {
         var result = await engine?.status() ?? CaptureStatus()
         if let failure { result.failure = failure }
         return result
+    }
+
+    public func setStorageLimitMode(_ mode: PCAPStorageLimitMode) async {
+        storageLimitMode = mode
+        await engine?.setStorageLimitMode(mode)
     }
 
     public func start(interface: String, directory: URL, authorized: Bool) async throws {
@@ -65,7 +77,15 @@ public actor HelperCapturePipeline {
             try Task.checkCancellation()
             guard generation == token else { throw HelperClientError.connectionClosed }
             let source = try HelperBatchSource(batch: first)
-            let storage = CaptureEngine(sourceFactory: { _ in source }, sinkFactory: sinkFactory, limits: limits, automaticPolling: false)
+            var sessionLimits = limits
+            sessionLimits.limitMode = storageLimitMode
+            let storage = CaptureEngine(
+                sourceFactory: { _ in source },
+                sinkFactory: sinkFactory,
+                limits: sessionLimits,
+                automaticPolling: false,
+                securityPolicy: securityPolicy
+            )
             createdEngine = storage
             engine = storage
             buffer = source

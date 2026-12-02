@@ -1,6 +1,10 @@
 import XCTest
 @testable import NetworkISPRCore
 
+private struct RingBufferPolicyAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 private final class SyntheticCaptureSource: CaptureSource {
     let linkType: Int32 = 1
     let warning: String? = nil
@@ -91,10 +95,13 @@ final class Phase8BacklogFeaturesTests: XCTestCase {
             CaptureFrame(timestamp: Date(timeIntervalSince1970: 1_750_000_000 + Double(i)), wireLength: 44, data: payload)
         }
         let limits = CaptureLimits(fileBytes: 100, sessionBytes: 200, limitMode: .ringBufferOverwrite)
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: RingBufferPolicyAuthorizer())
+        try await policy.setDisposition(.allow, for: .deleteTrafficData, in: .secure)
         let engine = CaptureEngine(
             sourceFactory: { _ in SyntheticCaptureSource(frames: frames) },
             limits: limits,
-            automaticPolling: false
+            automaticPolling: false,
+            securityPolicy: policy
         )
 
         try await engine.start(interface: "lo0", directory: dir, authorized: true)

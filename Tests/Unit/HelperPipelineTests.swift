@@ -184,6 +184,21 @@ final class HelperPipelineTests: XCTestCase {
         XCTAssertEqual(source.closes, 1)
     }
 
+    func testStorageLimitModeSetBeforeStartAppliesToHelperPCAPEngine() async throws {
+        let source = PipelineSource([frame()])
+        let client = HelperCaptureClient(transport: LoopbackHelperRPC(source: source))
+        let pipeline = HelperCapturePipeline(clientFactory: { client }, automaticPolling: false)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        await pipeline.setStorageLimitMode(.ringBufferOverwrite)
+        try await pipeline.start(interface: "lo0", directory: directory, authorized: true)
+
+        let status = await pipeline.status()
+        XCTAssertEqual(status.storageLimitMode, .ringBufferOverwrite)
+        try await pipeline.stop()
+    }
+
     func testUserSideSessionBudgetStopsAndKeepsReadablePartialPCAP() async throws {
         let source = PipelineSource([frame(), frame()])
         let client = HelperCaptureClient(transport: LoopbackHelperRPC(source: source))

@@ -32,6 +32,7 @@ protocol CaptureBackend: Sendable {
     func start(interface: String, directory: URL, authorized: Bool) async throws
     func stop() async throws
     func status() async -> CaptureStatus
+    func setStorageLimitMode(_ mode: PCAPStorageLimitMode) async
 }
 
 extension CaptureEngine: CaptureBackend {}
@@ -50,10 +51,10 @@ public actor CaptureService {
     private var pendingStop: Task<Void, Error>?
 
     public init(securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)) {
-        let engine = CaptureEngine()
+        let engine = CaptureEngine(securityPolicy: securityPolicy)
         local = engine
         active = engine
-        helper = HelperCapturePipeline()
+        helper = HelperCapturePipeline(securityPolicy: securityPolicy)
         registration = { HelperRegistrationStatus.read() }
         self.securityPolicy = securityPolicy
     }
@@ -69,9 +70,8 @@ public actor CaptureService {
     }
 
     public func setStorageLimitMode(_ mode: PCAPStorageLimitMode) async {
-        if let engine = local as? CaptureEngine {
-            await engine.setStorageLimitMode(mode)
-        }
+        await local.setStorageLimitMode(mode)
+        await helper.setStorageLimitMode(mode)
     }
 
     public func start(interface: String, directory: URL, authorized: Bool) async throws {

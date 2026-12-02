@@ -31,23 +31,30 @@ public actor CaptureEngine {
     private let sinkFactory: @Sendable (URL, Int32) throws -> any CaptureSink
     private var limits: CaptureLimits
     private let automaticPolling: Bool
+    private let securityPolicy: SecurityPolicyEngine
     private var fileSizes: [UInt64] = []
     private var nextFileSequence = 1
+    private var sessionID: UUID?
+    private var policyScope = "capture"
+    private var processingPackets = false
 
-    public init() {
+    public init(securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)) {
         sourceFactory = { try PcapCaptureSource(interface: $0) }
         sinkFactory = { try PCAPWriter(url: $0, linkType: $1) }
         limits = CaptureLimits()
         automaticPolling = true
+        self.securityPolicy = securityPolicy
     }
 
     init(sourceFactory: @escaping @Sendable (String) throws -> any CaptureSource,
          sinkFactory: @escaping @Sendable (URL, Int32) throws -> any CaptureSink = { try PCAPWriter(url: $0, linkType: $1) },
-         limits: CaptureLimits = CaptureLimits(), automaticPolling: Bool = true) {
+         limits: CaptureLimits = CaptureLimits(), automaticPolling: Bool = true,
+         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: nil)) {
         self.sourceFactory = sourceFactory
         self.sinkFactory = sinkFactory
         self.limits = limits
         self.automaticPolling = automaticPolling
+        self.securityPolicy = securityPolicy
     }
 
     public func setStorageLimitMode(_ mode: PCAPStorageLimitMode) {
@@ -81,11 +88,14 @@ public actor CaptureEngine {
             fileSizes = []
             nextFileSequence = 1
             sessionDirectory = session
+            policyScope = interface
+            sessionID = UUID()
             try rotateFile()
             source = opened
             value.isRunning = true
             value.warning = opened.warning
         } catch {
+            sessionID = nil
             opened.close()
             throw error
         }
@@ -103,6 +113,7 @@ public actor CaptureEngine {
     public func stop() throws {
         worker?.cancel()
         worker = nil
+        sessionID = nil
         if let source {
             updateStatistics(source)
             source.close()
@@ -126,18 +137,26 @@ public actor CaptureEngine {
         value.storedBytes += 24
     }
 
-    private func evictOldestCompletedFilesIfNeeded(for incomingBytes: UInt64) {
+    private func evictOldestCompletedFilesIfNeeded(for incomingBytes: UInt64, sessionID: UUID) async throws -> Bool {
         while value.storedBytes + incomingBytes > limits.sessionBytes && value.files.count > 1 {
-            let oldestURL = value.files.removeFirst()
-            let oldestSize = fileSizes.removeFirst()
-            try? FileManager.default.removeItem(at: oldestURL)
+            guard let oldestURL = value.files.first, let oldestSize = fileSizes.first else { break }
+            try await securityPolicy.require(.deleteTrafficData, scope: policyScope)
+            // The policy call suspends this actor. Do not delete a file if stop or a new session won the race.
+            guard value.isRunning, self.sessionID == sessionID else { return false }
+            try FileManager.default.removeItem(at: oldestURL)
+            value.files.removeFirst()
+            fileSizes.removeFirst()
             value.storedBytes = value.storedBytes >= oldestSize ? (value.storedBytes - oldestSize) : 0
             value.evictedFileCount += 1
         }
+        return true
     }
 
-    func processAvailablePackets() -> Bool {
-        guard let source, value.isRunning else { return false }
+    func processAvailablePackets() async -> Bool {
+        guard let source, value.isRunning, let sessionID else { return false }
+        guard !processingPackets else { return true }
+        processingPackets = true
+        defer { processingPackets = false }
         do {
             // Bounded work per tick keeps stop/status requests responsive under load.
             for _ in 0..<128 {
@@ -154,7 +173,10 @@ public actor CaptureEngine {
                 let headerBytes: UInt64 = needsRotation ? 24 : 0
                 if value.storedBytes + required + headerBytes > limits.sessionBytes {
                     if limits.limitMode == .ringBufferOverwrite {
-                        evictOldestCompletedFilesIfNeeded(for: required + headerBytes)
+                        guard try await evictOldestCompletedFilesIfNeeded(
+                            for: required + headerBytes,
+                            sessionID: sessionID
+                        ) else { return false }
                     }
                     guard value.storedBytes + required + headerBytes <= limits.sessionBytes else {
                         throw CaptureFileError.invalid(Localization.current.format("保存上限に達したため解析を停止しました（%@ bytes）。インターネット共有は変更していません。", String(limits.sessionBytes)))

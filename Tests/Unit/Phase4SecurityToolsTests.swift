@@ -139,7 +139,9 @@ final class Phase4SecurityToolsTests: XCTestCase {
         let entry = await repeater.send(HTTPExecutionRequest(urlString: "https://api.test/ping"))
 
         XCTAssertNil(entry.response)
-        XCTAssertTrue(entry.errorMessage?.contains("Security policy denied") == true)
+        XCTAssertTrue(entry.errorMessage?.contains("api.test") == true)
+        let sentCount = await transport.recordedCount()
+        XCTAssertEqual(sentCount, 0)
 
         let intruder = IntruderService(transport: transport, securityPolicy: policy)
         let config = IntruderConfig(

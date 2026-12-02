@@ -321,13 +321,17 @@ public enum SecurityPolicyError: Error, LocalizedError, Sendable, Equatable {
     case persistenceFailed(String)
 
     public var errorDescription: String? {
+        localizedErrorDescription(using: .current)
+    }
+
+    func localizedErrorDescription(using localization: Localization) -> String {
         switch self {
         case .administratorAuthorizationRequired:
             return "Administrator authorization is required to change security policy."
-        case .approvalRequired(let operation, let scope):
-            return "Approval is required for \(operation.rawValue) on \(scope)."
-        case .operationDenied(let operation, let scope):
-            return "Security policy denied \(operation.rawValue) on \(scope)."
+        case .approvalRequired(_, let scope):
+            return localization.format("Security policy approval is required for this operation on %@.", scope)
+        case .operationDenied(_, let scope):
+            return localization.format("The security policy denied this operation on %@.", scope)
         case .invalidApprovalScope:
             return "The approval scope must contain 1 to 512 characters."
         case .invalidApprovalExpiry:

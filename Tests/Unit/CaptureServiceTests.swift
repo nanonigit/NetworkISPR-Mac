@@ -5,6 +5,7 @@ private actor RoutingBackend: CaptureBackend {
     var starts = 0
     var stops = 0
     var running = false
+    var storageLimitMode = PCAPStorageLimitMode.stopAtLimit
     let failure: Bool
     let gate: HelperRPCReply?
     let entered: XCTestExpectation?
@@ -24,6 +25,7 @@ private actor RoutingBackend: CaptureBackend {
         var value = CaptureStatus(); value.isRunning = running; value.packetCount = 42
         return value
     }
+    func setStorageLimitMode(_ mode: PCAPStorageLimitMode) { storageLimitMode = mode }
 }
 
 final class CaptureServiceTests: XCTestCase {
@@ -83,6 +85,17 @@ final class CaptureServiceTests: XCTestCase {
         do { try await service.start(interface: "lo0", directory: directory, authorized: false); XCTFail() } catch {}
         let localStarts = await local.starts, helperStarts = await helper.starts
         XCTAssertEqual(localStarts, 0); XCTAssertEqual(helperStarts, 0)
+    }
+    func testStorageLimitModeIsSentToBothCaptureBackends() async {
+        let local = RoutingBackend(), helper = RoutingBackend()
+        let service = CaptureService(local: local, helper: helper, registration: { .notRegistered })
+
+        await service.setStorageLimitMode(.ringBufferOverwrite)
+
+        let localMode = await local.storageLimitMode
+        let helperMode = await helper.storageLimitMode
+        XCTAssertEqual(localMode, .ringBufferOverwrite)
+        XCTAssertEqual(helperMode, .ringBufferOverwrite)
     }
     func testStoppingPendingStartJoinsCleanupAndDoesNotResurrectCapture() async throws {
         let entered = expectation(description: "start entered")
