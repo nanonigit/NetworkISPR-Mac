@@ -187,7 +187,17 @@ public enum HARCodec {
         return try encoder.encode(root)
     }
 
-    public static func importHAR(data: Data) throws -> [HTTPFlow] {
+    public static func importHAR(from url: URL, securityPolicy: SecurityPolicyEngine) async throws -> [HTTPFlow] {
+        try await securityPolicy.require(.trafficAnalysis, scope: "offline HAR analysis")
+        try Task.checkCancellation()
+        let flows = try await Task.detached(priority: .userInitiated) {
+            try importHAR(data: Data(contentsOf: url))
+        }.value
+        try Task.checkCancellation()
+        return flows
+    }
+
+    private static func importHAR(data: Data) throws -> [HTTPFlow] {
         let decoder = JSONDecoder()
         guard let root = try? decoder.decode(HARRoot.self, from: data) else {
             throw HARCodecError.invalidJSON

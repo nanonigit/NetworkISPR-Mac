@@ -183,7 +183,10 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertTrue(harString.contains(SensitiveDataMasker.redactedPlaceholder))
         XCTAssertTrue(harString.contains("Sensor-A1"))
 
-        let imported = try HARCodec.importHAR(data: maskedHAR)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try maskedHAR.write(to: url)
+        let imported = try await HARCodec.importHAR(from: url, securityPolicy: exportPolicy)
         XCTAssertEqual(imported.count, 1)
         let roundTripped = try XCTUnwrap(imported.first)
         XCTAssertEqual(roundTripped.id, "har-flow-1")
@@ -193,6 +196,30 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(roundTripped.path, "/api/login?mode=fast")
         XCTAssertEqual(roundTripped.statusCode, 200)
         XCTAssertEqual(roundTripped.tlsState, .decrypted(alpn: "h2", tlsVersion: "TLSv1.3"))
+    }
+
+    func testHARImportChecksPolicyBeforeOpeningAFileAndAuditsOnlyFixedScope() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        let missingURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("private-capture.har")
+        let scope = "offline HAR analysis"
+        let cases: [(SecurityDisposition, SecurityPolicyError)] = [
+            (.ask, .approvalRequired(operation: .trafficAnalysis, scope: scope)),
+            (.deny, .operationDenied(operation: .trafficAnalysis, scope: scope))
+        ]
+        for (disposition, expectedError) in cases {
+            try await policy.setDisposition(disposition, for: .trafficAnalysis, in: .secure)
+            do {
+                _ = try await HARCodec.importHAR(from: missingURL, securityPolicy: policy)
+                XCTFail("HAR import must stop before opening the file.")
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, expectedError)
+            }
+            let event = await policy.snapshot().auditEvents.last
+            XCTAssertEqual(event?.operation, .trafficAnalysis)
+            XCTAssertEqual(event?.scope, scope)
+        }
     }
 
     func testHARExportRequiresPolicyApprovalBeforeProducingData() async throws {

@@ -485,11 +485,12 @@ final class AppModel {
             defer { isChoosingFile = false }
             guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
             do {
-                let data = try Data(contentsOf: url)
-                let imported = try HARCodec.importHAR(data: data)
+                let imported = try await HARCodec.importHAR(from: url, securityPolicy: securityPolicy)
                 let (db, _) = try ensureFlowServices()
                 try await db.upsertBatch(imported)
                 await refreshFlows()
+            } catch let error as SecurityPolicyError {
+                errorMessage = error.localizedErrorDescription(using: localization)
             } catch {
                 errorMessage = error.localizedDescription
             }
