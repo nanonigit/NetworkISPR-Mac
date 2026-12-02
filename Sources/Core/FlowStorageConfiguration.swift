@@ -4,6 +4,7 @@ import Foundation
 public struct FlowStorageConfiguration: Sendable {
     public let databaseURL: URL
     public let keychainAccessGroup: String?
+    public let retentionDays: Int
 
     public init(environment: [String: String] = ProcessInfo.processInfo.environment) throws {
         if let path = environment["NETWORKISPR_FLOW_DB"] {
@@ -23,14 +24,24 @@ public struct FlowStorageConfiguration: Sendable {
         } else {
             keychainAccessGroup = nil
         }
+        if let rawDays = environment["NETWORKISPR_FLOW_RETENTION_DAYS"] {
+            guard let days = Int(rawDays), days > 0 else {
+                throw FlowDatabaseError.openFailed("NETWORKISPR_FLOW_RETENTION_DAYS must be a positive whole number.")
+            }
+            retentionDays = days
+        } else {
+            retentionDays = FlowDatabase.defaultRetentionDays
+        }
     }
 
-    public func open(securityPolicy: SecurityPolicyEngine) throws -> FlowDatabase {
+    public func open(securityPolicy: SecurityPolicyEngine, createIfMissing: Bool = true) throws -> FlowDatabase {
         if let keychainAccessGroup {
             return try FlowDatabase.openWithManagedPayloadKey(
-                fileURL: databaseURL, accessGroup: keychainAccessGroup, securityPolicy: securityPolicy
+                fileURL: databaseURL, accessGroup: keychainAccessGroup, retentionDays: retentionDays,
+                createIfMissing: createIfMissing, securityPolicy: securityPolicy
             )
         }
-        return try FlowDatabase(fileURL: databaseURL, securityPolicy: securityPolicy)
+        return try FlowDatabase(fileURL: databaseURL, retentionDays: retentionDays,
+                                createIfMissing: createIfMissing, securityPolicy: securityPolicy)
     }
 }

@@ -78,3 +78,7 @@ A signed build whose app and MCP executable are both entitled to the same data p
 - `NETWORKISPR_FLOW_KEYCHAIN_GROUP` selects the authorized group. With it set, normal startup rejects a plaintext database.
 
 For a legacy database, stop capture and run `NetworkISPRMCP --copy-to-encrypted /absolute/new.sqlite` with both variables set and `NETWORKISPR_FLOW_DB` pointing to the existing database. The copy uses the export policy scope `encrypted flow database copy`. After success, relaunch both processes with `NETWORKISPR_FLOW_DB` pointing to the new copy. The existing database remains at its original path. The development build does not include a shared Keychain entitlement.
+
+### Flow retention
+
+Set `NETWORKISPR_FLOW_RETENTION_DAYS` to a positive number of days (default: 30). Use `NetworkISPRMCP --retention-preview` to count expired flows and `NetworkISPRMCP --prune-expired` to delete them. Use the same database and keychain settings for both commands. Deletion requires the `expired HTTP flow retention` scope under the Delete Traffic Data policy. Taking a preview does not reserve a set of records. The delete command evaluates the cutoff when it runs.

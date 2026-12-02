@@ -73,6 +73,7 @@ public struct FlowDatabaseStats: Sendable, Equatable {
 }
 
 public actor FlowDatabase {
+    public static let defaultRetentionDays = 30
     private static let currentSchemaVersion: Int32 = 2
     private static let transientDestructor = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
@@ -95,36 +96,42 @@ public actor FlowDatabase {
     public init(
         fileURL: URL?,
         maxBytes: Int64 = 512 * 1024 * 1024,
-        retentionDays: Int = 30,
+        retentionDays: Int = FlowDatabase.defaultRetentionDays,
         payloadKey: SymmetricKey? = nil,
+        createIfMissing: Bool = true,
         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) throws {
         try self.init(fileURL: fileURL, maxBytes: maxBytes, retentionDays: retentionDays,
-                      payloadKey: payloadKey, keyStore: nil, securityPolicy: securityPolicy)
+                      payloadKey: payloadKey, keyStore: nil, createIfMissing: createIfMissing,
+                      securityPolicy: securityPolicy)
     }
 
     /// Requires a keychain access group authorized by the calling executable's signature.
     public static func openWithManagedPayloadKey(
         fileURL: URL,
         accessGroup: String,
+        retentionDays: Int = FlowDatabase.defaultRetentionDays,
+        createIfMissing: Bool = true,
         securityPolicy: SecurityPolicyEngine
     ) throws -> FlowDatabase {
         guard !accessGroup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw FlowDatabaseError.payloadProtection("A signed keychain access group is required.")
         }
-        return try FlowDatabase(fileURL: fileURL, payloadKey: nil,
+        return try FlowDatabase(fileURL: fileURL, retentionDays: retentionDays, payloadKey: nil,
                                 keyStore: KeychainFlowPayloadKeyStore(accessGroup: accessGroup),
                                 requireManagedProtection: true,
+                                createIfMissing: createIfMissing,
                                 securityPolicy: securityPolicy)
     }
 
     init(
         fileURL: URL?,
         maxBytes: Int64 = 512 * 1024 * 1024,
-        retentionDays: Int = 30,
+        retentionDays: Int = FlowDatabase.defaultRetentionDays,
         payloadKey: SymmetricKey? = nil,
         keyStore: (any FlowPayloadKeyStoring)?,
         requireManagedProtection: Bool = false,
+        createIfMissing: Bool = true,
         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) throws {
         self.fileURL = fileURL
@@ -139,11 +146,13 @@ public actor FlowDatabase {
         let path: String
         if let fileURL {
             let directory = fileURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(
-                at: directory,
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700]
-            )
+            if createIfMissing {
+                try FileManager.default.createDirectory(
+                    at: directory,
+                    withIntermediateDirectories: true,
+                    attributes: [.posixPermissions: 0o700]
+                )
+            }
             // macOS temporary directories can be reached through the /var symlink.
             guard let resolved = realpath(directory.path, nil) else {
                 throw FlowDatabaseError.openFailed("Could not resolve the database directory.")
@@ -157,7 +166,8 @@ public actor FlowDatabase {
         }
 
         var handle: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW
+            | (createIfMissing ? SQLITE_OPEN_CREATE : 0)
         let code = sqlite3_open_v2(path, &handle, flags, nil)
         guard code == SQLITE_OK, let opened = handle else {
             let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "code \(code)"
@@ -571,21 +581,37 @@ public actor FlowDatabase {
         }
     }
 
+    public func expiredFlowCount(now: Date = Date()) async throws -> Int {
+        try await securityPolicy.require(.trafficAnalysis, scope: "HTTP flow retention preview")
+        return try retentionQuery("SELECT COUNT(*) FROM http_flows", now: now) { db, statement in
+            guard sqlite3_step(statement) == SQLITE_ROW else {
+                throw FlowDatabaseError.stepFailed(Self.lastError(db))
+            }
+            return Int(sqlite3_column_int64(statement, 0))
+        }
+    }
+
     @discardableResult
     public func pruneExpired(now: Date = Date()) async throws -> Int {
         try await securityPolicy.require(.deleteTrafficData, scope: "expired HTTP flow retention")
+        return try retentionQuery("DELETE FROM http_flows", now: now) { db, statement in
+            try Self.finishWrite(statement, db: db)
+            return Int(sqlite3_changes(db))
+        }
+    }
+
+    private func retentionQuery(
+        _ sql: String, now: Date, execute: (OpaquePointer, OpaquePointer) throws -> Int
+    ) throws -> Int {
         guard let db else { return 0 }
-        let cutoff = now.timeIntervalSince1970 - Double(retentionDays * 86_400)
+        let cutoff = now.timeIntervalSince1970 - Double(retentionDays) * 86_400
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "DELETE FROM http_flows WHERE started_at < ?;", -1, &stmt, nil) == SQLITE_OK, let stmt else {
+        guard sqlite3_prepare_v2(db, sql + " WHERE started_at < ?;", -1, &stmt, nil) == SQLITE_OK, let stmt else {
             throw FlowDatabaseError.prepareFailed(Self.lastError(db))
         }
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_double(stmt, 1, cutoff)
-        guard sqlite3_step(stmt) == SQLITE_DONE else {
-            throw FlowDatabaseError.stepFailed(Self.lastError(db))
-        }
-        return Int(sqlite3_changes(db))
+        return try execute(db, stmt)
     }
 
     public func statistics() throws -> FlowDatabaseStats {

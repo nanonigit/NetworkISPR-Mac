@@ -485,11 +485,17 @@ final class Phase2FlowAndProxyTests: XCTestCase {
             port: 80,
             path: "/"
         )
-        try await db.upsertBatch([oldFlow, freshFlow])
+        let boundary = HTTPFlow(id: "boundary", startedAt: now.addingTimeInterval(-7 * 86_400),
+                                method: "GET", scheme: "http", host: "boundary.test", port: 80, path: "/")
+        try await db.upsertBatch([oldFlow, freshFlow, boundary])
+        let preview = try await db.expiredFlowCount(now: now)
+        let before = try await db.statistics()
+        XCTAssertEqual(preview, 1)
+        XCTAssertEqual(before.flowCount, 3)
         let deleted = try await db.pruneExpired(now: now)
         XCTAssertEqual(deleted, 1)
         let remaining = try await db.fetchFlows()
-        XCTAssertEqual(remaining.map(\.id), ["fresh"])
+        XCTAssertEqual(remaining.map(\.id), ["fresh", "boundary"])
     }
 
     func testRetentionPruningAskAndDenyPreserveExpiredFlows() async throws {
@@ -512,6 +518,8 @@ final class Phase2FlowAndProxyTests: XCTestCase {
             try await policy.setDisposition(disposition, for: .deleteTrafficData, in: .secure)
             let db = try FlowDatabase(fileURL: nil, retentionDays: 7, securityPolicy: policy)
             try await db.upsert(oldFlow)
+            let preview = try await db.expiredFlowCount(now: now)
+            XCTAssertEqual(preview, 1)
 
             do {
                 _ = try await db.pruneExpired(now: now)
@@ -522,6 +530,20 @@ final class Phase2FlowAndProxyTests: XCTestCase {
             let flows = try await db.fetchFlows()
             XCTAssertEqual(flows.map(\.id), [oldFlow.id])
         }
+    }
+
+    func testRetentionLaunchSettingsAndMaintenanceDoNotCreateMissingDatabase() throws {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let configuration = try FlowStorageConfiguration(environment: [
+            "NETWORKISPR_FLOW_DB": missing.path,
+            "NETWORKISPR_FLOW_RETENTION_DAYS": "7"
+        ])
+        XCTAssertEqual(configuration.retentionDays, 7)
+        XCTAssertThrowsError(try configuration.open(
+            securityPolicy: SecurityPolicyEngine(fileURL: nil), createIfMissing: false
+        ))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: missing.path))
+        XCTAssertThrowsError(try FlowStorageConfiguration(environment: ["NETWORKISPR_FLOW_RETENTION_DAYS": "0"]))
     }
 
     func testHARExportMasksSecretsAndRoundTrips() async throws {

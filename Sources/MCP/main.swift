@@ -20,23 +20,32 @@ struct NetworkISPRMCPMain {
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
             if arguments == ["--help"] {
-                stderrWrite("Usage: NetworkISPRMCP [--copy-to-encrypted /absolute/destination.sqlite]\n")
+                stdoutWrite("Usage: NetworkISPRMCP [--retention-preview | --prune-expired | --copy-to-encrypted /absolute/destination.sqlite]\n")
                 return
             }
             let securityPolicy = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
             let storage = try FlowStorageConfiguration(environment: env)
+            if arguments == ["--retention-preview"] || arguments == ["--prune-expired"] {
+                let db = try storage.open(securityPolicy: securityPolicy, createIfMissing: false)
+                if arguments == ["--retention-preview"] {
+                    let count = try await db.expiredFlowCount()
+                    stdoutWrite("Expired flows: \(count) (retention: \(storage.retentionDays) days)\n")
+                } else {
+                    let count = try await db.pruneExpired()
+                    stdoutWrite("Deleted expired flows: \(count) (retention: \(storage.retentionDays) days)\n")
+                }
+                return
+            }
             if !arguments.isEmpty {
                 guard arguments.count == 2, arguments[0] == "--copy-to-encrypted",
                       arguments[1].hasPrefix("/") else {
-                    throw FlowDatabaseError.payloadProtection("Use --copy-to-encrypted /absolute/destination.sqlite or --help.")
+                    throw FlowDatabaseError.openFailed("Unknown command or invalid arguments. Use --help.")
                 }
                 guard let group = storage.keychainAccessGroup else {
                     throw FlowDatabaseError.payloadProtection("Set NETWORKISPR_FLOW_KEYCHAIN_GROUP to the signed access group.")
                 }
-                guard FileManager.default.fileExists(atPath: storage.databaseURL.path) else {
-                    throw FlowDatabaseError.openFailed("The source database does not exist.")
-                }
-                let source = try FlowDatabase(fileURL: storage.databaseURL, securityPolicy: securityPolicy)
+                let source = try FlowDatabase(fileURL: storage.databaseURL, createIfMissing: false,
+                                              securityPolicy: securityPolicy)
                 let count = try await source.copyToManagedDatabase(
                     at: URL(fileURLWithPath: arguments[1]), accessGroup: group
                 )
