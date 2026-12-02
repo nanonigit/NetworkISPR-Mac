@@ -217,10 +217,14 @@ public actor MCPGovernanceStore {
     public func consumeActiveApprovalRecord(
         sessionID: String,
         toolName: String,
+        targetSummary: String? = nil,
         now: Date = Date()
     ) -> ActiveActionApproval? {
         activeApprovals.removeAll { $0.expiresAt <= now }
-        guard let idx = activeApprovals.firstIndex(where: { $0.sessionID == sessionID && $0.toolName == toolName }) else {
+        guard let idx = activeApprovals.firstIndex(where: {
+            $0.sessionID == sessionID && $0.toolName == toolName &&
+                (targetSummary == nil || $0.targetSummary == targetSummary)
+        }) else {
             return nil
         }
         return activeApprovals.remove(at: idx)

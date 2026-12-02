@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct ExternalMCPServerConfig: Identifiable, Codable, Sendable, Equatable {
@@ -63,6 +64,27 @@ public actor ExternalMCPClient {
         self.securityPolicy = securityPolicy
     }
 
+    /// Bind an administrator's scoped approval to this server registration and configured command.
+    public nonisolated static func approvalScope(
+        server: ExternalMCPServerConfig, toolName: String
+    ) throws -> String {
+        let identity = try JSONEncoder().encode([server.id, server.command, toolName] + server.arguments)
+        return "external MCP " + digest(identity)
+    }
+
+    /// Bind a one-time operation approval to the exact arguments without recording them in the audit log.
+    public nonisolated static func approvalTarget(argumentsJSON: String) throws -> String {
+        let bytes = Data(argumentsJSON.utf8)
+        guard (try? JSONSerialization.jsonObject(with: bytes)) is [String: Any] else {
+            throw ExternalMCPError.executionFailed("Tool arguments must be a JSON object.")
+        }
+        return "arguments " + digest(bytes)
+    }
+
+    private nonisolated static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
     public func callTool(
         server: ExternalMCPServerConfig,
         toolName: String,
@@ -96,7 +118,9 @@ public actor ExternalMCPClient {
             throw ExternalMCPError.toolNotAllowed(server: server.name, tool: toolName)
         }
 
-        let scope = "\(server.name).\(toolName)"
+        let label = "\(server.name).\(toolName)"
+        let scope = try Self.approvalScope(server: server, toolName: toolName)
+        let target = try Self.approvalTarget(argumentsJSON: argumentsJSON)
         do {
             try await securityPolicy.require(.externalMCPCall, scope: scope, now: now)
         } catch SecurityPolicyError.approvalRequired {
@@ -105,7 +129,7 @@ public actor ExternalMCPClient {
                     timestamp: now,
                     sessionID: sessionID,
                     direction: .outboundClient,
-                    toolName: scope,
+                    toolName: label,
                     category: .activeAction,
                     decision: .approvalRequired,
                     detail: "Blocked: security policy requires an operation approval."
@@ -115,6 +139,7 @@ public actor ExternalMCPClient {
             let approval = await governance.consumeActiveApprovalRecord(
                 sessionID: sessionID,
                 toolName: scope,
+                targetSummary: target,
                 now: now
             )
             guard let approval else {
@@ -122,7 +147,7 @@ public actor ExternalMCPClient {
                     timestamp: now,
                     sessionID: sessionID,
                     direction: .outboundClient,
-                    toolName: scope,
+                    toolName: label,
                     category: .activeAction,
                     decision: .approvalRequired,
                     detail: "Blocked: explicit human approval required for external MCP call."
@@ -142,7 +167,7 @@ public actor ExternalMCPClient {
                     timestamp: now,
                     sessionID: sessionID,
                     direction: .outboundClient,
-                    toolName: scope,
+                    toolName: label,
                     category: .activeAction,
                     decision: .denied,
                     detail: "Blocked by the shared security policy."
@@ -154,7 +179,7 @@ public actor ExternalMCPClient {
                 timestamp: now,
                 sessionID: sessionID,
                 direction: .outboundClient,
-                toolName: scope,
+                toolName: label,
                 category: .activeAction,
                 decision: .denied,
                 detail: "Blocked by the shared security policy."

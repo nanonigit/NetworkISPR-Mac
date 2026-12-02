@@ -327,7 +327,20 @@ final class Phase6MCPAndAgentTests: XCTestCase {
             XCTFail("Expected approvalRequired")
         } catch ExternalMCPError.approvalRequired {}
 
-        _ = await gov.grantActiveApproval(sessionID: "agent-x", toolName: "codex-fs.read_symbol", targetSummary: "read")
+        let scope = try ExternalMCPClient.approvalScope(server: serverCfg, toolName: "read_symbol")
+        let target = try ExternalMCPClient.approvalTarget(argumentsJSON: "{}")
+        _ = await gov.grantActiveApproval(sessionID: "agent-x", toolName: scope, targetSummary: target)
+        var changedCommand = serverCfg
+        changedCommand.arguments = ["different"]
+        for (connection, arguments) in [(changedCommand, "{}"), (serverCfg, #"{"file":"other"}"#)] {
+            do {
+                _ = try await client.callTool(server: connection, toolName: "read_symbol",
+                                              argumentsJSON: arguments, sessionID: "agent-x")
+                XCTFail("A changed command or request must need a new approval.")
+            } catch ExternalMCPError.approvalRequired {}
+        }
+        let countBeforeApprovedCall = await transport.callCount()
+        XCTAssertEqual(countBeforeApprovedCall, 0)
         let out = try await client.callTool(server: serverCfg, toolName: "read_symbol", argumentsJSON: "{}", sessionID: "agent-x")
         XCTAssertEqual(out, #"{"ok":true}"#)
         let count = await transport.callCount()
@@ -352,6 +365,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertEqual(totalCalls, 2)
 
         try await securityPolicy.setDisposition(.deny, for: .externalMCPCall, in: .secure)
+        let deniedScope = try ExternalMCPClient.approvalScope(server: approvedServerConfig, toolName: "read_status")
         do {
             _ = try await client.callTool(
                 server: approvedServerConfig,
@@ -360,7 +374,9 @@ final class Phase6MCPAndAgentTests: XCTestCase {
                 sessionID: "agent-x"
             )
             XCTFail("A shared policy Deny must block an allowlisted tool and override earlier approvals.")
-        } catch SecurityPolicyError.operationDenied(operation: .externalMCPCall, scope: "codex-fs.read_status") {}
+        } catch SecurityPolicyError.operationDenied(operation: .externalMCPCall, let scope) {
+            XCTAssertEqual(scope, deniedScope)
+        }
         let callsAfterDeny = await transport.callCount()
         XCTAssertEqual(callsAfterDeny, totalCalls)
         let audit = await gov.recentAuditEntries()
