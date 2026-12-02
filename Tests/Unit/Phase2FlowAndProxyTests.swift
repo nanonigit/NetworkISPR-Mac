@@ -294,6 +294,67 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         }
     }
 
+    func testTransparentProxyRequiresTLSDecryptionPolicyBeforeCreatingConfig() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        try await policy.setDisposition(.allow, for: .networkSharing, in: .secure)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        let config = MitmproxyConfig(
+            mode: .transparent,
+            configDirectory: dir,
+            binaryPathOverride: "/usr/bin/true"
+        )
+
+        do {
+            try await service.start(config: config)
+            await service.stop()
+            XCTFail("Transparent mode can decrypt TLS and must enforce that policy.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .tlsDecryption, scope: "127.0.0.1:8080"))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+    }
+
+    func testMitmproxyRequiresCertificateManagementBeforeFirstCAGeneration() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        try await policy.setDisposition(.allow, for: .tlsDecryption, in: .secure)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        let config = MitmproxyConfig(configDirectory: dir, binaryPathOverride: "/usr/bin/true")
+
+        do {
+            try await service.start(config: config)
+            await service.stop()
+            XCTFail("The first mitmproxy CA generation must require certificate policy approval.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .manageCertificates, scope: "CA certificate generation"))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+    }
+
+    func testMitmproxyRequiresCertificateManagementWhenOnlyPublicCertificateExists() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let manager = ProxyCAManager(configDirectory: dir)
+        try Data("public certificate only".utf8).write(to: manager.certificatePEMURL)
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        try await policy.setDisposition(.allow, for: .tlsDecryption, in: .secure)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        let config = MitmproxyConfig(configDirectory: dir, binaryPathOverride: "/usr/bin/true")
+
+        do {
+            try await service.start(config: config)
+            await service.stop()
+            XCTFail("A public CA certificate without mitmproxy's private CA bundle must not bypass generation policy.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .manageCertificates, scope: "CA certificate generation"))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manager.caKeyAndCertificateURL.path))
+    }
+
     private func policyAllowing(_ operation: SecurityOperation) async throws -> SecurityPolicyEngine {
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
         try await policy.setDisposition(.allow, for: operation, in: .secure)

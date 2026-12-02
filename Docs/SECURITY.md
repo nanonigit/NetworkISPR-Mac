@@ -48,6 +48,8 @@ Appleの[Authorization Services](https://developer.apple.com/documentation/secur
 
 HTTP Flowの個別/一括削除、HAR書き出し、CA証明書の書き出しは、各サービス境界で同じPolicy Engineへ判定を要求する。ライブ取得はバックエンドを選ぶ前に`packetCapture`と`trafficAnalysis`を評価し、Ask/Denyではどちらの取得経路も開始しない。オフラインPCAP読込は共通`PCAPAnalysisService`で`trafficAnalysis`を評価してからファイルを開く。監査スコープは固定の「offline PCAP analysis」とし、ローカルのファイル名やパスを記録しない。AskまたはDenyに設定した場合は解析へ進まず、AppModelとMCP CLIは同じEngineを注入する。製品UIには「概要・ルール・承認・監査」の4区分を追加し、プロファイル/ルールの編集、範囲・期限・単発/再利用承認の追加・編集・取消し、監査記録の有効/無効・消去を管理できる。ポリシー変更は各操作時にmacOS Authorization Servicesで管理者認証を要求する。実画面からの操作と実際のOS認証プロンプトは未検証であり、ネットワーク構成・ヘルパー・隔離・暗号化・保持期間など多数のDecision Pointも未接続である。
 
+複数の開始条件は共通Engineの`requireAll`で一括評価し、Ask/Denyがあれば処理を始めず、先に許可された単発承認も消費しない。同一操作の異なるスコープが重複する要求も拒否する。mitmproxyは通常・透過の両モードでTLS復号ポリシーを確認し、透過モードはネットワーク共有も必要とする。mitmproxyの秘密鍵付きCAバンドルがない場合は証明書管理ポリシーを評価し、評価が終わるまで設定ディレクトリとプロキシ設定を作らない。USB HTTPS疎通確認は`generateTestEvidence`としてcurl起動とインターフェース探索より前に評価する。Secure Modeでは検証用データ生成が拒否されるため、管理者がTestingまたはCustomのポリシーで明示的に許可する。
+
 ### 管理画面の情報設計
 
 [Lazywebの設定画面調査](https://design.lazyweb.com/research/how-common-is-a-settings-screen-in-web-products)では、設定は複数画面に分かれる例が多く、ID管理製品ではアカウント・セキュリティ・チーム設定を別画面として扱うと報告されている。[開発者向け製品の画面調査](https://design.lazyweb.com/research/are-b2b-saas-products-dashboard-first-or-editor-first)では、調査対象のDeveloper ToolsはSettingsが主要な画面だった。この製品のMacネイティブUIに同じ情報設計を適用する判断として、セキュリティ領域を「概要・ルール・承認・監査」に分割する。調査対象はWeb画面が中心で、NetworkISPRと同じ機能を持つMacアプリの比較ではない。

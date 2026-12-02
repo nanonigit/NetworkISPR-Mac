@@ -69,6 +69,8 @@ CaptureServiceは同じPolicy Engineを通常取得とヘルパー取得の保�
 
 CaptureServiceはバックエンドを選ぶ前に`packetCapture`と`trafficAnalysis`を同じ対象インターフェースで評価する。PCAP読込はAppModelのファイル選択・macOSのファイルオープン両方が通る`PCAPAnalysisService`で`trafficAnalysis`を評価し、許可後だけバックグラウンドでファイルを開く。オフライン解析の監査スコープは固定値とし、ユーザーのファイル名やパスを残さない。
 
+複数の開始前提は`requireAll`で同じポリシー状態から評価し、いずれかがAsk/Denyなら開始せず単発承認も消費しない。同一操作が異なるスコープで重複する要求も拒否する。Proxyは通常/透過の両モードで`tlsDecryption`、透過モードでは加えて`networkSharing`を確認する。mitmproxyの秘密鍵付きCAバンドルがない初回生成では`manageCertificates`も同時評価し、許可より先に設定ディレクトリやmitmproxy設定を作成しない。USB HTTPS疎通試験は固定スコープの`generateTestEvidence`をcurl起動・インターフェース探索より前に評価する。
+
 ### Security Policy Foundationの実装範囲と制約
 
 `SecurityPolicyEngine`はSecure / Testing / Custom、Allow / Ask / Deny、スコープ・期限付き事前承認、単発承認、取消しを保持する。更新時の管理者確認はmacOS Authorization Servicesを要求し、変更先はCoreの内部認証依存に限定する。JSONは専用0700ディレクトリ・0600ファイルへ保存し、flockでプロセス間の再読込・更新・単発消費を直列化する。監査履歴は同じファイルに最大512件のメタデータを保存し、URL対象はoriginへ正規化する。監査の停止・再開・消去にも管理者認証が必要。アプリ内のCapture、Proxy、Repeater/Intruder、Active Scanner、AI、MCP Server/Clientに加え、Flow削除、HAR出力、CA証明書出力は同じEngineを評価する。別プロセスのMCP CLIもFlowDatabaseとMCP Serverへ単一Engineを注入する。

@@ -482,7 +482,7 @@ final class AppModel {
         uplinkTask = Task {
             defer { isProbingUplink = false; uplinkTask = nil }
             do {
-                let evidence = try await UplinkProbe.verify(interfaceName: name)
+                let evidence = try await UplinkProbe.verify(interfaceName: name, securityPolicy: securityPolicy)
                 try Task.checkCancellation()
                 uplinkEvidence = evidence
                 await refresh()

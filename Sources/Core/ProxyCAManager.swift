@@ -41,6 +41,15 @@ public struct ProxyCAManager: Sendable {
         configDirectory.appendingPathComponent("mitmproxy-ca-cert.pem")
     }
 
+    /// mitmproxy creates its CA key and certificate bundle when this file is absent.
+    public var caKeyAndCertificateURL: URL {
+        configDirectory.appendingPathComponent("mitmproxy-ca.pem")
+    }
+
+    public var requiresGenerationAuthorization: Bool {
+        !FileManager.default.fileExists(atPath: caKeyAndCertificateURL.path)
+    }
+
     public func ensureConfigDirectory() throws {
         try FileManager.default.createDirectory(
             at: configDirectory,

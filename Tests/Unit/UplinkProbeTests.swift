@@ -2,7 +2,40 @@ import XCTest
 import Darwin
 @testable import NetworkISPRCore
 
+private struct UplinkProbePolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 final class UplinkProbeTests: XCTestCase {
+    func testSecurePolicyDeniesProbeBeforeDiscoveringAnInterface() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+
+        do {
+            _ = try await UplinkProbe.verify(interfaceName: "missing-interface", securityPolicy: policy)
+            XCTFail("Secure Mode must deny USB evidence generation before interface discovery or network access.")
+        } catch let error as SecurityPolicyError {
+            guard case .operationDenied(let operation, let scope) = error else {
+                return XCTFail("Expected a policy denial, got \(error)")
+            }
+            XCTAssertEqual(operation, .generateTestEvidence)
+            XCTAssertEqual(scope, "USB uplink HTTPS verification")
+        }
+    }
+
+    func testTestingProfileAllowsProbePastPolicyToInterfaceValidation() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        try await policy.setActiveProfile(.testing)
+
+        do {
+            _ = try await UplinkProbe.verify(interfaceName: "missing-interface", securityPolicy: policy)
+            XCTFail("The nonexistent interface must still fail validation.")
+        } catch let error as UplinkProbeError {
+            guard case .invalidInterface = error else {
+                return XCTFail("Expected interface validation after the Testing Mode policy allow.")
+            }
+        }
+    }
+
     func testProcessRunsSystemCurlWithoutNetwork() throws {
         let result = try UplinkProbeProcess().run(arguments: ["--disable", "--version"])
         XCTAssertEqual(result.status, 0)

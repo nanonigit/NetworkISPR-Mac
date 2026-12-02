@@ -176,3 +176,9 @@ FlowDatabaseの個別/一括削除、HAR書き出し、CA証明書書き出し�
 CaptureServiceは通常取得/ヘルパー取得の開始前に`trafficAnalysis`も評価する。オフライン読込を`PCAPAnalysisService`へまとめ、AppModelとファイルオープン経路が共通で使うよう変更。Ask/Denyではバックエンド開始やPCAPファイルアクセスに到達しない。監査のオフライン解析スコープには固定説明を使い、ファイル名・パスを保存しない。
 
 `CaptureServiceTests`と`PCAPTests`: **19件、失敗0**。Ask/Denyでの開始拒否、監査結果、Ask/Deny時に存在しないPCAPより先にポリシー判断となる順序、Allow時の読込を確認。全`swift test`: **186件、失敗0**。`bash Scripts/build-app.sh`、梱包`.app`の`codesign --verify --strict --deep`、Info.plistとlaunchd plistの`plutil -lint`に成功。実画面からの承認操作、実機キャプチャ、実macOS認証は未検証。
+
+## 2026-12-02 Proxy/TLSと疎通検証のPolicy Decision Point
+
+複数の開始前提をSecurity Policy Engineで一括評価し、Ask/Deny時に一部の単発承認を消費しないようにした。同一操作の異なるスコープが重複する要求も拒否する。通常/透過ProxyのTLS復号、透過Proxyのネットワーク共有、秘密鍵付きmitmproxy CAバンドルがない場合の証明書管理を起動前に確認する。公開CA証明書だけが残る部分状態も試験した。USB HTTPS疎通試験は`generateTestEvidence`で制御し、Secure ModeのDenyをインターフェース探索・curl起動より先に返す。
+
+関連テスト: **54件、失敗0**。全`swift test`: **193件、失敗0**。`bash Scripts/build-app.sh`、梱包`.app`の`codesign --verify --strict --deep`、Info.plistとlaunchd plistの`plutil -lint`に成功。TLS実端末の復号、OS管理者認証、管理画面の接続状況表示は未検証。SEC-02に表示文言の更新を記録した。

@@ -506,8 +506,6 @@ public actor MitmproxyService {
     }
 
     public func start(config: MitmproxyConfig) async throws {
-        let operation: SecurityOperation = config.mode == .transparent ? .networkSharing : .tlsDecryption
-        try await securityPolicy.require(operation, scope: "\(config.listenHost):\(config.listenPort)")
         if process?.isRunning == true {
             throw MitmproxyError.alreadyRunning
         }
@@ -517,6 +515,15 @@ public actor MitmproxyService {
         }
 
         let caManager = ProxyCAManager(configDirectory: config.configDirectory)
+        let proxyScope = "\(config.listenHost):\(config.listenPort)"
+        var requirements = [SecurityPolicyRequirement(.tlsDecryption, scope: proxyScope)]
+        if config.mode == .transparent {
+            requirements.append(SecurityPolicyRequirement(.networkSharing, scope: proxyScope))
+        }
+        if caManager.requiresGenerationAuthorization {
+            requirements.append(SecurityPolicyRequirement(.manageCertificates, scope: "CA certificate generation"))
+        }
+        try await securityPolicy.requireAll(requirements)
         try caManager.ensureConfigDirectory()
         let addonURL = config.configDirectory.appendingPathComponent("networkispr_bridge.py")
         try MitmproxyAddonScript.source.write(to: addonURL, atomically: true, encoding: .utf8)

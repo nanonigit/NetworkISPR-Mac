@@ -107,6 +107,63 @@ final class SecurityPolicyTests: XCTestCase {
         XCTAssertEqual(expiredUse, .approvalRequired)
     }
 
+    func testGroupedRequirementsDoNotConsumeSingleUseApprovalUntilAllAreAllowed() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true))
+        let scope = "127.0.0.1:8080"
+        let expiry = Date().addingTimeInterval(60)
+        try await policy.setDisposition(.ask, for: .tlsDecryption, in: .secure)
+        try await policy.setDisposition(.ask, for: .networkSharing, in: .secure)
+        let tlsApproval = try await policy.grantApproval(
+            for: .tlsDecryption,
+            scope: scope,
+            expiresAt: expiry,
+            oneShot: true
+        )
+
+        do {
+            try await policy.requireAll([
+                SecurityPolicyRequirement(.tlsDecryption, scope: scope),
+                SecurityPolicyRequirement(.networkSharing, scope: scope)
+            ])
+            XCTFail("A group must stop while any operation still requires approval.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .networkSharing, scope: scope))
+        }
+        let afterBlockedGroup = await policy.snapshot()
+        XCTAssertTrue(afterBlockedGroup.approvals.contains { $0.id == tlsApproval.id })
+
+        let sharingApproval = try await policy.grantApproval(
+            for: .networkSharing,
+            scope: scope,
+            expiresAt: expiry,
+            oneShot: true
+        )
+        try await policy.requireAll([
+            SecurityPolicyRequirement(.tlsDecryption, scope: scope),
+            SecurityPolicyRequirement(.networkSharing, scope: scope)
+        ])
+
+        let snapshot = await policy.snapshot()
+        XCTAssertFalse(snapshot.approvals.contains { $0.id == tlsApproval.id || $0.id == sharingApproval.id })
+        let finalDecisions = snapshot.auditEvents.suffix(2)
+        XCTAssertEqual(finalDecisions.map(\.operation), [.tlsDecryption, .networkSharing])
+        XCTAssertEqual(finalDecisions.map(\.approvalID), [tlsApproval.id, sharingApproval.id])
+        XCTAssertTrue(finalDecisions.allSatisfy { $0.outcome == .allowed })
+    }
+
+    func testGroupedRequirementsDenyConflictingScopesForOneOperation() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true))
+        do {
+            try await policy.requireAll([
+                SecurityPolicyRequirement(.packetCapture, scope: "en7"),
+                SecurityPolicyRequirement(.packetCapture, scope: "en8")
+            ])
+            XCTFail("Conflicting scopes for the same grouped operation must fail closed.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .packetCapture, scope: "en8"))
+        }
+    }
+
     func testScopedApprovalCanBeReplacedAndRevoked() async throws {
         let policy = SecurityPolicyEngine(
             fileURL: nil,

@@ -77,8 +77,10 @@ public actor CaptureService {
     public func start(interface: String, directory: URL, authorized: Bool) async throws {
         try Task.checkCancellation()
         guard authorized else { throw HelperCaptureError.permissionRequired }
-        try await securityPolicy.require(.packetCapture, scope: interface)
-        try await securityPolicy.require(.trafficAnalysis, scope: interface)
+        try await securityPolicy.requireAll([
+            SecurityPolicyRequirement(.packetCapture, scope: interface),
+            SecurityPolicyRequirement(.trafficAnalysis, scope: interface)
+        ])
         guard !starting, pendingStop == nil else { throw HelperClientError.busy }
         let token = UUID()
         generation = token

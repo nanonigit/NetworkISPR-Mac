@@ -45,6 +45,16 @@ public enum SecurityOperation: String, Codable, CaseIterable, Identifiable, Send
     public var id: String { rawValue }
 }
 
+struct SecurityPolicyRequirement: Sendable {
+    let operation: SecurityOperation
+    let scope: String
+
+    init(_ operation: SecurityOperation, scope: String) {
+        self.operation = operation
+        self.scope = scope
+    }
+}
+
 public enum SecurityPolicyAuditKind: String, Codable, Sendable, Equatable {
     case operationEvaluated
     case profileChanged
@@ -307,6 +317,15 @@ public enum SecurityPolicyDecision: Sendable, Equatable {
     case allowedByApproval(approvalID: String)
     case approvalRequired
     case denied
+}
+
+private struct PendingSecurityPolicyEvaluation {
+    let operation: SecurityOperation
+    let scope: String
+    let profile: SecurityProfile
+    let disposition: SecurityDisposition
+    let decision: SecurityPolicyDecision
+    let approval: SecurityPolicyApproval?
 }
 
 public enum SecurityPolicyError: Error, LocalizedError, Sendable, Equatable {
@@ -623,6 +642,162 @@ public actor SecurityPolicyEngine {
             )
             try persist(updated)
             state = updated
+        }
+    }
+
+    /// Evaluates prerequisites as one unit so a failed start does not consume only part of a one-shot approval set.
+    func requireAll(_ requirements: [SecurityPolicyRequirement], now: Date = Date()) throws {
+        var normalized: [(requirement: SecurityPolicyRequirement, scope: String)] = []
+        var scopeByOperation: [SecurityOperation: String] = [:]
+        for requirement in requirements {
+            let trimmedScope = requirement.scope.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedScope.isEmpty, trimmedScope.count <= 512 else {
+                if requirement.operation == .automaticStopAndRecovery { continue }
+                throw SecurityPolicyError.operationDenied(operation: requirement.operation, scope: "")
+            }
+            let scope = SecurityPolicyScopeNormalizer.normalize(trimmedScope)
+            guard !scope.isEmpty else {
+                if requirement.operation == .automaticStopAndRecovery { continue }
+                throw SecurityPolicyError.operationDenied(operation: requirement.operation, scope: "")
+            }
+            if let existingScope = scopeByOperation[requirement.operation] {
+                guard existingScope == scope else {
+                    throw SecurityPolicyError.operationDenied(operation: requirement.operation, scope: scope)
+                }
+                continue
+            }
+            scopeByOperation[requirement.operation] = scope
+            normalized.append((requirement, scope))
+        }
+        guard !normalized.isEmpty else { return }
+        let onlySafeStopRequirements = normalized.allSatisfy { $0.requirement.operation == .automaticStopAndRecovery }
+
+        let evaluations: [PendingSecurityPolicyEvaluation]
+        do {
+            evaluations = try withLockedState {
+                let profile = state.activeProfile
+                guard !configurationUnreadable else {
+                    return normalized.map { item in
+                        let disposition = state.disposition(for: item.requirement.operation)
+                        return PendingSecurityPolicyEvaluation(
+                            operation: item.requirement.operation,
+                            scope: item.scope,
+                            profile: profile,
+                            disposition: disposition,
+                            decision: item.requirement.operation == .automaticStopAndRecovery ? .allowedByPolicy : .denied,
+                            approval: nil
+                        )
+                    }
+                }
+
+                var results: [PendingSecurityPolicyEvaluation] = []
+                for item in normalized {
+                    let operation = item.requirement.operation
+                    let disposition = state.disposition(for: operation)
+                    let approval = disposition == .ask
+                        ? state.approvals.first(where: {
+                            $0.operation == operation && $0.expiresAt > now && ($0.scope == item.scope || $0.scope == "*")
+                        })
+                        : nil
+                    let decision: SecurityPolicyDecision
+                    switch disposition {
+                    case .allow:
+                        decision = .allowedByPolicy
+                    case .deny:
+                        decision = .denied
+                    case .ask:
+                        if let approval {
+                            decision = .allowedByApproval(approvalID: approval.id)
+                        } else {
+                            decision = .approvalRequired
+                        }
+                    }
+                    results.append(PendingSecurityPolicyEvaluation(
+                        operation: operation,
+                        scope: item.scope,
+                        profile: profile,
+                        disposition: disposition,
+                        decision: decision,
+                        approval: approval
+                    ))
+                }
+
+                let blocked = results.contains { result in
+                    switch result.decision {
+                    case .approvalRequired, .denied: true
+                    case .allowedByPolicy, .allowedByApproval: false
+                    }
+                }
+                var updated = state
+                if !blocked {
+                    let consumedIDs = Set(results.compactMap { result in
+                        result.approval?.oneShot == true ? result.approval?.id : nil
+                    })
+                    updated.approvals.removeAll { consumedIDs.contains($0.id) }
+                }
+                if updated.auditLoggingEnabled {
+                    for result in results {
+                        let outcome: SecurityPolicyAuditOutcome
+                        let approvalID: String?
+                        switch result.decision {
+                        case .allowedByPolicy:
+                            outcome = .allowed
+                            approvalID = nil
+                        case .allowedByApproval(let id):
+                            outcome = .allowed
+                            approvalID = id
+                        case .approvalRequired:
+                            outcome = .approvalRequired
+                            approvalID = nil
+                        case .denied:
+                            outcome = .denied
+                            approvalID = nil
+                        }
+                        Self.appendAuditEvent(
+                            SecurityPolicyAuditEvent(
+                                timestamp: now,
+                                kind: .operationEvaluated,
+                                operation: result.operation,
+                                scope: result.scope,
+                                profile: result.profile,
+                                disposition: result.disposition,
+                                outcome: outcome,
+                                approvalID: approvalID,
+                                approvalExpiresAt: result.approval?.expiresAt,
+                                approvalOneShot: result.approval?.oneShot
+                            ),
+                            to: &updated
+                        )
+                    }
+                }
+                if updated != state {
+                    do {
+                        try persist(updated)
+                        state = updated
+                    } catch {
+                        if !onlySafeStopRequirements {
+                            throw error
+                        }
+                    }
+                }
+                return results
+            }
+        } catch {
+            if onlySafeStopRequirements { return }
+            throw error
+        }
+
+        if let denied = evaluations.first(where: {
+            if case .denied = $0.decision { return true }
+            return false
+        }) {
+            throw SecurityPolicyError.operationDenied(operation: denied.operation, scope: denied.scope)
+        }
+        if let required = evaluations.first(where: {
+            if case .approvalRequired = $0.decision { return true }
+            return false
+        }) {
+            throw SecurityPolicyError.approvalRequired(operation: required.operation, scope: required.scope)
         }
     }
 

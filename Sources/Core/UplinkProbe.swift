@@ -71,7 +71,11 @@ struct UplinkProbeRequest: Sendable {
 
 public enum UplinkProbe {
     /// Explicit user action only. Does not modify any network setting or persist addresses or response data.
-    public static func verify(interfaceName: String) async throws -> UplinkProbeEvidence {
+    public static func verify(
+        interfaceName: String,
+        securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+    ) async throws -> UplinkProbeEvidence {
+        try await securityPolicy.require(.generateTestEvidence, scope: "USB uplink HTTPS verification")
         let snapshot = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
         guard let interface = snapshot.iPhoneCandidates.first(where: { $0.name == interfaceName }) else {
             throw UplinkProbeError.invalidInterface
