@@ -112,6 +112,7 @@ public actor FlowDatabase {
         }
         return try FlowDatabase(fileURL: fileURL, payloadKey: nil,
                                 keyStore: KeychainFlowPayloadKeyStore(accessGroup: accessGroup),
+                                requireManagedProtection: true,
                                 securityPolicy: securityPolicy)
     }
 
@@ -121,6 +122,7 @@ public actor FlowDatabase {
         retentionDays: Int = 30,
         payloadKey: SymmetricKey? = nil,
         keyStore: (any FlowPayloadKeyStoring)?,
+        requireManagedProtection: Bool = false,
         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) throws {
         self.fileURL = fileURL
@@ -162,7 +164,8 @@ public actor FlowDatabase {
         let connection = ConnectionBox(opened)
         if fileURL != nil { try Self.protectSQLiteFiles(at: path) }
         self.payloadKey = try Self.configureAndMigrate(
-            db: opened, isFileBacked: fileURL != nil, payloadKey: payloadKey, keyStore: keyStore
+            db: opened, isFileBacked: fileURL != nil, payloadKey: payloadKey, keyStore: keyStore,
+            requireManagedProtection: requireManagedProtection
         )
         self.connection = connection
     }
@@ -595,7 +598,8 @@ public actor FlowDatabase {
     private static let protectionVerifier = Data("NetworkISPR Flow Payload v1".utf8)
 
     private static func configurePayloadProtection(
-        db: OpaquePointer, explicitKey: SymmetricKey?, keyStore: (any FlowPayloadKeyStoring)?
+        db: OpaquePointer, explicitKey: SymmetricKey?, keyStore: (any FlowPayloadKeyStoring)?,
+        requireManagedProtection: Bool
     ) throws -> SymmetricKey? {
         let schemaSQL = """
         SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'flow_payload_protection'),
@@ -634,6 +638,9 @@ public actor FlowDatabase {
         }
 
         if state.hasSchema {
+            guard !requireManagedProtection else {
+                throw FlowDatabaseError.payloadProtection("The selected database is plaintext. Copy it to a new encrypted database first.")
+            }
             guard explicitKey == nil else {
                 throw FlowDatabaseError.payloadProtection("Encryption can only be enabled for a new database.")
             }
@@ -760,7 +767,8 @@ public actor FlowDatabase {
     }
 
     private static func configureAndMigrate(
-        db: OpaquePointer, isFileBacked: Bool, payloadKey: SymmetricKey?, keyStore: (any FlowPayloadKeyStoring)?
+        db: OpaquePointer, isFileBacked: Bool, payloadKey: SymmetricKey?, keyStore: (any FlowPayloadKeyStoring)?,
+        requireManagedProtection: Bool
     ) throws -> SymmetricKey? {
         try exec(db: db, sql: "PRAGMA foreign_keys = ON;")
         if isFileBacked {
@@ -769,7 +777,9 @@ public actor FlowDatabase {
         }
         try exec(db: db, sql: "BEGIN IMMEDIATE;")
         do {
-            let key = try configurePayloadProtection(db: db, explicitKey: payloadKey, keyStore: keyStore)
+            let key = try configurePayloadProtection(
+                db: db, explicitKey: payloadKey, keyStore: keyStore, requireManagedProtection: requireManagedProtection
+            )
             try migrateSchema(db: db)
             try exec(db: db, sql: "COMMIT;")
             return key

@@ -137,7 +137,9 @@ final class AppModel {
         from: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("rules.json")
     )
     private var flowDatabase: FlowDatabase?
+    private var flowDatabaseOpening: Task<FlowDatabase, Error>?
     private var mitmproxyService: MitmproxyService?
+    private var proxyStartRequest: UUID?
 
     // MARK: - Phase 4 & 7: Repeater, Intruder & Active Scanner
     var repeaterHistory: [RepeaterHistoryEntry] = []
@@ -356,7 +358,7 @@ final class AppModel {
 
     func testMCPJSONRPC(_ line: String) async -> String? {
         do {
-            let (db, _) = try ensureFlowServices()
+            let (db, _) = try await ensureFlowServices()
             let profiles = baselineProfiles
             let server = MCPServer(
                 database: db,
@@ -398,13 +400,33 @@ final class AppModel {
         }
     }
 
-    private func ensureFlowServices() throws -> (FlowDatabase, MitmproxyService) {
+    private func ensureFlowServices() async throws -> (FlowDatabase, MitmproxyService) {
         if let db = flowDatabase, let service = mitmproxyService {
             return (db, service)
         }
-        let dbURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("NetworkISPR Mac/flows.sqlite")
-        let db = try FlowDatabase(fileURL: dbURL, securityPolicy: securityPolicy)
+        let opening: Task<FlowDatabase, Error>
+        let ownsOpening: Bool
+        if let flowDatabaseOpening {
+            opening = flowDatabaseOpening
+            ownsOpening = false
+        } else {
+            let configuration = try FlowStorageConfiguration()
+            let policy = securityPolicy
+            opening = Task.detached(priority: .userInitiated) {
+                try configuration.open(securityPolicy: policy)
+            }
+            flowDatabaseOpening = opening
+            ownsOpening = true
+        }
+        let db: FlowDatabase
+        do {
+            db = try await opening.value
+        } catch {
+            if ownsOpening { flowDatabaseOpening = nil }
+            throw error
+        }
+        if let service = mitmproxyService { return (db, service) }
+        flowDatabaseOpening = nil
         let service = MitmproxyService(database: db, securityPolicy: securityPolicy)
         self.flowDatabase = db
         self.mitmproxyService = service
@@ -413,7 +435,7 @@ final class AppModel {
 
     func refreshFlows() async {
         do {
-            let (db, service) = try ensureFlowServices()
+            let (db, service) = try await ensureFlowServices()
             let query = FlowQuery(
                 searchText: flowSearchText,
                 webSocketOnly: flowWebSocketOnly,
@@ -429,8 +451,13 @@ final class AppModel {
     }
 
     func startProxy() async {
+        guard proxyStartRequest == nil else { return }
+        let request = UUID()
+        proxyStartRequest = request
+        defer { if proxyStartRequest == request { proxyStartRequest = nil } }
         do {
-            let (_, service) = try ensureFlowServices()
+            let (_, service) = try await ensureFlowServices()
+            guard proxyStartRequest == request, !Task.isCancelled else { return }
             let config = MitmproxyConfig(
                 mode: proxyMode,
                 listenHost: proxyListenHost,
@@ -444,6 +471,7 @@ final class AppModel {
     }
 
     func stopProxy() async {
+        proxyStartRequest = nil
         if let service = mitmproxyService {
             await service.stop()
             await refreshFlows()
@@ -465,7 +493,7 @@ final class AppModel {
 
     func clearFlows() async {
         do {
-            let (db, _) = try ensureFlowServices()
+            let (db, _) = try await ensureFlowServices()
             try await db.deleteAllFlows()
             await refreshFlows()
         } catch {
@@ -486,7 +514,7 @@ final class AppModel {
             guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
             do {
                 let imported = try await HARCodec.importHAR(from: url, securityPolicy: securityPolicy)
-                let (db, _) = try ensureFlowServices()
+                let (db, _) = try await ensureFlowServices()
                 try await db.upsertBatch(imported)
                 await refreshFlows()
             } catch let error as SecurityPolicyError {

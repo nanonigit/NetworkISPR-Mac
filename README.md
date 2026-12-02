@@ -33,7 +33,7 @@ The three use cases are IoT black-box investigation, AI-assisted development/sec
 
 ### Honest status & remaining verification (Batch B8)
 
-The development build passed **202 unit tests** and the `.app` bundle builds locally. The current development slice is the administrator-controlled Security Policy Foundation. SQLite traffic storage restricts file access to the owner. The storage API supports encrypted headers, bodies, and WebSocket previews in new databases supplied with a key. A managed storage API can keep keys in the macOS data protection keychain. The storage API can copy existing data to a separate encrypted database while retaining the original. Enabling this in the app and MCP CLI still requires verification of key sharing between signed binaries and a product migration flow. See the [Feature Completion Matrix](Docs/FEATURE_COMPLETION_MATRIX.md) for acceptance evidence and remaining implementation, including Gateway Only and Intercept startup from the dashboard, traffic baseline comparisons, and encryption of sensitive stored data. The app and MCP command line tool use the shared audit recording setting and report write failures. MCP audit retention and deletion still need integration. Hardware and distribution checks also remain.
+The development build passed **202 unit tests** and the `.app` bundle builds locally. The current development slice is the administrator-controlled Security Policy Foundation. SQLite traffic storage restricts file access to the owner. The storage API supports encrypted headers, bodies, and WebSocket previews in new databases supplied with a key. A managed storage API can keep keys in the macOS data protection keychain. The storage API can copy existing data to a separate encrypted database while retaining the original. For signed builds configured with a shared entitlement, the app and MCP CLI can select the same encrypted database via launch settings. Key sharing between signed binaries remains unverified. See the [Feature Completion Matrix](Docs/FEATURE_COMPLETION_MATRIX.md) for acceptance evidence and remaining implementation, including Gateway Only and Intercept startup from the dashboard, traffic baseline comparisons, and encryption of sensitive stored data. The app and MCP command line tool use the shared audit recording setting and report write failures. MCP audit retention and deletion still need integration. Hardware and distribution checks also remain.
 - `BLK-01` / `BLK-03`: Developer ID signing, privileged helper SMAppService installation, and notarized distribution are pending signing credentials.
 - `BLK-02`: End-to-end live hardware verification (`Authorized test device → Mac Wi-Fi AP → iPhone USB`, IPv6 bypass & DoH/DoT checks) is pending.
 - `BLK-04`: Local `mitmdump` smoke tests cover HTTP/Rewrite, HTTPS decryption, WebSocket capture, and CA generation. Testing HTTPS/WebSocket from an authorized device through the Mac Wi-Fi AP remains.
@@ -69,3 +69,12 @@ Most project specifications are currently in Japanese. The user guides and selec
 - [UI research](Docs/UI_DESIGN.md), [app icon](Docs/APP_ICON.md)
 
 README.md and README.ja.md are maintained together as part of the development rules.
+
+### Encrypted database selection and migration
+
+A signed build whose app and MCP executable are both entitled to the same data protection keychain access group accepts these launch variables:
+
+- `NETWORKISPR_FLOW_DB` selects the database. Use the same absolute path for both processes.
+- `NETWORKISPR_FLOW_KEYCHAIN_GROUP` selects the authorized group. With it set, normal startup rejects a plaintext database.
+
+For a legacy database, stop capture and run `NetworkISPRMCP --copy-to-encrypted /absolute/new.sqlite` with both variables set and `NETWORKISPR_FLOW_DB` pointing to the existing database. The copy uses the export policy scope `encrypted flow database copy`. After success, relaunch both processes with `NETWORKISPR_FLOW_DB` pointing to the new copy. The existing database remains at its original path. The development build does not include a shared Keychain entitlement.

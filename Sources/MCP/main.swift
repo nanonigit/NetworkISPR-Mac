@@ -5,9 +5,6 @@ import NetworkISPRCore
 struct NetworkISPRMCPMain {
     static func main() async {
         let env = ProcessInfo.processInfo.environment
-        let dbPath = env["NETWORKISPR_FLOW_DB"]
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("NetworkISPR Mac/flows.sqlite").path
         let auditPath = env["NETWORKISPR_MCP_AUDIT_LOG"]
             ?? ProxyCAManager.defaultConfigDirectory().appendingPathComponent("mcp_audit.jsonl").path
         let baselinesPath = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("baselines.json")
@@ -21,8 +18,32 @@ struct NetworkISPRMCPMain {
         }
 
         do {
+            let arguments = Array(CommandLine.arguments.dropFirst())
+            if arguments == ["--help"] {
+                stderrWrite("Usage: NetworkISPRMCP [--copy-to-encrypted /absolute/destination.sqlite]\n")
+                return
+            }
             let securityPolicy = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
-            let db = try FlowDatabase(fileURL: URL(fileURLWithPath: dbPath), securityPolicy: securityPolicy)
+            let storage = try FlowStorageConfiguration(environment: env)
+            if !arguments.isEmpty {
+                guard arguments.count == 2, arguments[0] == "--copy-to-encrypted",
+                      arguments[1].hasPrefix("/") else {
+                    throw FlowDatabaseError.payloadProtection("Use --copy-to-encrypted /absolute/destination.sqlite or --help.")
+                }
+                guard let group = storage.keychainAccessGroup else {
+                    throw FlowDatabaseError.payloadProtection("Set NETWORKISPR_FLOW_KEYCHAIN_GROUP to the signed access group.")
+                }
+                guard FileManager.default.fileExists(atPath: storage.databaseURL.path) else {
+                    throw FlowDatabaseError.openFailed("The source database does not exist.")
+                }
+                let source = try FlowDatabase(fileURL: storage.databaseURL, securityPolicy: securityPolicy)
+                let count = try await source.copyToManagedDatabase(
+                    at: URL(fileURLWithPath: arguments[1]), accessGroup: group
+                )
+                stderrWrite("[NetworkISPRMCP] Copied \(count) flows to the encrypted database.\n")
+                return
+            }
+            let db = try storage.open(securityPolicy: securityPolicy)
             let gov = MCPGovernanceStore(
                 auditLogURL: URL(fileURLWithPath: auditPath),
                 securityPolicy: securityPolicy,
@@ -35,7 +56,7 @@ struct NetworkISPRMCPMain {
                 securityPolicy: securityPolicy
             )
 
-            stderrWrite("[NetworkISPRMCP] ready (db=\(dbPath), session=\(sessionID))\n")
+            stderrWrite("[NetworkISPRMCP] ready (db=\(storage.databaseURL.path), session=\(sessionID))\n")
             while let line = Swift.readLine(strippingNewline: true) {
                 if let response = await server.handleJSONRPCLine(
                     line,

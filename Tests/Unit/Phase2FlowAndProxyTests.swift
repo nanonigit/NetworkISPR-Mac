@@ -138,7 +138,22 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let openedWithStore = try FlowDatabase(fileURL: legacyURL, keyStore: store)
         let savedLegacy = try await openedWithStore.fetchFlow(id: flow.id)
         XCTAssertEqual(savedLegacy?.requestBody, flow.requestBody)
+        XCTAssertThrowsError(try FlowDatabase(fileURL: legacyURL, keyStore: store, requireManagedProtection: true))
         XCTAssertEqual(store.keyCount, 1)
+    }
+
+    func testFlowStorageLaunchConfigurationRejectsInvalidOverrides() throws {
+        let defaults = try FlowStorageConfiguration(environment: [:])
+        XCTAssertTrue(defaults.databaseURL.path.hasSuffix("/NetworkISPR Mac/flows.sqlite"))
+        XCTAssertNil(defaults.keychainAccessGroup)
+        let configured = try FlowStorageConfiguration(environment: [
+            "NETWORKISPR_FLOW_DB": "/tmp/flows-encrypted.sqlite",
+            "NETWORKISPR_FLOW_KEYCHAIN_GROUP": "TEAMID.example.flows"
+        ])
+        XCTAssertEqual(configured.databaseURL.path, "/tmp/flows-encrypted.sqlite")
+        XCTAssertEqual(configured.keychainAccessGroup, "TEAMID.example.flows")
+        XCTAssertThrowsError(try FlowStorageConfiguration(environment: ["NETWORKISPR_FLOW_DB": ""]))
+        XCTAssertThrowsError(try FlowStorageConfiguration(environment: ["NETWORKISPR_FLOW_KEYCHAIN_GROUP": " "]))
     }
 
     private func writeManagedFlow(_ flow: HTTPFlow, to url: URL, store: TestFlowPayloadKeyStore) async throws {
