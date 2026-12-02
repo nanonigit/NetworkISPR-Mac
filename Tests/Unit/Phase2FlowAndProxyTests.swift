@@ -62,7 +62,8 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         }
 
         // Reopen from disk to verify persistence across restarts
-        let reopened = try FlowDatabase(fileURL: dbURL)
+        let deletionPolicy = try await policyAllowing(.deleteTrafficData)
+        let reopened = try FlowDatabase(fileURL: dbURL, securityPolicy: deletionPolicy)
         let all = try await reopened.fetchFlows()
         XCTAssertEqual(all.count, 2)
         XCTAssertEqual(all.first?.id, "flow-ws-1") // sorted newest first
@@ -110,7 +111,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(remaining.map(\.id), ["fresh"])
     }
 
-    func testHARExportMasksSecretsAndRoundTrips() throws {
+    func testHARExportMasksSecretsAndRoundTrips() async throws {
         let flow = HTTPFlow(
             id: "har-flow-1",
             startedAt: Date(timeIntervalSince1970: 1_700_000_500),
@@ -136,7 +137,12 @@ final class Phase2FlowAndProxyTests: XCTestCase {
             tlsState: .decrypted(alpn: "h2", tlsVersion: "TLSv1.3")
         )
 
-        let maskedHAR = try HARCodec.exportHAR(flows: [flow], maskSensitive: true)
+        let exportPolicy = try await policyAllowing(.exportTrafficData)
+        let maskedHAR = try HARCodec.exportHAR(
+            flows: [flow],
+            securityPolicy: exportPolicy,
+            maskSensitive: true
+        )
         let harString = try XCTUnwrap(String(data: maskedHAR, encoding: .utf8))
         XCTAssertFalse(harString.contains("top-secret-token"))
         XCTAssertFalse(harString.contains("secret123"))
@@ -156,7 +162,19 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(roundTripped.tlsState, .decrypted(alpn: "h2", tlsVersion: "TLSv1.3"))
     }
 
-    func testProxyCAManagerInspectsAndExportsCertificate() throws {
+    func testHARExportRequiresPolicyApprovalBeforeProducingData() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        do {
+            _ = try HARCodec.exportHAR(flows: [], securityPolicy: policy)
+            XCTFail("HAR export should require policy approval by default.")
+        } catch SecurityPolicyError.approvalRequired(let operation, _) {
+            XCTAssertEqual(operation, .exportTrafficData)
+        }
+        let audit = await policy.snapshot().auditEvents
+        XCTAssertEqual(audit.last?.outcome, .approvalRequired)
+    }
+
+    func testProxyCAManagerInspectsAndExportsCertificate() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -177,9 +195,66 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertNotNil(status.sha256Fingerprint)
         XCTAssertEqual(status.sha256Fingerprint?.split(separator: ":").count, 32)
 
+        let policy = try await policyAllowing(.manageCertificates)
         let exportedURL = dir.appendingPathComponent("exported-ca.pem")
-        try manager.exportCertificate(to: exportedURL)
+        try manager.exportCertificate(to: exportedURL, securityPolicy: policy)
         XCTAssertEqual(try Data(contentsOf: exportedURL), Data(fakePEM.utf8))
+    }
+
+    func testProxyCAManagerDoesNotExportCertificateWhenPolicyRequiresApproval() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let manager = ProxyCAManager(configDirectory: dir)
+        try manager.ensureConfigDirectory()
+        try Data("certificate".utf8).write(to: manager.certificatePEMURL)
+        let exportedURL = dir.appendingPathComponent("exported-ca.pem")
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+
+        do {
+            try manager.exportCertificate(to: exportedURL, securityPolicy: policy)
+            XCTFail("Certificate export should require policy approval by default.")
+        } catch SecurityPolicyError.approvalRequired(let operation, _) {
+            XCTAssertEqual(operation, .manageCertificates)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: exportedURL.path))
+    }
+
+    func testFlowDeletionIsControlledByPolicy() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        let db = try FlowDatabase(fileURL: nil, securityPolicy: policy)
+        let flow = HTTPFlow(
+            id: "delete-policy-flow",
+            startedAt: Date(),
+            method: "GET",
+            scheme: "https",
+            host: "device.example.test",
+            port: 443,
+            path: "/"
+        )
+        try await db.upsert(flow)
+
+        do {
+            try await db.deleteAllFlows()
+            XCTFail("Flow deletion should require policy approval by default.")
+        } catch SecurityPolicyError.approvalRequired(let operation, _) {
+            XCTAssertEqual(operation, .deleteTrafficData)
+        }
+        let afterApprovalRequired = try await db.statistics()
+        XCTAssertEqual(afterApprovalRequired.flowCount, 1)
+
+        try await policy.setDisposition(.deny, for: .deleteTrafficData, in: .secure)
+        do {
+            try await db.deleteFlow(id: flow.id)
+            XCTFail("A denied deletion must not modify flow data.")
+        } catch SecurityPolicyError.operationDenied(let operation, _) {
+            XCTAssertEqual(operation, .deleteTrafficData)
+        }
+        let afterDenied = try await db.statistics()
+        XCTAssertEqual(afterDenied.flowCount, 1)
+        let outcomes = await policy.snapshot().auditEvents.compactMap { event in
+            event.operation == .deleteTrafficData ? event.outcome : nil
+        }
+        XCTAssertEqual(outcomes, [.approvalRequired, .denied])
     }
 
     func testMitmproxyServiceIngestsFlowWebSocketAndTLSFailureEvents() async throws {
@@ -217,5 +292,11 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         } catch MitmproxyError.binaryNotFound {
             // Expected
         }
+    }
+
+    private func policyAllowing(_ operation: SecurityOperation) async throws -> SecurityPolicyEngine {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        try await policy.setDisposition(.allow, for: operation, in: .secure)
+        return policy
     }
 }
