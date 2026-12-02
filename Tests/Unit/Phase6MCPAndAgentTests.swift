@@ -254,6 +254,11 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         let now = Date()
         _ = await gov.grantUnmaskApproval(sessionID: "sess-1", flowID: "flow-A", ttlSeconds: 60, oneShot: true, now: now)
 
+        let claimedSession = #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_flow_body","arguments":{"flow_id":"flow-A","side":"response","unmask":true,"session_id":"sess-1"}}}"#
+        let spoofed = await server.handleJSONRPCLine(claimedSession, sessionID: "different-session", now: now)
+        XCTAssertTrue(spoofed?.contains("approval_required") == true)
+        XCTAssertFalse(spoofed?.contains("SECRET_A_999") == true)
+
         // 4. Different flow-B in the SAME session MUST still be denied!
         let unmaskBReq = #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_flow_body","arguments":{"flow_id":"flow-B","side":"response","unmask":true}}}"#
         let rawDeniedB = await server.handleJSONRPCLine(unmaskBReq, sessionID: "sess-1", now: now)

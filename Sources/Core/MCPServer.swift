@@ -104,12 +104,15 @@ public actor MCPServer {
             ]
             return encodeJSONRPCResult(id: id, result: result)
 
+        case "ping":
+            return encodeJSONRPCResult(id: id, result: [:])
+
         case "tools/list":
             let tools: [[String: Any]] = Self.toolCatalog.map { t in
                 [
                     "name": t.name,
                     "description": t.description,
-                    "inputSchema": ["type": "object", "properties": [String: Any]()]
+                    "inputSchema": Self.inputSchema(for: t.name)
                 ]
             }
             return encodeJSONRPCResult(id: id, result: ["tools": tools])
@@ -119,11 +122,10 @@ public actor MCPServer {
                 return encodeJSONRPCError(id: id, code: -32602, message: "Missing tool name")
             }
             let args = params["arguments"] as? [String: Any] ?? [:]
-            let effectiveSession = (args["session_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? sessionID
             let callPayload = await dispatchTool(
                 name: toolName,
                 arguments: args,
-                sessionID: effectiveSession,
+                sessionID: sessionID,
                 now: now,
                 stderrLogger: stderrLogger
             )
@@ -133,6 +135,31 @@ public actor MCPServer {
             stderrLogger("[NetworkISPR-MCP] Unknown method: \(method)\n")
             return encodeJSONRPCError(id: id, code: -32601, message: "Method not found: \(method)")
         }
+    }
+
+    private static func inputSchema(for tool: String) -> [String: Any] {
+        var properties: [String: Any] = [:]
+        var required: [String] = []
+        switch tool {
+        case "list_flows":
+            properties["search"] = ["type": "string", "description": "Search stored flow metadata."]
+            properties["limit"] = ["type": "integer", "minimum": 1, "maximum": 200, "default": 50]
+        case "get_flow_summary", "get_flow_body":
+            properties["flow_id"] = ["type": "string", "minLength": 1]
+            required = ["flow_id"]
+            if tool == "get_flow_body" {
+                properties["side"] = ["type": "string", "enum": ["request", "response"], "default": "response"]
+                properties["max_bytes"] = ["type": "integer", "minimum": 128, "maximum": Self.hardBodyByteLimit]
+                properties["unmask"] = ["type": "boolean", "default": false]
+            }
+        case "check_device_baseline":
+            properties["device_id"] = ["type": "string", "description": "Saved device identifier.", "default": "ALL"]
+        default:
+            break
+        }
+        var schema: [String: Any] = ["type": "object", "properties": properties]
+        if !required.isEmpty { schema["required"] = required }
+        return schema
     }
 
     private static func metadataURL(_ raw: String) -> String {
