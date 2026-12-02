@@ -1,0 +1,250 @@
+import Foundation
+
+public struct HTTPHeader: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public var id: String { "\(name.lowercased()):\(value)" }
+    public let name: String
+    public let value: String
+
+    public init(name: String, value: String) {
+        self.name = name
+        self.value = value
+    }
+}
+
+public enum WebSocketDirection: String, Codable, Sendable {
+    case clientToServer = "client_to_server"
+    case serverToClient = "server_to_client"
+}
+
+public enum WebSocketOpcode: String, Codable, Sendable {
+    case text, binary, ping, pong, close, continuation, unknown
+}
+
+public struct WebSocketFrameRecord: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let flowID: String
+    public let direction: WebSocketDirection
+    public let opcode: WebSocketOpcode
+    public let payloadPreview: String
+    public let byteCount: Int
+    public let timestamp: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        flowID: String,
+        direction: WebSocketDirection,
+        opcode: WebSocketOpcode,
+        payloadPreview: String,
+        byteCount: Int,
+        timestamp: Date = Date()
+    ) {
+        self.id = id
+        self.flowID = flowID
+        self.direction = direction
+        self.opcode = opcode
+        self.payloadPreview = payloadPreview
+        self.byteCount = byteCount
+        self.timestamp = timestamp
+    }
+}
+
+public enum TLSInspectionState: Codable, Sendable, Equatable {
+    case plaintext
+    case decrypted(alpn: String?, tlsVersion: String?)
+    case passthrough(reason: String)
+    case failed(reason: String)
+
+    public var isEncrypted: Bool {
+        if case .plaintext = self { return false }
+        return true
+    }
+
+    public var isDecrypted: Bool {
+        if case .decrypted = self { return true }
+        return false
+    }
+
+    public var label: String {
+        switch self {
+        case .plaintext:
+            return "Plaintext"
+        case .decrypted(let alpn, let version):
+            let parts = [version, alpn].compactMap { $0 }.filter { !$0.isEmpty }
+            return parts.isEmpty ? "TLS Decrypted" : "TLS (\(parts.joined(separator: "/")))"
+        case .passthrough(let reason):
+            return reason.isEmpty ? "TLS Passthrough" : "Passthrough: \(reason)"
+        case .failed(let reason):
+            return reason.isEmpty ? "TLS Failed" : "TLS Failed: \(reason)"
+        }
+    }
+}
+
+public struct HTTPFlow: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let startedAt: Date
+    public let durationMs: Double
+    public let method: String
+    public let scheme: String
+    public let host: String
+    public let port: Int
+    public let path: String
+    public let httpVersion: String
+    public let clientAddress: String?
+    public let serverAddress: String?
+    public let requestHeaders: [HTTPHeader]
+    public let requestBody: Data
+    public let statusCode: Int?
+    public let reasonPhrase: String?
+    public let responseHeaders: [HTTPHeader]
+    public let responseBody: Data
+    public let tlsState: TLSInspectionState
+    public let webSocketFrames: [WebSocketFrameRecord]
+    public let tags: [String]
+    public let note: String?
+
+    public init(
+        id: String = UUID().uuidString,
+        startedAt: Date = Date(),
+        durationMs: Double = 0,
+        method: String,
+        scheme: String,
+        host: String,
+        port: Int,
+        path: String,
+        httpVersion: String = "HTTP/1.1",
+        clientAddress: String? = nil,
+        serverAddress: String? = nil,
+        requestHeaders: [HTTPHeader] = [],
+        requestBody: Data = Data(),
+        statusCode: Int? = nil,
+        reasonPhrase: String? = nil,
+        responseHeaders: [HTTPHeader] = [],
+        responseBody: Data = Data(),
+        tlsState: TLSInspectionState = .plaintext,
+        webSocketFrames: [WebSocketFrameRecord] = [],
+        tags: [String] = [],
+        note: String? = nil
+    ) {
+        self.id = id
+        self.startedAt = startedAt
+        self.durationMs = max(0, durationMs)
+        self.method = method
+        self.scheme = scheme
+        self.host = host
+        self.port = port
+        self.path = path.isEmpty ? "/" : path
+        self.httpVersion = httpVersion
+        self.clientAddress = clientAddress
+        self.serverAddress = serverAddress
+        self.requestHeaders = requestHeaders
+        self.requestBody = requestBody
+        self.statusCode = statusCode
+        self.reasonPhrase = reasonPhrase
+        self.responseHeaders = responseHeaders
+        self.responseBody = responseBody
+        self.tlsState = tlsState
+        self.webSocketFrames = webSocketFrames
+        self.tags = tags
+        self.note = note
+    }
+
+    public var urlString: String {
+        let isDefaultPort = (scheme == "http" && port == 80) || (scheme == "https" && port == 443)
+            || (scheme == "ws" && port == 80) || (scheme == "wss" && port == 443)
+        let hostPort = isDefaultPort ? host : "\(host):\(port)"
+        return "\(scheme)://\(hostPort)\(path)"
+    }
+
+    public var isWebSocket: Bool {
+        scheme == "ws" || scheme == "wss" || statusCode == 101 || !webSocketFrames.isEmpty
+    }
+
+    public var requestContentType: String? {
+        requestHeaders.first { $0.name.caseInsensitiveCompare("Content-Type") == .orderedSame }?.value
+    }
+
+    public var responseContentType: String? {
+        responseHeaders.first { $0.name.caseInsensitiveCompare("Content-Type") == .orderedSame }?.value
+    }
+
+    public var requestBodyPreview: String {
+        Self.decodeBodyPreview(requestBody)
+    }
+
+    public var responseBodyPreview: String {
+        Self.decodeBodyPreview(responseBody)
+    }
+
+    public func curlCommand(maskSensitive: Bool = false) -> String {
+        var parts = ["curl", "-X", Self.shellQuote(method)]
+        let headers = maskSensitive ? SensitiveDataMasker.maskHeaders(requestHeaders) : requestHeaders
+        for header in headers {
+            if header.name.caseInsensitiveCompare("Host") == .orderedSame
+                || header.name.caseInsensitiveCompare("Content-Length") == .orderedSame {
+                continue
+            }
+            parts.append("-H")
+            parts.append(Self.shellQuote("\(header.name): \(header.value)"))
+        }
+        if !requestBody.isEmpty, let body = String(data: requestBody, encoding: .utf8) {
+            let safeBody = maskSensitive ? SensitiveDataMasker.maskText(body) : body
+            parts.append("--data-raw")
+            parts.append(Self.shellQuote(safeBody))
+        }
+        parts.append(Self.shellQuote(urlString))
+        return parts.joined(separator: " ")
+    }
+
+    private static func shellQuote(_ value: String) -> String {
+        "'\(value.replacingOccurrences(of: "'", with: "'\\''"))'"
+    }
+
+    private static func decodeBodyPreview(_ data: Data, maxBytes: Int = 65_536) -> String {
+        guard !data.isEmpty else { return "" }
+        let slice = data.prefix(maxBytes)
+        if let text = String(data: slice, encoding: .utf8) {
+            return data.count > maxBytes ? text + "\n... (\(data.count) bytes total)" : text
+        }
+        return "<binary \(data.count) bytes>"
+    }
+}
+
+public enum SensitiveDataMasker {
+    private static let sensitiveHeaderNames: Set<String> = [
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "set-cookie",
+        "x-api-key",
+        "x-auth-token",
+        "x-access-token",
+        "x-csrf-token",
+        "api-key"
+    ]
+
+    public static let redactedPlaceholder = "[REDACTED]"
+
+    public static func maskHeaders(_ headers: [HTTPHeader]) -> [HTTPHeader] {
+        headers.map { header in
+            if sensitiveHeaderNames.contains(header.name.lowercased()) {
+                return HTTPHeader(name: header.name, value: redactedPlaceholder)
+            }
+            return HTTPHeader(name: header.name, value: maskText(header.value))
+        }
+    }
+
+    public static func maskText(_ input: String) -> String {
+        var result = input
+        let patterns = [
+            #"(?i)(Bearer\s+)[A-Za-z0-9\-._~+/]+=*"#,
+            #"(?i)((?:api[_-]?key|token|secret|password)["']?\s*[=:]\s*["']?)[^\s&"',;}]+"#
+        ]
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                let range = NSRange(result.startIndex..<result.endIndex, in: result)
+                result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: "$1\(redactedPlaceholder)")
+            }
+        }
+        return result
+    }
+}

@@ -1,0 +1,179 @@
+import XCTest
+@testable import NetworkISPRCore
+
+private actor MockHTTPTransport: HTTPTransport {
+    var received: [HTTPExecutionRequest] = []
+    var delayMs: UInt64 = 0
+
+    init(delayMs: UInt64 = 0) {
+        self.delayMs = delayMs
+    }
+
+    func send(_ request: HTTPExecutionRequest) async throws -> HTTPExecutionResponse {
+        if delayMs > 0 {
+            try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
+        }
+        received.append(request)
+        return HTTPExecutionResponse(
+            statusCode: 200,
+            headers: [HTTPHeader(name: "X-Echo", value: request.urlString)],
+            body: Data("echo:\(request.urlString)".utf8),
+            durationMs: 3.5
+        )
+    }
+
+    func recordedCount() -> Int { received.count }
+    func recordedURLs() -> [String] { received.map(\.urlString) }
+}
+
+final class Phase4SecurityToolsTests: XCTestCase {
+    func testDecoderRoundTripsAndJWTInspect() throws {
+        let original = "hello world & <test>=1"
+        let urlEnc = try TransformCodec.apply(.urlEncode, to: original)
+        XCTAssertEqual(try TransformCodec.apply(.urlDecode, to: urlEnc), original)
+
+        let b64 = try TransformCodec.apply(.base64Encode, to: original)
+        XCTAssertEqual(try TransformCodec.apply(.base64Decode, to: b64), original)
+
+        let hex = try TransformCodec.apply(.hexEncode, to: "ABC")
+        XCTAssertEqual(hex, "414243")
+        XCTAssertEqual(try TransformCodec.apply(.hexDecode, to: hex), "ABC")
+
+        let html = try TransformCodec.apply(.htmlEncode, to: "<a & 'b'>")
+        XCTAssertEqual(html, "&lt;a &amp; &#39;b&#39;&gt;")
+        XCTAssertEqual(try TransformCodec.apply(.htmlDecode, to: html), "<a & 'b'>")
+
+        let sha = try TransformCodec.apply(.sha256, to: "abc")
+        XCTAssertEqual(sha, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+
+        let jwtHeader = Data(#"{"alg":"HS256","typ":"JWT"}"#.utf8).base64EncodedString()
+            .replacingOccurrences(of: "=", with: "")
+        let jwtPayload = Data(#"{"sub":"device-42"}"#.utf8).base64EncodedString()
+            .replacingOccurrences(of: "=", with: "")
+        let jwtOut = try TransformCodec.apply(.jwtInspect, to: "\(jwtHeader).\(jwtPayload).sig123")
+        XCTAssertTrue(jwtOut.contains("device-42"))
+        XCTAssertTrue(jwtOut.contains("HS256"))
+    }
+
+    func testComparerComputesLineDiff() {
+        let left = "line1\nline2\nline3"
+        let right = "line1\nline2-edited\nline3\nline4"
+        let result = TextComparer.diff(left: left, right: right)
+        XCTAssertEqual(result.removedCount, 1)
+        XCTAssertEqual(result.addedCount, 2)
+        XCTAssertEqual(result.equalCount, 2)
+        XCTAssertGreaterThan(result.byteDelta, 0)
+    }
+
+    func testSiteMapAggregatesHostsAndEndpoints() {
+        let flows = [
+            HTTPFlow(id: "f1", method: "GET", scheme: "https", host: "api.test", port: 443, path: "/v1/users?page=1", statusCode: 200),
+            HTTPFlow(id: "f2", method: "POST", scheme: "https", host: "api.test", port: 443, path: "/v1/users", statusCode: 201),
+            HTTPFlow(id: "f3", method: "GET", scheme: "https", host: "api.test", port: 443, path: "/v1/health", statusCode: 200)
+        ]
+        let map = SiteMapBuilder.build(from: flows)
+        XCTAssertEqual(map.count, 1)
+        XCTAssertEqual(map[0].origin, "https://api.test")
+        XCTAssertEqual(map[0].totalHits, 3)
+        let users = map[0].endpoints.first { $0.normalizedPath == "/v1/users" }
+        XCTAssertEqual(users?.methods, ["GET", "POST"])
+        XCTAssertEqual(users?.statusCodes, [200, 201])
+        XCTAssertEqual(users?.hitCount, 2)
+    }
+
+    func testPassiveScannerDetectsIssuesWithEvidenceFlowIDs() {
+        let insecureHTTP = HTTPFlow(
+            id: "flow-plain",
+            method: "GET",
+            scheme: "http",
+            host: "legacy.test",
+            port: 80,
+            path: "/login?api_key=abc123",
+            requestHeaders: [HTTPHeader(name: "Authorization", value: "Basic dXNlcjpwYXNz")],
+            statusCode: 500
+        )
+        let insecureHTTPS = HTTPFlow(
+            id: "flow-https",
+            method: "GET",
+            scheme: "https",
+            host: "app.test",
+            port: 443,
+            path: "/session",
+            statusCode: 200,
+            responseHeaders: [
+                HTTPHeader(name: "Set-Cookie", value: "sid=xyz"),
+                HTTPHeader(name: "Access-Control-Allow-Origin", value: "*"),
+                HTTPHeader(name: "Access-Control-Allow-Credentials", value: "true")
+            ]
+        )
+
+        let findings = PassiveScanner.scan([insecureHTTP, insecureHTTPS])
+        XCTAssertTrue(findings.contains { $0.flowID == "flow-plain" && $0.severity == .high && $0.category == "Transport Security" })
+        XCTAssertTrue(findings.contains { $0.flowID == "flow-plain" && $0.category == "Sensitive Data Exposure" })
+        XCTAssertTrue(findings.contains { $0.flowID == "flow-https" && $0.severity == .high && $0.category == "CORS Misconfiguration" })
+        XCTAssertTrue(findings.contains { $0.flowID == "flow-https" && $0.category == "Cookie Security" })
+        XCTAssertTrue(findings.contains { $0.flowID == "flow-https" && $0.category == "Security Headers" })
+    }
+
+    func testRepeaterRecordsExecutionHistory() async {
+        let transport = MockHTTPTransport()
+        let repeater = RepeaterService(transport: transport, maxHistory: 5)
+        let entry = await repeater.send(HTTPExecutionRequest(method: "POST", urlString: "https://api.test/ping"))
+        XCTAssertEqual(entry.response?.statusCode, 200)
+        XCTAssertNil(entry.errorMessage)
+        let history = await repeater.history()
+        XCTAssertEqual(history.count, 1)
+        XCTAssertEqual(history.first?.request.urlString, "https://api.test/ping")
+    }
+
+    func testIntruderEnforcesScopeCapAndEmergencyStop() async throws {
+        let transport = MockHTTPTransport()
+        let intruder = IntruderService(transport: transport)
+
+        // 1. Rejects unauthorized host
+        let badScope = IntruderConfig(
+            authorizedHost: "allowed.test",
+            template: HTTPExecutionRequest(urlString: "https://other.test/item/§PAYLOAD§"),
+            payloads: ["1", "2"]
+        )
+        do {
+            _ = try await intruder.run(config: badScope)
+            XCTFail("Expected unauthorizedHost error")
+        } catch HTTPTransportError.unauthorizedHost {
+            // Expected
+        }
+
+        // 2. Respects maxRequests cap and substitutes payloads
+        let cappedConfig = IntruderConfig(
+            authorizedHost: "allowed.test",
+            template: HTTPExecutionRequest(urlString: "https://allowed.test/item/§PAYLOAD§"),
+            payloads: ["a", "b", "c", "d", "e"],
+            maxRequests: 3,
+            requestsPerSecond: 50.0
+        )
+        let results = try await intruder.run(config: cappedConfig)
+        XCTAssertEqual(results.count, 3)
+        let urls = await transport.recordedURLs()
+        XCTAssertEqual(urls, [
+            "https://allowed.test/item/a",
+            "https://allowed.test/item/b",
+            "https://allowed.test/item/c"
+        ])
+
+        // 3. Emergency stop halts long run early
+        let slowTransport = MockHTTPTransport(delayMs: 30)
+        let slowIntruder = IntruderService(transport: slowTransport)
+        let longConfig = IntruderConfig(
+            authorizedHost: "allowed.test",
+            template: HTTPExecutionRequest(urlString: "https://allowed.test/item/§PAYLOAD§"),
+            payloads: (1...20).map(String.init),
+            maxRequests: 20,
+            requestsPerSecond: 20.0
+        )
+        let runTask = Task { try await slowIntruder.run(config: longConfig) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        await slowIntruder.emergencyStop()
+        let stoppedResults = try await runTask.value
+        XCTAssertLessThan(stoppedResults.count, 20)
+    }
+}

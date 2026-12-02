@@ -1,0 +1,648 @@
+import Foundation
+
+public enum ProxyMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case regular = "regular"
+    case transparent = "transparent"
+    public var id: String { rawValue }
+}
+
+public struct MitmproxyConfig: Codable, Sendable, Equatable {
+    public var mode: ProxyMode
+    public var listenHost: String
+    public var listenPort: Int
+    public var configDirectory: URL
+    public var binaryPathOverride: String?
+    public var passthroughHosts: [String]
+
+    public init(
+        mode: ProxyMode = .regular,
+        listenHost: String = "127.0.0.1",
+        listenPort: Int = 8080,
+        configDirectory: URL = ProxyCAManager.defaultConfigDirectory(),
+        binaryPathOverride: String? = nil,
+        passthroughHosts: [String] = []
+    ) {
+        self.mode = mode
+        self.listenHost = listenHost
+        self.listenPort = max(1024, min(listenPort, 65535))
+        self.configDirectory = configDirectory
+        self.binaryPathOverride = binaryPathOverride
+        self.passthroughHosts = passthroughHosts
+    }
+}
+
+public struct ProxyStatus: Sendable, Equatable {
+    public let isRunning: Bool
+    public let mode: ProxyMode
+    public let listenAddress: String
+    public let binaryPath: String?
+    public let caStatus: ProxyCAStatus
+    public let capturedFlowCount: Int
+    public let lastError: String?
+
+    public init(
+        isRunning: Bool = false,
+        mode: ProxyMode = .regular,
+        listenAddress: String = "127.0.0.1:8080",
+        binaryPath: String? = nil,
+        caStatus: ProxyCAStatus = ProxyCAManager().inspect(),
+        capturedFlowCount: Int = 0,
+        lastError: String? = nil
+    ) {
+        self.isRunning = isRunning
+        self.mode = mode
+        self.listenAddress = listenAddress
+        self.binaryPath = binaryPath
+        self.caStatus = caStatus
+        self.capturedFlowCount = capturedFlowCount
+        self.lastError = lastError
+    }
+}
+
+public enum MitmproxyError: Error, LocalizedError, Sendable {
+    case binaryNotFound
+    case alreadyRunning
+    case launchFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .binaryNotFound:
+            return "mitmdump was not found. Install mitmproxy (e.g. `brew install mitmproxy`) or configure its path."
+        case .alreadyRunning:
+            return "mitmproxy is already running."
+        case .launchFailed(let message):
+            return "Failed to launch mitmdump: \(message)"
+        }
+    }
+}
+
+public enum MitmproxyBinaryLocator {
+    public static func locate(override: String? = nil) -> String? {
+        let fm = FileManager.default
+        if let override, !override.isEmpty, fm.isExecutableFile(atPath: override) {
+            return override
+        }
+        let candidates = [
+            "/opt/homebrew/bin/mitmdump",
+            "/usr/local/bin/mitmdump",
+            NSHomeDirectory() + "/.pyenv/shims/mitmdump",
+            NSHomeDirectory() + "/.local/bin/mitmdump"
+        ]
+        for path in candidates where fm.isExecutableFile(atPath: path) {
+            return path
+        }
+        if let envPath = ProcessInfo.processInfo.environment["PATH"] {
+            for dir in envPath.split(separator: ":") {
+                let candidate = String(dir) + "/mitmdump"
+                if fm.isExecutableFile(atPath: candidate) {
+                    return candidate
+                }
+            }
+        }
+        return nil
+    }
+}
+
+public enum MitmproxyEventParser {
+    private struct RawHeader: Decodable {
+        let name: String
+        let value: String
+    }
+
+    private struct RawEvent: Decodable {
+        let type: String
+        let flow_id: String
+        let started_at: Double?
+        let duration_ms: Double?
+        let method: String?
+        let scheme: String?
+        let host: String?
+        let port: Int?
+        let path: String?
+        let http_version: String?
+        let client_address: String?
+        let server_address: String?
+        let request_headers: [RawHeader]?
+        let request_body_b64: String?
+        let status_code: Int?
+        let reason_phrase: String?
+        let response_headers: [RawHeader]?
+        let response_body_b64: String?
+        let tls_state: String?
+        let tls_alpn: String?
+        let tls_version: String?
+        let tls_reason: String?
+        let ws_direction: String?
+        let ws_opcode: String?
+        let ws_preview: String?
+        let ws_bytes: Int?
+        let timestamp: Double?
+    }
+
+    public enum ParsedEvent: Sendable, Equatable {
+        case flow(HTTPFlow)
+        case webSocketFrame(WebSocketFrameRecord)
+        case tlsFailure(flowID: String, host: String, reason: String, timestamp: Date)
+    }
+
+    public static func parseLine(_ line: String) -> ParsedEvent? {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("{"), let data = trimmed.data(using: .utf8),
+              let raw = try? JSONDecoder().decode(RawEvent.self, from: data) else {
+            return nil
+        }
+
+        switch raw.type {
+        case "http_flow":
+            let scheme = raw.scheme ?? "http"
+            let tls: TLSInspectionState
+            switch raw.tls_state {
+            case "decrypted":
+                tls = .decrypted(alpn: raw.tls_alpn, tlsVersion: raw.tls_version)
+            case "passthrough":
+                tls = .passthrough(reason: raw.tls_reason ?? "passthrough")
+            case "failed":
+                tls = .failed(reason: raw.tls_reason ?? "TLS handshake failed")
+            default:
+                tls = (scheme == "https" || scheme == "wss")
+                    ? .decrypted(alpn: raw.tls_alpn, tlsVersion: raw.tls_version)
+                    : .plaintext
+            }
+            let flow = HTTPFlow(
+                id: raw.flow_id,
+                startedAt: Date(timeIntervalSince1970: raw.started_at ?? Date().timeIntervalSince1970),
+                durationMs: raw.duration_ms ?? 0,
+                method: raw.method ?? "GET",
+                scheme: scheme,
+                host: raw.host ?? "unknown",
+                port: raw.port ?? ((scheme == "https" || scheme == "wss") ? 443 : 80),
+                path: raw.path ?? "/",
+                httpVersion: raw.http_version ?? "HTTP/1.1",
+                clientAddress: raw.client_address,
+                serverAddress: raw.server_address,
+                requestHeaders: (raw.request_headers ?? []).map { HTTPHeader(name: $0.name, value: $0.value) },
+                requestBody: raw.request_body_b64.flatMap { Data(base64Encoded: $0) } ?? Data(),
+                statusCode: raw.status_code,
+                reasonPhrase: raw.reason_phrase,
+                responseHeaders: (raw.response_headers ?? []).map { HTTPHeader(name: $0.name, value: $0.value) },
+                responseBody: raw.response_body_b64.flatMap { Data(base64Encoded: $0) } ?? Data(),
+                tlsState: tls
+            )
+            return .flow(flow)
+
+        case "ws_frame":
+            let direction: WebSocketDirection = raw.ws_direction == "server_to_client" ? .serverToClient : .clientToServer
+            let opcode = WebSocketOpcode(rawValue: raw.ws_opcode ?? "text") ?? .unknown
+            let frame = WebSocketFrameRecord(
+                flowID: raw.flow_id,
+                direction: direction,
+                opcode: opcode,
+                payloadPreview: raw.ws_preview ?? "",
+                byteCount: raw.ws_bytes ?? 0,
+                timestamp: Date(timeIntervalSince1970: raw.timestamp ?? Date().timeIntervalSince1970)
+            )
+            return .webSocketFrame(frame)
+
+        case "tls_failed":
+            return .tlsFailure(
+                flowID: raw.flow_id,
+                host: raw.host ?? "unknown",
+                reason: raw.tls_reason ?? "TLS handshake or certificate pinning failure",
+                timestamp: Date(timeIntervalSince1970: raw.timestamp ?? Date().timeIntervalSince1970)
+            )
+
+        default:
+            return nil
+        }
+    }
+}
+
+public enum MitmproxyAddonScript {
+    public static let source = #"""
+import base64
+import json
+import os
+import sys
+import time
+from mitmproxy import http, tls
+
+MAX_BODY_BYTES = 262144
+MAP_HOP_HEADER = "X-NetworkISPR-Map-Hops"
+MAX_MAP_HOPS = 3
+
+def _emit(payload: dict) -> None:
+    try:
+        sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+def _headers(h):
+    return [{"name": k, "value": v} for k, v in h.items(multi=True)]
+
+def _b64(content: bytes) -> str:
+    if not content:
+        return ""
+    return base64.b64encode(content[:MAX_BODY_BYTES]).decode("ascii")
+
+class NetworkISPRBridge:
+    def __init__(self) -> None:
+        self._rules_path = os.path.join(os.path.dirname(__file__), "rules.json")
+        self._rules_mtime = 0.0
+        self._rules = {}
+
+    def _load_rules(self) -> dict:
+        try:
+            st = os.stat(self._rules_path)
+            if st.st_mtime != self._rules_mtime:
+                with open(self._rules_path, "r", encoding="utf-8") as f:
+                    self._rules = json.load(f)
+                self._rules_mtime = st.st_mtime
+        except Exception:
+            pass
+        return self._rules
+
+    def _matches(self, matcher: dict, flow: http.HTTPFlow) -> bool:
+        req = flow.request
+        host_sub = (matcher.get("hostContains") or "").lower()
+        if host_sub and host_sub not in (req.pretty_host or "").lower():
+            return False
+        path_sub = (matcher.get("pathContains") or "").lower()
+        if path_sub and path_sub not in (req.path or "").lower():
+            return False
+        methods = [m.upper() for m in (matcher.get("methods") or []) if m]
+        if methods and req.method.upper() not in methods:
+            return False
+        scheme = (matcher.get("scheme") or "").lower()
+        if scheme and req.scheme.lower() != scheme:
+            return False
+        return True
+
+    def _apply_throttle(self, rules: dict, byte_count: int, is_request: bool) -> None:
+        th = rules.get("throttle") or {}
+        if not th.get("enabled"):
+            return
+        delay = float(th.get("latencyMs") or 0) / 1000.0
+        kbps = int(th.get("upstreamKBps") or 0) if is_request else int(th.get("downstreamKBps") or 0)
+        if kbps > 0 and byte_count > 0:
+            delay += float(byte_count) / (float(kbps) * 1024.0)
+        if delay > 0:
+            time.sleep(min(delay, 10.0))
+
+    def request(self, flow: http.HTTPFlow) -> None:
+        rules = self._load_rules()
+        # 1. Map Local
+        for r in sorted(rules.get("mapLocalRules") or [], key=lambda x: x.get("priority", 50)):
+            if not r.get("enabled"):
+                continue
+            if self._matches(r.get("matcher") or {}, flow):
+                path = r.get("localFilePath") or ""
+                if os.path.isfile(path):
+                    with open(path, "rb") as f:
+                        body = f.read()
+                    flow.response = http.Response.make(
+                        int(r.get("statusCode") or 200),
+                        body,
+                        {"Content-Type": r.get("contentType") or "application/json"},
+                    )
+                    return
+
+        # 2. Map Remote (with loop prevention)
+        for r in sorted(rules.get("mapRemoteRules") or [], key=lambda x: x.get("priority", 60)):
+            if not r.get("enabled"):
+                continue
+            if self._matches(r.get("matcher") or {}, flow):
+                hops = int(flow.request.headers.get(MAP_HOP_HEADER, "0") or "0")
+                dest_scheme = (r.get("destinationScheme") or "https").lower()
+                dest_host = r.get("destinationHost") or flow.request.host
+                dest_port = int(r.get("destinationPort") or 443)
+                prefix = r.get("destinationPathPrefix")
+                new_path = (prefix.rstrip("/") + "/" + flow.request.path.lstrip("/")) if prefix else flow.request.path
+                is_self = (
+                    dest_scheme == flow.request.scheme.lower()
+                    and dest_host.lower() == flow.request.host.lower()
+                    and dest_port == flow.request.port
+                    and new_path == flow.request.path
+                )
+                if not is_self and hops < MAX_MAP_HOPS:
+                    flow.request.scheme = dest_scheme
+                    flow.request.host = dest_host
+                    flow.request.port = dest_port
+                    flow.request.path = new_path
+                    flow.request.headers[MAP_HOP_HEADER] = str(hops + 1)
+                break
+
+        # 3. Request Rewrite
+        for r in sorted(rules.get("rewriteRules") or [], key=lambda x: x.get("priority", 100)):
+            if not r.get("enabled") or r.get("phase") not in ("request", "both"):
+                continue
+            if self._matches(r.get("matcher") or {}, flow):
+                for name in (r.get("removeHeaderNames") or []):
+                    flow.request.headers.pop(name, None)
+                for h in (r.get("setHeaders") or []):
+                    flow.request.headers[h["name"]] = h["value"]
+                find_s = r.get("bodyFind")
+                repl_s = r.get("bodyReplace")
+                if find_s and repl_s is not None and flow.request.raw_content:
+                    try:
+                        txt = flow.request.raw_content.decode("utf-8")
+                        flow.request.set_text(txt.replace(find_s, repl_s))
+                    except Exception:
+                        pass
+
+        self._apply_throttle(rules, len(flow.request.raw_content or b""), is_request=True)
+
+    def response(self, flow: http.HTTPFlow) -> None:
+        rules = self._load_rules()
+        if flow.response:
+            for r in sorted(rules.get("rewriteRules") or [], key=lambda x: x.get("priority", 100)):
+                if not r.get("enabled") or r.get("phase") not in ("response", "both"):
+                    continue
+                if self._matches(r.get("matcher") or {}, flow):
+                    for name in (r.get("removeHeaderNames") or []):
+                        flow.response.headers.pop(name, None)
+                    for h in (r.get("setHeaders") or []):
+                        flow.response.headers[h["name"]] = h["value"]
+                    if r.get("statusCodeOverride"):
+                        flow.response.status_code = int(r["statusCodeOverride"])
+                    find_s = r.get("bodyFind")
+                    repl_s = r.get("bodyReplace")
+                    if find_s and repl_s is not None and flow.response.raw_content:
+                        try:
+                            txt = flow.response.raw_content.decode("utf-8")
+                            flow.response.set_text(txt.replace(find_s, repl_s))
+                        except Exception:
+                            pass
+            self._apply_throttle(rules, len(flow.response.raw_content or b""), is_request=False)
+
+        req = flow.request
+        res = flow.response
+        started = req.timestamp_start or time.time()
+        ended = (res.timestamp_end if res and res.timestamp_end else time.time())
+        duration_ms = max(0.0, (ended - started) * 1000.0)
+        is_tls = req.scheme in ("https", "wss")
+        alpn = None
+        tls_ver = None
+        if flow.server_conn and flow.server_conn.tls_established:
+            if flow.server_conn.alpn:
+                alpn = flow.server_conn.alpn.decode("utf-8", errors="replace")
+            tls_ver = flow.server_conn.tls_version
+        _emit({
+            "type": "http_flow",
+            "flow_id": flow.id,
+            "started_at": started,
+            "duration_ms": duration_ms,
+            "method": req.method,
+            "scheme": req.scheme,
+            "host": req.pretty_host,
+            "port": req.port,
+            "path": req.path,
+            "http_version": req.http_version,
+            "client_address": flow.client_conn.peername[0] if flow.client_conn and flow.client_conn.peername else None,
+            "server_address": flow.server_conn.peername[0] if flow.server_conn and flow.server_conn.peername else None,
+            "request_headers": _headers(req.headers),
+            "request_body_b64": _b64(req.raw_content or b""),
+            "status_code": res.status_code if res else None,
+            "reason_phrase": res.reason if res else None,
+            "response_headers": _headers(res.headers) if res else [],
+            "response_body_b64": _b64(res.raw_content or b"") if res else "",
+            "tls_state": "decrypted" if is_tls else "plaintext",
+            "tls_alpn": alpn,
+            "tls_version": tls_ver,
+        })
+
+    def websocket_message(self, flow: http.HTTPFlow) -> None:
+        if not flow.websocket or not flow.websocket.messages:
+            return
+        msg = flow.websocket.messages[-1]
+        content = msg.content or b""
+        if msg.is_text:
+            preview = content[:4096].decode("utf-8", errors="replace")
+            opcode = "text"
+        else:
+            preview = f"<binary {len(content)} bytes>"
+            opcode = "binary"
+        _emit({
+            "type": "ws_frame",
+            "flow_id": flow.id,
+            "ws_direction": "client_to_server" if msg.from_client else "server_to_client",
+            "ws_opcode": opcode,
+            "ws_preview": preview,
+            "ws_bytes": len(content),
+            "timestamp": msg.timestamp or time.time(),
+        })
+
+    def tls_failed_client(self, data: tls.TlsData) -> None:
+        host = data.context.server.address[0] if data.context and data.context.server and data.context.server.address else "unknown"
+        _emit({
+            "type": "tls_failed",
+            "flow_id": f"tls-{int(time.time()*1000)}-{host}",
+            "host": host,
+            "tls_reason": str(data.conn.error or "Client rejected proxy certificate (possible pinning or untrusted CA)"),
+            "timestamp": time.time(),
+        })
+
+addons = [NetworkISPRBridge()]
+"""#
+}
+
+public actor MitmproxyService {
+    private let database: FlowDatabase
+    private var process: Process?
+    private var readerTask: Task<Void, Never>?
+    private var currentConfig: MitmproxyConfig = MitmproxyConfig()
+    private var capturedCount = 0
+    private var lastError: String?
+
+    public init(database: FlowDatabase) {
+        self.database = database
+    }
+
+    public func syncRules(_ rules: TrafficRuleSet) throws {
+        let rulesURL = currentConfig.configDirectory.appendingPathComponent("rules.json")
+        try rules.save(to: rulesURL)
+    }
+
+    public func status() -> ProxyStatus {
+        let caManager = ProxyCAManager(configDirectory: currentConfig.configDirectory)
+        let running = process?.isRunning ?? false
+        return ProxyStatus(
+            isRunning: running,
+            mode: currentConfig.mode,
+            listenAddress: "\(currentConfig.listenHost):\(currentConfig.listenPort)",
+            binaryPath: MitmproxyBinaryLocator.locate(override: currentConfig.binaryPathOverride),
+            caStatus: caManager.inspect(),
+            capturedFlowCount: capturedCount,
+            lastError: lastError
+        )
+    }
+
+    public func start(config: MitmproxyConfig) async throws {
+        if process?.isRunning == true {
+            throw MitmproxyError.alreadyRunning
+        }
+        guard let binary = MitmproxyBinaryLocator.locate(override: config.binaryPathOverride) else {
+            lastError = MitmproxyError.binaryNotFound.localizedDescription
+            throw MitmproxyError.binaryNotFound
+        }
+
+        let caManager = ProxyCAManager(configDirectory: config.configDirectory)
+        try caManager.ensureConfigDirectory()
+        let addonURL = config.configDirectory.appendingPathComponent("networkispr_bridge.py")
+        try MitmproxyAddonScript.source.write(to: addonURL, atomically: true, encoding: .utf8)
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: binary)
+        var args = [
+            "--set", "confdir=\(config.configDirectory.path)",
+            "--listen-host", config.listenHost,
+            "--listen-port", String(config.listenPort),
+            "--mode", config.mode.rawValue,
+            "-q",
+            "-s", addonURL.path
+        ]
+        for host in config.passthroughHosts where !host.isEmpty {
+            args.append(contentsOf: ["--ignore-hosts", host])
+        }
+        proc.arguments = args
+
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        proc.standardOutput = stdoutPipe
+        proc.standardError = stderrPipe
+
+        do {
+            try proc.run()
+        } catch {
+            lastError = error.localizedDescription
+            throw MitmproxyError.launchFailed(error.localizedDescription)
+        }
+
+        self.process = proc
+        self.currentConfig = config
+        self.lastError = nil
+
+        let handle = stdoutPipe.fileHandleForReading
+        self.readerTask = Task.detached(priority: .utility) { [weak self] in
+            var buffer = Data()
+            while !Task.isCancelled {
+                let chunk = handle.availableData
+                if chunk.isEmpty { break }
+                buffer.append(chunk)
+                while let newlineIndex = buffer.firstIndex(of: 0x0A) {
+                    let lineData = buffer.subdata(in: buffer.startIndex..<newlineIndex)
+                    buffer.removeSubrange(buffer.startIndex...newlineIndex)
+                    if let line = String(data: lineData, encoding: .utf8) {
+                        await self?.ingestLine(line)
+                    }
+                }
+            }
+            if !buffer.isEmpty, let line = String(data: buffer, encoding: .utf8) {
+                await self?.ingestLine(line)
+            }
+        }
+    }
+
+    public func stop() async {
+        readerTask?.cancel()
+        readerTask = nil
+        guard let proc = process else { return }
+        if proc.isRunning {
+            proc.terminate()
+            let deadline = Date().addingTimeInterval(2.0)
+            while proc.isRunning && Date() < deadline {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            if proc.isRunning {
+                kill(proc.processIdentifier, SIGKILL)
+            }
+        }
+        process = nil
+    }
+
+    public func ingestLine(_ line: String) async {
+        guard let event = MitmproxyEventParser.parseLine(line) else { return }
+        do {
+            switch event {
+            case .flow(let flow):
+                var merged = flow
+                if let existing = try await database.fetchFlow(id: flow.id), !existing.webSocketFrames.isEmpty {
+                    merged = HTTPFlow(
+                        id: flow.id,
+                        startedAt: flow.startedAt,
+                        durationMs: flow.durationMs,
+                        method: flow.method,
+                        scheme: flow.scheme,
+                        host: flow.host,
+                        port: flow.port,
+                        path: flow.path,
+                        httpVersion: flow.httpVersion,
+                        clientAddress: flow.clientAddress,
+                        serverAddress: flow.serverAddress,
+                        requestHeaders: flow.requestHeaders,
+                        requestBody: flow.requestBody,
+                        statusCode: flow.statusCode,
+                        reasonPhrase: flow.reasonPhrase,
+                        responseHeaders: flow.responseHeaders,
+                        responseBody: flow.responseBody,
+                        tlsState: flow.tlsState,
+                        webSocketFrames: existing.webSocketFrames,
+                        tags: flow.tags,
+                        note: flow.note
+                    )
+                }
+                try await database.upsert(merged)
+                capturedCount += 1
+
+            case .webSocketFrame(let frame):
+                if let existing = try await database.fetchFlow(id: frame.flowID) {
+                    var frames = existing.webSocketFrames
+                    frames.append(frame)
+                    let updated = HTTPFlow(
+                        id: existing.id,
+                        startedAt: existing.startedAt,
+                        durationMs: existing.durationMs,
+                        method: existing.method,
+                        scheme: existing.scheme,
+                        host: existing.host,
+                        port: existing.port,
+                        path: existing.path,
+                        httpVersion: existing.httpVersion,
+                        clientAddress: existing.clientAddress,
+                        serverAddress: existing.serverAddress,
+                        requestHeaders: existing.requestHeaders,
+                        requestBody: existing.requestBody,
+                        statusCode: existing.statusCode,
+                        reasonPhrase: existing.reasonPhrase,
+                        responseHeaders: existing.responseHeaders,
+                        responseBody: existing.responseBody,
+                        tlsState: existing.tlsState,
+                        webSocketFrames: frames,
+                        tags: existing.tags,
+                        note: existing.note
+                    )
+                    try await database.upsert(updated)
+                }
+
+            case .tlsFailure(let flowID, let host, let reason, let timestamp):
+                let failedFlow = HTTPFlow(
+                    id: flowID,
+                    startedAt: timestamp,
+                    durationMs: 0,
+                    method: "CONNECT",
+                    scheme: "https",
+                    host: host,
+                    port: 443,
+                    path: "/",
+                    httpVersion: "TLS",
+                    tlsState: .failed(reason: reason),
+                    tags: ["tls-failed"]
+                )
+                try await database.upsert(failedFlow)
+                capturedCount += 1
+            }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+}

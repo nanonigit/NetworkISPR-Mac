@@ -1,0 +1,215 @@
+import XCTest
+@testable import NetworkISPRCore
+
+final class Phase2FlowAndProxyTests: XCTestCase {
+    func testSQLiteFlowPersistenceFilteringAndReopen() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("flows.sqlite")
+
+        let wsFrame = WebSocketFrameRecord(
+            flowID: "flow-ws-1",
+            direction: .clientToServer,
+            opcode: .text,
+            payloadPreview: #"{"ping":1}"#,
+            byteCount: 10
+        )
+        let flow1 = HTTPFlow(
+            id: "flow-https-1",
+            startedAt: Date(timeIntervalSince1970: 1_700_000_100),
+            durationMs: 42.5,
+            method: "POST",
+            scheme: "https",
+            host: "api.example.test",
+            port: 443,
+            path: "/v1/telemetry",
+            httpVersion: "HTTP/2",
+            requestHeaders: [HTTPHeader(name: "Authorization", value: "Bearer supersecret")],
+            requestBody: Data(#"{"temp":24}"#.utf8),
+            statusCode: 201,
+            reasonPhrase: "Created",
+            responseHeaders: [HTTPHeader(name: "Content-Type", value: "application/json")],
+            responseBody: Data(#"{"ok":true}"#.utf8),
+            tlsState: .decrypted(alpn: "h2", tlsVersion: "TLSv1.3")
+        )
+        let flow2 = HTTPFlow(
+            id: "flow-ws-1",
+            startedAt: Date(timeIntervalSince1970: 1_700_000_200),
+            durationMs: 120.0,
+            method: "GET",
+            scheme: "wss",
+            host: "stream.example.test",
+            port: 443,
+            path: "/events",
+            httpVersion: "HTTP/1.1",
+            statusCode: 101,
+            reasonPhrase: "Switching Protocols",
+            tlsState: .decrypted(alpn: "http/1.1", tlsVersion: "TLSv1.3"),
+            webSocketFrames: [wsFrame]
+        )
+
+        do {
+            let db = try FlowDatabase(fileURL: dbURL)
+            try await db.upsertBatch([flow1, flow2])
+            let stats = try await db.statistics()
+            XCTAssertEqual(stats.flowCount, 2)
+            XCTAssertEqual(stats.webSocketFrameCount, 1)
+            XCTAssertGreaterThan(stats.databaseBytes, 0)
+        }
+
+        // Reopen from disk to verify persistence across restarts
+        let reopened = try FlowDatabase(fileURL: dbURL)
+        let all = try await reopened.fetchFlows()
+        XCTAssertEqual(all.count, 2)
+        XCTAssertEqual(all.first?.id, "flow-ws-1") // sorted newest first
+
+        let wsOnly = try await reopened.fetchFlows(query: FlowQuery(webSocketOnly: true))
+        XCTAssertEqual(wsOnly.map(\.id), ["flow-ws-1"])
+        XCTAssertEqual(wsOnly.first?.webSocketFrames.count, 1)
+        XCTAssertEqual(wsOnly.first?.webSocketFrames.first?.payloadPreview, #"{"ping":1}"#)
+
+        let post2xx = try await reopened.fetchFlows(query: FlowQuery(method: "POST", statusClass: 2))
+        XCTAssertEqual(post2xx.map(\.id), ["flow-https-1"])
+
+        try await reopened.deleteFlow(id: "flow-ws-1")
+        let remaining = try await reopened.fetchFlows()
+        XCTAssertEqual(remaining.map(\.id), ["flow-https-1"])
+        let statsAfterDelete = try await reopened.statistics()
+        XCTAssertEqual(statsAfterDelete.webSocketFrameCount, 0) // CASCADE delete
+    }
+
+    func testSQLiteRetentionPruningDeletesOldFlows() async throws {
+        let db = try FlowDatabase(fileURL: nil, retentionDays: 7)
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+        let oldFlow = HTTPFlow(
+            id: "old",
+            startedAt: now.addingTimeInterval(-10 * 86_400),
+            method: "GET",
+            scheme: "http",
+            host: "old.example.test",
+            port: 80,
+            path: "/"
+        )
+        let freshFlow = HTTPFlow(
+            id: "fresh",
+            startedAt: now.addingTimeInterval(-1 * 86_400),
+            method: "GET",
+            scheme: "http",
+            host: "fresh.example.test",
+            port: 80,
+            path: "/"
+        )
+        try await db.upsertBatch([oldFlow, freshFlow])
+        let deleted = try await db.pruneExpired(now: now)
+        XCTAssertEqual(deleted, 1)
+        let remaining = try await db.fetchFlows()
+        XCTAssertEqual(remaining.map(\.id), ["fresh"])
+    }
+
+    func testHARExportMasksSecretsAndRoundTrips() throws {
+        let flow = HTTPFlow(
+            id: "har-flow-1",
+            startedAt: Date(timeIntervalSince1970: 1_700_000_500),
+            durationMs: 18.4,
+            method: "POST",
+            scheme: "https",
+            host: "device.example.test",
+            port: 8443,
+            path: "/api/login?mode=fast",
+            httpVersion: "HTTP/2",
+            requestHeaders: [
+                HTTPHeader(name: "Authorization", value: "Bearer top-secret-token"),
+                HTTPHeader(name: "X-Device-Model", value: "Sensor-A1")
+            ],
+            requestBody: Data(#"{"api_key":"secret123","hello":"world"}"#.utf8),
+            statusCode: 200,
+            reasonPhrase: "OK",
+            responseHeaders: [
+                HTTPHeader(name: "Set-Cookie", value: "session=xyz"),
+                HTTPHeader(name: "Content-Type", value: "application/json")
+            ],
+            responseBody: Data(#"{"status":"ok"}"#.utf8),
+            tlsState: .decrypted(alpn: "h2", tlsVersion: "TLSv1.3")
+        )
+
+        let maskedHAR = try HARCodec.exportHAR(flows: [flow], maskSensitive: true)
+        let harString = try XCTUnwrap(String(data: maskedHAR, encoding: .utf8))
+        XCTAssertFalse(harString.contains("top-secret-token"))
+        XCTAssertFalse(harString.contains("secret123"))
+        XCTAssertFalse(harString.contains("session=xyz"))
+        XCTAssertTrue(harString.contains(SensitiveDataMasker.redactedPlaceholder))
+        XCTAssertTrue(harString.contains("Sensor-A1"))
+
+        let imported = try HARCodec.importHAR(data: maskedHAR)
+        XCTAssertEqual(imported.count, 1)
+        let roundTripped = try XCTUnwrap(imported.first)
+        XCTAssertEqual(roundTripped.id, "har-flow-1")
+        XCTAssertEqual(roundTripped.method, "POST")
+        XCTAssertEqual(roundTripped.host, "device.example.test")
+        XCTAssertEqual(roundTripped.port, 8443)
+        XCTAssertEqual(roundTripped.path, "/api/login?mode=fast")
+        XCTAssertEqual(roundTripped.statusCode, 200)
+        XCTAssertEqual(roundTripped.tlsState, .decrypted(alpn: "h2", tlsVersion: "TLSv1.3"))
+    }
+
+    func testProxyCAManagerInspectsAndExportsCertificate() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let manager = ProxyCAManager(configDirectory: dir)
+        XCTAssertEqual(manager.inspect().state, .notGenerated)
+        XCTAssertNil(manager.inspect().sha256Fingerprint)
+
+        try manager.ensureConfigDirectory()
+        let fakePEM = """
+        -----BEGIN CERTIFICATE-----
+        MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtest
+        -----END CERTIFICATE-----
+        """
+        try Data(fakePEM.utf8).write(to: manager.certificatePEMURL)
+
+        let status = manager.inspect()
+        XCTAssertEqual(status.state, .generated)
+        XCTAssertNotNil(status.sha256Fingerprint)
+        XCTAssertEqual(status.sha256Fingerprint?.split(separator: ":").count, 32)
+
+        let exportedURL = dir.appendingPathComponent("exported-ca.pem")
+        try manager.exportCertificate(to: exportedURL)
+        XCTAssertEqual(try Data(contentsOf: exportedURL), Data(fakePEM.utf8))
+    }
+
+    func testMitmproxyServiceIngestsFlowWebSocketAndTLSFailureEvents() async throws {
+        let db = try FlowDatabase(fileURL: nil)
+        let service = MitmproxyService(database: db)
+
+        let flowJSON = #"{"type":"http_flow","flow_id":"f-1","started_at":1700001000,"duration_ms":15.2,"method":"GET","scheme":"wss","host":"iot.example.test","port":443,"path":"/ws","http_version":"HTTP/1.1","status_code":101,"reason_phrase":"Switching Protocols","tls_state":"decrypted","tls_alpn":"http/1.1","tls_version":"TLSv1.3"}"#
+        let wsJSON = #"{"type":"ws_frame","flow_id":"f-1","ws_direction":"server_to_client","ws_opcode":"text","ws_preview":"hello-iot","ws_bytes":9,"timestamp":1700001001}"#
+        let tlsFailJSON = #"{"type":"tls_failed","flow_id":"tls-fail-1","host":"pinned.example.test","tls_reason":"certificate unknown (pinning)","timestamp":1700001002}"#
+
+        await service.ingestLine(flowJSON)
+        await service.ingestLine(wsJSON)
+        await service.ingestLine(tlsFailJSON)
+
+        let status = await service.status()
+        XCTAssertEqual(status.capturedFlowCount, 2)
+
+        let wsFlow = try await db.fetchFlow(id: "f-1")
+        XCTAssertEqual(wsFlow?.webSocketFrames.count, 1)
+        XCTAssertEqual(wsFlow?.webSocketFrames.first?.payloadPreview, "hello-iot")
+
+        let failedFlow = try await db.fetchFlow(id: "tls-fail-1")
+        XCTAssertEqual(failedFlow?.tlsState, .failed(reason: "certificate unknown (pinning)"))
+    }
+
+    func testMitmproxyServiceReportsMissingBinaryHonestly() async throws {
+        let db = try FlowDatabase(fileURL: nil)
+        let service = MitmproxyService(database: db)
+        let config = MitmproxyConfig(binaryPathOverride: "/nonexistent/path/to/mitmdump")
+        do {
+            try await service.start(config: config)
+            XCTFail("Expected binaryNotFound error")
+        } catch MitmproxyError.binaryNotFound {
+            // Expected
+        }
+    }
+}

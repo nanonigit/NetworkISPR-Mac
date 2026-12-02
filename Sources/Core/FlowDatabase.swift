@@ -1,0 +1,650 @@
+import Foundation
+import SQLite3
+
+public enum FlowDatabaseError: Error, LocalizedError, Sendable {
+    case openFailed(String)
+    case executeFailed(String)
+    case prepareFailed(String)
+    case stepFailed(String)
+    case corruptRecord(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .openFailed(let message): return "SQLite open failed: \(message)"
+        case .executeFailed(let message): return "SQLite execute failed: \(message)"
+        case .prepareFailed(let message): return "SQLite prepare failed: \(message)"
+        case .stepFailed(let message): return "SQLite step failed: \(message)"
+        case .corruptRecord(let message): return "Corrupt flow record: \(message)"
+        }
+    }
+}
+
+public struct FlowQuery: Sendable, Equatable {
+    public var searchText: String
+    public var host: String?
+    public var method: String?
+    public var statusClass: Int?
+    public var webSocketOnly: Bool
+    public var decryptedOnly: Bool
+    public var limit: Int
+    public var offset: Int
+
+    public init(
+        searchText: String = "",
+        host: String? = nil,
+        method: String? = nil,
+        statusClass: Int? = nil,
+        webSocketOnly: Bool = false,
+        decryptedOnly: Bool = false,
+        limit: Int = 500,
+        offset: Int = 0
+    ) {
+        self.searchText = searchText
+        self.host = host
+        self.method = method
+        self.statusClass = statusClass
+        self.webSocketOnly = webSocketOnly
+        self.decryptedOnly = decryptedOnly
+        self.limit = max(1, min(limit, 5_000))
+        self.offset = max(0, offset)
+    }
+}
+
+public struct FlowDatabaseStats: Sendable, Equatable {
+    public let flowCount: Int
+    public let webSocketFrameCount: Int
+    public let databaseBytes: Int64
+    public let maxBytes: Int64
+    public let retentionDays: Int
+
+    public init(flowCount: Int, webSocketFrameCount: Int, databaseBytes: Int64, maxBytes: Int64, retentionDays: Int) {
+        self.flowCount = flowCount
+        self.webSocketFrameCount = webSocketFrameCount
+        self.databaseBytes = databaseBytes
+        self.maxBytes = maxBytes
+        self.retentionDays = retentionDays
+    }
+}
+
+public actor FlowDatabase {
+    private static let currentSchemaVersion: Int32 = 1
+    private static let transientDestructor = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    private final class ConnectionBox: @unchecked Sendable {
+        let pointer: OpaquePointer
+        init(_ pointer: OpaquePointer) { self.pointer = pointer }
+        deinit { sqlite3_close(pointer) }
+    }
+
+    private let connection: ConnectionBox
+    private var db: OpaquePointer? { connection.pointer }
+    public let fileURL: URL?
+    public let maxBytes: Int64
+    public let retentionDays: Int
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+
+    public init(
+        fileURL: URL?,
+        maxBytes: Int64 = 512 * 1024 * 1024,
+        retentionDays: Int = 30
+    ) throws {
+        self.fileURL = fileURL
+        self.maxBytes = max(64 * 1024, maxBytes)
+        self.retentionDays = max(1, retentionDays)
+
+        let path: String
+        if let fileURL {
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            path = fileURL.path
+        } else {
+            path = ":memory:"
+        }
+
+        var handle: OpaquePointer?
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        let code = sqlite3_open_v2(path, &handle, flags, nil)
+        guard code == SQLITE_OK, let opened = handle else {
+            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "code \(code)"
+            if let handle { sqlite3_close(handle) }
+            throw FlowDatabaseError.openFailed(message)
+        }
+        self.connection = ConnectionBox(opened)
+        try Self.configureAndMigrate(db: opened, isFileBacked: fileURL != nil)
+    }
+
+    public func upsert(_ flow: HTTPFlow) throws {
+        try upsertBatch([flow])
+    }
+
+    public func upsertBatch(_ flows: [HTTPFlow]) throws {
+        guard !flows.isEmpty, let db else { return }
+        try Self.exec(db: db, sql: "BEGIN IMMEDIATE TRANSACTION;")
+        do {
+            let flowSQL = """
+            INSERT INTO http_flows (
+                id, started_at, duration_ms, method, scheme, host, port, path, http_version,
+                client_address, server_address, request_headers_json, request_body,
+                status_code, reason_phrase, response_headers_json, response_body,
+                tls_state_json, is_websocket, is_decrypted, tags_json, note
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                started_at = excluded.started_at,
+                duration_ms = excluded.duration_ms,
+                method = excluded.method,
+                scheme = excluded.scheme,
+                host = excluded.host,
+                port = excluded.port,
+                path = excluded.path,
+                http_version = excluded.http_version,
+                client_address = excluded.client_address,
+                server_address = excluded.server_address,
+                request_headers_json = excluded.request_headers_json,
+                request_body = excluded.request_body,
+                status_code = excluded.status_code,
+                reason_phrase = excluded.reason_phrase,
+                response_headers_json = excluded.response_headers_json,
+                response_body = excluded.response_body,
+                tls_state_json = excluded.tls_state_json,
+                is_websocket = excluded.is_websocket,
+                is_decrypted = excluded.is_decrypted,
+                tags_json = excluded.tags_json,
+                note = excluded.note;
+            """
+            var flowStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, flowSQL, -1, &flowStmt, nil) == SQLITE_OK, let flowStmt else {
+                throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+            }
+            defer { sqlite3_finalize(flowStmt) }
+
+            let deleteFramesSQL = "DELETE FROM websocket_frames WHERE flow_id = ?;"
+            var deleteFramesStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, deleteFramesSQL, -1, &deleteFramesStmt, nil) == SQLITE_OK, let deleteFramesStmt else {
+                throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+            }
+            defer { sqlite3_finalize(deleteFramesStmt) }
+
+            let insertFrameSQL = """
+            INSERT INTO websocket_frames (id, flow_id, direction, opcode, payload_preview, byte_count, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?, ?);
+            """
+            var insertFrameStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, insertFrameSQL, -1, &insertFrameStmt, nil) == SQLITE_OK, let insertFrameStmt else {
+                throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+            }
+            defer { sqlite3_finalize(insertFrameStmt) }
+
+            for flow in flows {
+                sqlite3_reset(flowStmt)
+                sqlite3_clear_bindings(flowStmt)
+
+                let reqHeaders = try encodeJSON(flow.requestHeaders)
+                let resHeaders = try encodeJSON(flow.responseHeaders)
+                let tlsState = try encodeJSON(flow.tlsState)
+                let tags = try encodeJSON(flow.tags)
+
+                bindText(flowStmt, 1, flow.id)
+                sqlite3_bind_double(flowStmt, 2, flow.startedAt.timeIntervalSince1970)
+                sqlite3_bind_double(flowStmt, 3, flow.durationMs)
+                bindText(flowStmt, 4, flow.method)
+                bindText(flowStmt, 5, flow.scheme)
+                bindText(flowStmt, 6, flow.host)
+                sqlite3_bind_int(flowStmt, 7, Int32(flow.port))
+                bindText(flowStmt, 8, flow.path)
+                bindText(flowStmt, 9, flow.httpVersion)
+                bindOptionalText(flowStmt, 10, flow.clientAddress)
+                bindOptionalText(flowStmt, 11, flow.serverAddress)
+                bindText(flowStmt, 12, reqHeaders)
+                bindBlob(flowStmt, 13, flow.requestBody)
+                if let status = flow.statusCode {
+                    sqlite3_bind_int(flowStmt, 14, Int32(status))
+                } else {
+                    sqlite3_bind_null(flowStmt, 14)
+                }
+                bindOptionalText(flowStmt, 15, flow.reasonPhrase)
+                bindText(flowStmt, 16, resHeaders)
+                bindBlob(flowStmt, 17, flow.responseBody)
+                bindText(flowStmt, 18, tlsState)
+                sqlite3_bind_int(flowStmt, 19, flow.isWebSocket ? 1 : 0)
+                sqlite3_bind_int(flowStmt, 20, flow.tlsState.isDecrypted ? 1 : 0)
+                bindText(flowStmt, 21, tags)
+                bindOptionalText(flowStmt, 22, flow.note)
+
+                guard sqlite3_step(flowStmt) == SQLITE_DONE else {
+                    throw FlowDatabaseError.stepFailed(Self.lastError(db))
+                }
+
+                sqlite3_reset(deleteFramesStmt)
+                sqlite3_clear_bindings(deleteFramesStmt)
+                bindText(deleteFramesStmt, 1, flow.id)
+                guard sqlite3_step(deleteFramesStmt) == SQLITE_DONE else {
+                    throw FlowDatabaseError.stepFailed(Self.lastError(db))
+                }
+
+                for frame in flow.webSocketFrames {
+                    sqlite3_reset(insertFrameStmt)
+                    sqlite3_clear_bindings(insertFrameStmt)
+                    bindText(insertFrameStmt, 1, frame.id)
+                    bindText(insertFrameStmt, 2, flow.id)
+                    bindText(insertFrameStmt, 3, frame.direction.rawValue)
+                    bindText(insertFrameStmt, 4, frame.opcode.rawValue)
+                    bindText(insertFrameStmt, 5, frame.payloadPreview)
+                    sqlite3_bind_int(insertFrameStmt, 6, Int32(frame.byteCount))
+                    sqlite3_bind_double(insertFrameStmt, 7, frame.timestamp.timeIntervalSince1970)
+                    guard sqlite3_step(insertFrameStmt) == SQLITE_DONE else {
+                        throw FlowDatabaseError.stepFailed(Self.lastError(db))
+                    }
+                }
+            }
+            try Self.exec(db: db, sql: "COMMIT;")
+        } catch {
+            try? Self.exec(db: db, sql: "ROLLBACK;")
+            throw error
+        }
+    }
+
+    public func fetchFlows(query: FlowQuery = FlowQuery()) throws -> [HTTPFlow] {
+        guard let db else { return [] }
+        var clauses: [String] = []
+        var textBindings: [String] = []
+        var intBindings: [Int32] = []
+        var bindOrder: [Bool] = [] // true = text, false = int
+
+        if !query.searchText.isEmpty {
+            let pattern = "%\(query.searchText)%"
+            clauses.append("(host LIKE ? OR path LIKE ? OR method LIKE ? OR id LIKE ?)")
+            for _ in 0..<4 {
+                textBindings.append(pattern)
+                bindOrder.append(true)
+            }
+        }
+        if let host = query.host, !host.isEmpty {
+            clauses.append("host = ?")
+            textBindings.append(host)
+            bindOrder.append(true)
+        }
+        if let method = query.method, !method.isEmpty {
+            clauses.append("UPPER(method) = UPPER(?)")
+            textBindings.append(method)
+            bindOrder.append(true)
+        }
+        if let statusClass = query.statusClass {
+            clauses.append("(status_code >= ? AND status_code < ?)")
+            intBindings.append(Int32(statusClass * 100))
+            bindOrder.append(false)
+            intBindings.append(Int32((statusClass + 1) * 100))
+            bindOrder.append(false)
+        }
+        if query.webSocketOnly {
+            clauses.append("is_websocket = 1")
+        }
+        if query.decryptedOnly {
+            clauses.append("is_decrypted = 1")
+        }
+
+        let whereClause = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
+        let sql = """
+        SELECT id, started_at, duration_ms, method, scheme, host, port, path, http_version,
+               client_address, server_address, request_headers_json, request_body,
+               status_code, reason_phrase, response_headers_json, response_body,
+               tls_state_json, tags_json, note
+        FROM http_flows
+        \(whereClause)
+        ORDER BY started_at DESC
+        LIMIT ? OFFSET ?;
+        """
+
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        var paramIndex: Int32 = 1
+        var textIdx = 0
+        var intIdx = 0
+        for isText in bindOrder {
+            if isText {
+                bindText(stmt, paramIndex, textBindings[textIdx])
+                textIdx += 1
+            } else {
+                sqlite3_bind_int(stmt, paramIndex, intBindings[intIdx])
+                intIdx += 1
+            }
+            paramIndex += 1
+        }
+        sqlite3_bind_int(stmt, paramIndex, Int32(query.limit))
+        sqlite3_bind_int(stmt, paramIndex + 1, Int32(query.offset))
+
+        var flows: [HTTPFlow] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let flow = try readFlowRow(stmt: stmt, db: db)
+            flows.append(flow)
+        }
+        return flows
+    }
+
+    public func fetchFlow(id: String) throws -> HTTPFlow? {
+        guard let db else { return nil }
+        let sql = """
+        SELECT id, started_at, duration_ms, method, scheme, host, port, path, http_version,
+               client_address, server_address, request_headers_json, request_body,
+               status_code, reason_phrase, response_headers_json, response_body,
+               tls_state_json, tags_json, note
+        FROM http_flows WHERE id = ? LIMIT 1;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, id)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return try readFlowRow(stmt: stmt, db: db)
+    }
+
+    public func deleteFlow(id: String) throws {
+        guard let db else { return }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "DELETE FROM http_flows WHERE id = ?;", -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, id)
+        guard sqlite3_step(stmt) == SQLITE_DONE else {
+            throw FlowDatabaseError.stepFailed(Self.lastError(db))
+        }
+    }
+
+    public func deleteAllFlows() throws {
+        guard let db else { return }
+        try Self.exec(db: db, sql: "DELETE FROM http_flows;")
+        if fileURL != nil {
+            try? Self.exec(db: db, sql: "PRAGMA wal_checkpoint(TRUNCATE);")
+            try? Self.exec(db: db, sql: "VACUUM;")
+        }
+    }
+
+    @discardableResult
+    public func pruneExpired(now: Date = Date()) throws -> Int {
+        guard let db else { return 0 }
+        let cutoff = now.timeIntervalSince1970 - Double(retentionDays * 86_400)
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "DELETE FROM http_flows WHERE started_at < ?;", -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_double(stmt, 1, cutoff)
+        guard sqlite3_step(stmt) == SQLITE_DONE else {
+            throw FlowDatabaseError.stepFailed(Self.lastError(db))
+        }
+        return Int(sqlite3_changes(db))
+    }
+
+    @discardableResult
+    public func enforceStorageLimit() throws -> Int {
+        guard let db else { return 0 }
+        var deletedTotal = 0
+        while try currentDatabaseBytes(db: db) > maxBytes {
+            let sql = """
+            DELETE FROM http_flows WHERE id IN (
+                SELECT id FROM http_flows ORDER BY started_at ASC LIMIT 50
+            );
+            """
+            try Self.exec(db: db, sql: sql)
+            let deleted = Int(sqlite3_changes(db))
+            if deleted == 0 { break }
+            deletedTotal += deleted
+            if fileURL != nil {
+                try? Self.exec(db: db, sql: "PRAGMA wal_checkpoint(TRUNCATE);")
+                try? Self.exec(db: db, sql: "VACUUM;")
+            } else {
+                break
+            }
+        }
+        return deletedTotal
+    }
+
+    public func statistics() throws -> FlowDatabaseStats {
+        guard let db else {
+            return FlowDatabaseStats(flowCount: 0, webSocketFrameCount: 0, databaseBytes: 0, maxBytes: maxBytes, retentionDays: retentionDays)
+        }
+        let flowCount = try scalarInt(db: db, sql: "SELECT COUNT(*) FROM http_flows;")
+        let frameCount = try scalarInt(db: db, sql: "SELECT COUNT(*) FROM websocket_frames;")
+        let bytes = try currentDatabaseBytes(db: db)
+        return FlowDatabaseStats(
+            flowCount: flowCount,
+            webSocketFrameCount: frameCount,
+            databaseBytes: bytes,
+            maxBytes: maxBytes,
+            retentionDays: retentionDays
+        )
+    }
+
+    // MARK: - Private Helpers
+
+    private static func configureAndMigrate(db: OpaquePointer, isFileBacked: Bool) throws {
+        try exec(db: db, sql: "PRAGMA foreign_keys = ON;")
+        if isFileBacked {
+            try exec(db: db, sql: "PRAGMA journal_mode = WAL;")
+            try exec(db: db, sql: "PRAGMA synchronous = NORMAL;")
+        }
+        var stmt: OpaquePointer?
+        var version: Int32 = 0
+        if sqlite3_prepare_v2(db, "PRAGMA user_version;", -1, &stmt, nil) == SQLITE_OK, let stmt {
+            defer { sqlite3_finalize(stmt) }
+            if sqlite3_step(stmt) == SQLITE_ROW {
+                version = sqlite3_column_int(stmt, 0)
+            }
+        }
+        if version < 1 {
+            let schema = """
+            CREATE TABLE IF NOT EXISTS http_flows (
+                id TEXT PRIMARY KEY,
+                started_at REAL NOT NULL,
+                duration_ms REAL NOT NULL,
+                method TEXT NOT NULL,
+                scheme TEXT NOT NULL,
+                host TEXT NOT NULL,
+                port INTEGER NOT NULL,
+                path TEXT NOT NULL,
+                http_version TEXT NOT NULL,
+                client_address TEXT,
+                server_address TEXT,
+                request_headers_json TEXT NOT NULL,
+                request_body BLOB NOT NULL,
+                status_code INTEGER,
+                reason_phrase TEXT,
+                response_headers_json TEXT NOT NULL,
+                response_body BLOB NOT NULL,
+                tls_state_json TEXT NOT NULL,
+                is_websocket INTEGER NOT NULL DEFAULT 0,
+                is_decrypted INTEGER NOT NULL DEFAULT 0,
+                tags_json TEXT NOT NULL,
+                note TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_http_flows_started_at ON http_flows(started_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_http_flows_host ON http_flows(host);
+            CREATE INDEX IF NOT EXISTS idx_http_flows_status ON http_flows(status_code);
+            CREATE TABLE IF NOT EXISTS websocket_frames (
+                id TEXT PRIMARY KEY,
+                flow_id TEXT NOT NULL REFERENCES http_flows(id) ON DELETE CASCADE,
+                direction TEXT NOT NULL,
+                opcode TEXT NOT NULL,
+                payload_preview TEXT NOT NULL,
+                byte_count INTEGER NOT NULL,
+                timestamp REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_ws_frames_flow_id ON websocket_frames(flow_id, timestamp ASC);
+            PRAGMA user_version = \(currentSchemaVersion);
+            """
+            try exec(db: db, sql: schema)
+        }
+    }
+
+    private func readFlowRow(stmt: OpaquePointer, db: OpaquePointer) throws -> HTTPFlow {
+        let id = columnText(stmt, 0)
+        let startedAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1))
+        let durationMs = sqlite3_column_double(stmt, 2)
+        let method = columnText(stmt, 3)
+        let scheme = columnText(stmt, 4)
+        let host = columnText(stmt, 5)
+        let port = Int(sqlite3_column_int(stmt, 6))
+        let path = columnText(stmt, 7)
+        let httpVersion = columnText(stmt, 8)
+        let clientAddress = columnOptionalText(stmt, 9)
+        let serverAddress = columnOptionalText(stmt, 10)
+        let reqHeaders: [HTTPHeader] = try decodeJSON(columnText(stmt, 11))
+        let reqBody = columnBlob(stmt, 12)
+        let statusCode: Int? = sqlite3_column_type(stmt, 13) == SQLITE_NULL ? nil : Int(sqlite3_column_int(stmt, 13))
+        let reasonPhrase = columnOptionalText(stmt, 14)
+        let resHeaders: [HTTPHeader] = try decodeJSON(columnText(stmt, 15))
+        let resBody = columnBlob(stmt, 16)
+        let tlsState: TLSInspectionState = try decodeJSON(columnText(stmt, 17))
+        let tags: [String] = try decodeJSON(columnText(stmt, 18))
+        let note = columnOptionalText(stmt, 19)
+        let frames = try fetchWebSocketFrames(flowID: id, db: db)
+
+        return HTTPFlow(
+            id: id,
+            startedAt: startedAt,
+            durationMs: durationMs,
+            method: method,
+            scheme: scheme,
+            host: host,
+            port: port,
+            path: path,
+            httpVersion: httpVersion,
+            clientAddress: clientAddress,
+            serverAddress: serverAddress,
+            requestHeaders: reqHeaders,
+            requestBody: reqBody,
+            statusCode: statusCode,
+            reasonPhrase: reasonPhrase,
+            responseHeaders: resHeaders,
+            responseBody: resBody,
+            tlsState: tlsState,
+            webSocketFrames: frames,
+            tags: tags,
+            note: note
+        )
+    }
+
+    private func fetchWebSocketFrames(flowID: String, db: OpaquePointer) throws -> [WebSocketFrameRecord] {
+        let sql = """
+        SELECT id, flow_id, direction, opcode, payload_preview, byte_count, timestamp
+        FROM websocket_frames WHERE flow_id = ? ORDER BY timestamp ASC;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, flowID)
+
+        var frames: [WebSocketFrameRecord] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            frames.append(WebSocketFrameRecord(
+                id: columnText(stmt, 0),
+                flowID: columnText(stmt, 1),
+                direction: WebSocketDirection(rawValue: columnText(stmt, 2)) ?? .clientToServer,
+                opcode: WebSocketOpcode(rawValue: columnText(stmt, 3)) ?? .unknown,
+                payloadPreview: columnText(stmt, 4),
+                byteCount: Int(sqlite3_column_int(stmt, 5)),
+                timestamp: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6))
+            ))
+        }
+        return frames
+    }
+
+    private func currentDatabaseBytes(db: OpaquePointer) throws -> Int64 {
+        if let fileURL {
+            let mainSize = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int64) ?? 0
+            let walPath = fileURL.path + "-wal"
+            let walSize = (try? FileManager.default.attributesOfItem(atPath: walPath)[.size] as? Int64) ?? 0
+            return mainSize + walSize
+        }
+        let pageCount = Int64(try scalarInt(db: db, sql: "PRAGMA page_count;"))
+        let pageSize = Int64(try scalarInt(db: db, sql: "PRAGMA page_size;"))
+        return pageCount * pageSize
+    }
+
+    private func scalarInt(db: OpaquePointer, sql: String) throws -> Int {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
+        return Int(sqlite3_column_int64(stmt, 0))
+    }
+
+    private static func exec(db: OpaquePointer, sql: String) throws {
+        var errorMessage: UnsafeMutablePointer<CChar>?
+        let code = sqlite3_exec(db, sql, nil, nil, &errorMessage)
+        if code != SQLITE_OK {
+            let msg = errorMessage.map { String(cString: $0) } ?? lastError(db)
+            sqlite3_free(errorMessage)
+            throw FlowDatabaseError.executeFailed(msg)
+        }
+    }
+
+    private static func lastError(_ db: OpaquePointer) -> String {
+        String(cString: sqlite3_errmsg(db))
+    }
+
+    private func encodeJSON<T: Encodable>(_ value: T) throws -> String {
+        let data = try encoder.encode(value)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func decodeJSON<T: Decodable>(_ text: String) throws -> T {
+        guard let data = text.data(using: .utf8) else {
+            throw FlowDatabaseError.corruptRecord("Invalid UTF-8 JSON")
+        }
+        return try decoder.decode(T.self, from: data)
+    }
+
+    private func bindText(_ stmt: OpaquePointer, _ index: Int32, _ value: String) {
+        sqlite3_bind_text(stmt, index, value, -1, Self.transientDestructor)
+    }
+
+    private func bindOptionalText(_ stmt: OpaquePointer, _ index: Int32, _ value: String?) {
+        if let value {
+            bindText(stmt, index, value)
+        } else {
+            sqlite3_bind_null(stmt, index)
+        }
+    }
+
+    private func bindBlob(_ stmt: OpaquePointer, _ index: Int32, _ data: Data) {
+        if data.isEmpty {
+            sqlite3_bind_zeroblob(stmt, index, 0)
+        } else {
+            _ = data.withUnsafeBytes { raw in
+                sqlite3_bind_blob(stmt, index, raw.baseAddress, Int32(data.count), Self.transientDestructor)
+            }
+        }
+    }
+
+    private func columnText(_ stmt: OpaquePointer, _ index: Int32) -> String {
+        guard let pointer = sqlite3_column_text(stmt, index) else { return "" }
+        return String(cString: pointer)
+    }
+
+    private func columnOptionalText(_ stmt: OpaquePointer, _ index: Int32) -> String? {
+        guard sqlite3_column_type(stmt, index) != SQLITE_NULL,
+              let pointer = sqlite3_column_text(stmt, index) else { return nil }
+        return String(cString: pointer)
+    }
+
+    private func columnBlob(_ stmt: OpaquePointer, _ index: Int32) -> Data {
+        guard let pointer = sqlite3_column_blob(stmt, index) else { return Data() }
+        let count = Int(sqlite3_column_bytes(stmt, index))
+        guard count > 0 else { return Data() }
+        return Data(bytes: pointer, count: count)
+    }
+}

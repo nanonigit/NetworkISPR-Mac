@@ -10,6 +10,10 @@ enum Destination: String, CaseIterable, Identifiable {
     case setup = "Setup Wizard"
     case interfaces = "Interfaces"
     case packets = "Packets"
+    case flows = "HTTP Flows"
+    case rules = "Traffic Rules"
+    case securityTools = "Security Tools"
+    case aiBaseline = "AI & Baseline"
     case development = "Development Status"
     var id: String { rawValue }
     var symbol: String {
@@ -18,6 +22,10 @@ enum Destination: String, CaseIterable, Identifiable {
         case .setup: "checklist"
         case .interfaces: "network"
         case .packets: "waveform.path"
+        case .flows: "globe"
+        case .rules: "slider.horizontal.3"
+        case .securityTools: "shield.lefthalf.filled"
+        case .aiBaseline: "sparkles"
         case .development: "hammer"
         }
     }
@@ -74,6 +82,203 @@ final class AppModel {
     private var observationTime = Date()
     private let engine = CaptureService()
     private var lastPreviewNumber: Int?
+
+    // MARK: - Phase 2: HTTP Flows, SQLite & mitmproxy
+    var flows: [HTTPFlow] = []
+    var flowDBStats: FlowDatabaseStats?
+    var proxyStatus = ProxyStatus()
+    var proxyMode: ProxyMode = .regular
+    var proxyListenHost = "127.0.0.1"
+    var proxyListenPort = 8080
+    var flowSearchText = ""
+    var flowWebSocketOnly = false
+    var flowDecryptedOnly = false
+    var maskSensitiveOnExport = true
+    var trafficRules: TrafficRuleSet = TrafficRuleSet.load(
+        from: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("rules.json")
+    )
+    private var flowDatabase: FlowDatabase?
+    private var mitmproxyService: MitmproxyService?
+
+    // MARK: - Phase 4: Repeater & Intruder
+    var repeaterHistory: [RepeaterHistoryEntry] = []
+    private let repeaterService = RepeaterService()
+    private let intruderService = IntruderService()
+
+    func sendRepeater(_ request: HTTPExecutionRequest) async -> RepeaterHistoryEntry {
+        let entry = await repeaterService.send(request)
+        repeaterHistory = await repeaterService.history()
+        return entry
+    }
+
+    func runIntruder(_ config: IntruderConfig) async throws -> [IntruderResultEntry] {
+        try await intruderService.run(config: config)
+    }
+
+    func stopIntruder() async {
+        await intruderService.emergencyStop()
+    }
+
+    // MARK: - Phase 5: AI Providers & Device Baseline (G10-G12, G20)
+    var aiConfig = AIProviderConfig()
+    var baselineProfiles: [DeviceBaselineProfile] = DeviceBaselineEngine.loadProfiles(
+        from: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("baselines.json")
+    )
+    private let aiClient = AIClient()
+
+    func saveBaselineProfiles() {
+        let url = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("baselines.json")
+        do {
+            try DeviceBaselineEngine.saveProfiles(baselineProfiles, to: url)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func listLocalAIModels() async throws -> [String] {
+        try await aiClient.listLocalModels(config: aiConfig)
+    }
+
+    func runAIAnalysis(userPrompt: String) async throws -> AICompletionResult {
+        try await aiClient.complete(
+            systemPrompt: AITrafficReportGenerator.promptInjectionSafeSystemPrompt,
+            userPrompt: userPrompt,
+            config: aiConfig
+        )
+    }
+
+    func saveTrafficRules() {
+        let rules = trafficRules
+        let url = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("rules.json")
+        do {
+            try rules.save(to: url)
+            if let service = mitmproxyService {
+                Task { try? await service.syncRules(rules) }
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func ensureFlowServices() throws -> (FlowDatabase, MitmproxyService) {
+        if let db = flowDatabase, let service = mitmproxyService {
+            return (db, service)
+        }
+        let dbURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("NetworkISPR Mac/flows.sqlite")
+        let db = try FlowDatabase(fileURL: dbURL)
+        let service = MitmproxyService(database: db)
+        self.flowDatabase = db
+        self.mitmproxyService = service
+        return (db, service)
+    }
+
+    func refreshFlows() async {
+        do {
+            let (db, service) = try ensureFlowServices()
+            let query = FlowQuery(
+                searchText: flowSearchText,
+                webSocketOnly: flowWebSocketOnly,
+                decryptedOnly: flowDecryptedOnly,
+                limit: 500
+            )
+            flows = try await db.fetchFlows(query: query)
+            flowDBStats = try await db.statistics()
+            proxyStatus = await service.status()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func startProxy() async {
+        do {
+            let (_, service) = try ensureFlowServices()
+            let config = MitmproxyConfig(
+                mode: proxyMode,
+                listenHost: proxyListenHost,
+                listenPort: proxyListenPort
+            )
+            try await service.start(config: config)
+            await refreshFlows()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func stopProxy() async {
+        if let service = mitmproxyService {
+            await service.stop()
+            await refreshFlows()
+        }
+    }
+
+    func clearFlows() async {
+        do {
+            let (db, _) = try ensureFlowServices()
+            try await db.deleteAllFlows()
+            await refreshFlows()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func importHAR() {
+        guard !isChoosingFile, let window = NSApp.keyWindow else { return }
+        let panel = NSOpenPanel()
+        panel.title = localization.text("HARを開く")
+        panel.allowedContentTypes = [.json, .data]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        isChoosingFile = true
+        Task {
+            defer { isChoosingFile = false }
+            guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
+            do {
+                let data = try Data(contentsOf: url)
+                let imported = try HARCodec.importHAR(data: data)
+                let (db, _) = try ensureFlowServices()
+                try await db.upsertBatch(imported)
+                await refreshFlows()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func exportHAR() {
+        guard !isChoosingFile, !flows.isEmpty, let window = NSApp.keyWindow else { return }
+        let panel = NSSavePanel()
+        panel.title = localization.text("HARを書き出す")
+        panel.nameFieldStringValue = "networkispr-flows.har"
+        isChoosingFile = true
+        Task {
+            defer { isChoosingFile = false }
+            guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
+            do {
+                let data = try HARCodec.exportHAR(flows: flows, maskSensitive: maskSensitiveOnExport)
+                try data.write(to: url, options: .atomic)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func exportCACertificate() {
+        guard !isChoosingFile, let window = NSApp.keyWindow else { return }
+        let panel = NSSavePanel()
+        panel.title = localization.text("CA証明書を書き出す")
+        panel.nameFieldStringValue = "mitmproxy-ca-cert.pem"
+        isChoosingFile = true
+        Task {
+            defer { isChoosingFile = false }
+            guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
+            do {
+                try ProxyCAManager().exportCertificate(to: url)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
 
     var currentUplinkEvidence: UplinkProbeEvidence? {
         guard let evidence = uplinkEvidence, let snapshot,
@@ -144,6 +349,15 @@ final class AppModel {
             }
         }
         if capture.failure != previous.failure, let failure = capture.failure { errorMessage = failure }
+        if let service = mitmproxyService {
+            let nextProxy = await service.status()
+            if nextProxy.capturedFlowCount != proxyStatus.capturedFlowCount || nextProxy.isRunning != proxyStatus.isRunning {
+                proxyStatus = nextProxy
+                if destination == .flows {
+                    await refreshFlows()
+                }
+            }
+        }
     }
 
     func start() async {

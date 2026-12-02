@@ -25,6 +25,10 @@ struct RootView: View {
                 case .setup: SetupWizardView(model: model)
                 case .interfaces: InterfaceListView(model: model)
                 case .packets: PacketListView(model: model)
+                case .flows: HTTPFlowsView(model: model)
+                case .rules: TrafficRulesView(model: model)
+                case .securityTools: SecurityToolsView(model: model)
+                case .aiBaseline: AIBaselineView(model: model)
                 case .development: DevelopmentView()
                 }
             }

@@ -1,0 +1,383 @@
+import Foundation
+import Security
+
+public enum AIProviderKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    // Cloud (G10)
+    case openAI = "OpenAI"
+    case anthropic = "Anthropic"
+    case gemini = "Gemini"
+    case openAICompatible = "OpenAI Compatible"
+    // Local (G11)
+    case ollama = "Ollama"
+    case lmStudio = "LM Studio"
+    case mlx = "MLX"
+    case llamaCpp = "llama.cpp"
+
+    public var id: String { rawValue }
+
+    public var isLocal: Bool {
+        switch self {
+        case .ollama, .lmStudio, .mlx, .llamaCpp: return true
+        case .openAI, .anthropic, .gemini, .openAICompatible: return false
+        }
+    }
+
+    public var defaultBaseURL: String {
+        switch self {
+        case .openAI: return "https://api.openai.com"
+        case .anthropic: return "https://api.anthropic.com"
+        case .gemini: return "https://generativelanguage.googleapis.com"
+        case .openAICompatible: return "https://api.openai.com"
+        case .ollama: return "http://127.0.0.1:11434"
+        case .lmStudio: return "http://127.0.0.1:1234"
+        case .mlx: return "http://127.0.0.1:8081"
+        case .llamaCpp: return "http://127.0.0.1:8082"
+        }
+    }
+
+    public var defaultModel: String {
+        switch self {
+        case .openAI: return "gpt-4o-mini"
+        case .anthropic: return "claude-3-5-sonnet-latest"
+        case .gemini: return "gemini-2.5-flash"
+        case .openAICompatible: return "gpt-4o-mini"
+        case .ollama: return "qwen2.5:7b"
+        case .lmStudio: return "local-model"
+        case .mlx: return "mlx-community/Qwen2.5-7B-Instruct-4bit"
+        case .llamaCpp: return "local-gguf"
+        }
+    }
+}
+
+public struct AIProviderConfig: Codable, Sendable, Equatable {
+    public var kind: AIProviderKind
+    public var baseURL: String
+    public var model: String
+    public var maskSensitiveBeforeSend: Bool
+    public var explicitSendApproved: Bool
+    public var maxRetries: Int
+
+    public init(
+        kind: AIProviderKind = .ollama,
+        baseURL: String? = nil,
+        model: String? = nil,
+        maskSensitiveBeforeSend: Bool = true,
+        explicitSendApproved: Bool = false,
+        maxRetries: Int = 1
+    ) {
+        self.kind = kind
+        self.baseURL = baseURL ?? kind.defaultBaseURL
+        self.model = model ?? kind.defaultModel
+        self.maskSensitiveBeforeSend = maskSensitiveBeforeSend
+        self.explicitSendApproved = explicitSendApproved
+        self.maxRetries = max(0, min(maxRetries, 3))
+    }
+}
+
+public protocol SecretStore: Sendable {
+    func save(secret: String, account: String) throws
+    func load(account: String) -> String?
+    func delete(account: String) throws
+}
+
+public struct KeychainSecretStore: SecretStore {
+    public let service: String
+
+    public init(service: String = "com.nanonigit.NetworkISPRMac.ai") {
+        self.service = service
+    }
+
+    public func save(secret: String, account: String) throws {
+        try? delete(account: account)
+        let data = Data(secret.utf8)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: data
+        ]
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw AIProviderError.keychainError(status)
+        }
+    }
+
+    public func load(account: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    public func delete(account: String) throws {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw AIProviderError.keychainError(status)
+        }
+    }
+}
+
+public enum AIProviderError: Error, LocalizedError, Sendable, Equatable {
+    case approvalRequired
+    case missingAPIKey(AIProviderKind)
+    case invalidResponse(String)
+    case httpError(Int, String)
+    case keychainError(OSStatus)
+
+    public var errorDescription: String? {
+        switch self {
+        case .approvalRequired:
+            return "Explicit user approval is required before sending traffic data to a cloud AI provider."
+        case .missingAPIKey(let kind):
+            return "API key is not configured for \(kind.rawValue)."
+        case .invalidResponse(let detail):
+            return "Invalid AI provider response: \(detail)"
+        case .httpError(let status, let snippet):
+            return "AI provider returned HTTP \(status): \(snippet)"
+        case .keychainError(let code):
+            return "Keychain error (OSStatus \(code))."
+        }
+    }
+}
+
+public struct AIUsageEstimate: Sendable, Equatable {
+    public let promptTokens: Int
+    public let completionTokens: Int
+    public let estimatedUSD: Double
+
+    public init(promptTokens: Int, completionTokens: Int, estimatedUSD: Double) {
+        self.promptTokens = promptTokens
+        self.completionTokens = completionTokens
+        self.estimatedUSD = estimatedUSD
+    }
+
+    public static func estimate(kind: AIProviderKind, promptText: String, completionText: String) -> AIUsageEstimate {
+        let inTok = max(1, promptText.count / 4)
+        let outTok = max(1, completionText.count / 4)
+        if kind.isLocal {
+            return AIUsageEstimate(promptTokens: inTok, completionTokens: outTok, estimatedUSD: 0)
+        }
+        // Conservative approximate per-1M-token rates for budgeting visibility
+        let (inPerM, outPerM): (Double, Double)
+        switch kind {
+        case .openAI, .openAICompatible: (inPerM, outPerM) = (0.15, 0.60)
+        case .anthropic: (inPerM, outPerM) = (3.00, 15.00)
+        case .gemini: (inPerM, outPerM) = (0.15, 0.60)
+        default: (inPerM, outPerM) = (0, 0)
+        }
+        let cost = (Double(inTok) / 1_000_000.0) * inPerM + (Double(outTok) / 1_000_000.0) * outPerM
+        return AIUsageEstimate(promptTokens: inTok, completionTokens: outTok, estimatedUSD: cost)
+    }
+}
+
+public struct AICompletionResult: Sendable, Equatable {
+    public let provider: AIProviderKind
+    public let model: String
+    public let text: String
+    public let usage: AIUsageEstimate
+    public let maskedBeforeSend: Bool
+}
+
+public actor AIClient {
+    private let transport: HTTPTransport
+    private let secretStore: SecretStore
+
+    public init(
+        transport: HTTPTransport = URLSessionHTTPTransport(timeoutSeconds: 45),
+        secretStore: SecretStore = KeychainSecretStore()
+    ) {
+        self.transport = transport
+        self.secretStore = secretStore
+    }
+
+    public func complete(
+        systemPrompt: String,
+        userPrompt: String,
+        config: AIProviderConfig
+    ) async throws -> AICompletionResult {
+        if !config.kind.isLocal && !config.explicitSendApproved {
+            throw AIProviderError.approvalRequired
+        }
+
+        let apiKey: String?
+        if config.kind.isLocal {
+            apiKey = secretStore.load(account: config.kind.rawValue)
+        } else {
+            guard let stored = secretStore.load(account: config.kind.rawValue), !stored.isEmpty else {
+                throw AIProviderError.missingAPIKey(config.kind)
+            }
+            apiKey = stored
+        }
+
+        let safeUserPrompt = config.maskSensitiveBeforeSend ? SensitiveDataMasker.maskText(userPrompt) : userPrompt
+        let request = try buildRequest(
+            config: config,
+            apiKey: apiKey,
+            systemPrompt: systemPrompt,
+            userPrompt: safeUserPrompt
+        )
+
+        var lastError: Error?
+        for attempt in 0...config.maxRetries {
+            do {
+                let response = try await transport.send(request)
+                guard (200..<300).contains(response.statusCode) else {
+                    let snippet = String(response.bodyPreview.prefix(200))
+                    throw AIProviderError.httpError(response.statusCode, snippet)
+                }
+                let text = try extractText(kind: config.kind, data: response.body)
+                let usage = AIUsageEstimate.estimate(
+                    kind: config.kind,
+                    promptText: systemPrompt + safeUserPrompt,
+                    completionText: text
+                )
+                return AICompletionResult(
+                    provider: config.kind,
+                    model: config.model,
+                    text: text,
+                    usage: usage,
+                    maskedBeforeSend: config.maskSensitiveBeforeSend
+                )
+            } catch {
+                lastError = error
+                if attempt < config.maxRetries {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+            }
+        }
+        throw lastError ?? AIProviderError.invalidResponse("Unknown error")
+    }
+
+    public func listLocalModels(config: AIProviderConfig) async throws -> [String] {
+        let base = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let urlString: String
+        switch config.kind {
+        case .ollama:
+            urlString = "\(base)/api/tags"
+        case .lmStudio, .mlx, .llamaCpp:
+            urlString = "\(base)/v1/models"
+        default:
+            return []
+        }
+        let res = try await transport.send(HTTPExecutionRequest(method: "GET", urlString: urlString))
+        guard (200..<300).contains(res.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: res.body) as? [String: Any] else {
+            return []
+        }
+        if let models = json["models"] as? [[String: Any]] {
+            return models.compactMap { $0["name"] as? String }.sorted()
+        }
+        if let data = json["data"] as? [[String: Any]] {
+            return data.compactMap { $0["id"] as? String }.sorted()
+        }
+        return []
+    }
+
+    private func buildRequest(
+        config: AIProviderConfig,
+        apiKey: String?,
+        systemPrompt: String,
+        userPrompt: String
+    ) throws -> HTTPExecutionRequest {
+        let base = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        switch config.kind {
+        case .openAI, .openAICompatible, .lmStudio, .mlx, .llamaCpp:
+            var headers = [HTTPHeader(name: "Content-Type", value: "application/json")]
+            if let apiKey, !apiKey.isEmpty {
+                headers.append(HTTPHeader(name: "Authorization", value: "Bearer \(apiKey)"))
+            }
+            let payload: [String: Any] = [
+                "model": config.model,
+                "messages": [
+                    ["role": "system", "content": systemPrompt],
+                    ["role": "user", "content": userPrompt]
+                ],
+                "temperature": 0.2
+            ]
+            let body = try JSONSerialization.data(withJSONObject: payload)
+            return HTTPExecutionRequest(method: "POST", urlString: "\(base)/v1/chat/completions", headers: headers, body: body)
+
+        case .anthropic:
+            let headers = [
+                HTTPHeader(name: "Content-Type", value: "application/json"),
+                HTTPHeader(name: "x-api-key", value: apiKey ?? ""),
+                HTTPHeader(name: "anthropic-version", value: "2023-06-01")
+            ]
+            let payload: [String: Any] = [
+                "model": config.model,
+                "max_tokens": 2048,
+                "system": systemPrompt,
+                "messages": [["role": "user", "content": userPrompt]]
+            ]
+            let body = try JSONSerialization.data(withJSONObject: payload)
+            return HTTPExecutionRequest(method: "POST", urlString: "\(base)/v1/messages", headers: headers, body: body)
+
+        case .gemini:
+            let headers = [HTTPHeader(name: "Content-Type", value: "application/json")]
+            let payload: [String: Any] = [
+                "systemInstruction": ["parts": [["text": systemPrompt]]],
+                "contents": [["parts": [["text": userPrompt]]]]
+            ]
+            let body = try JSONSerialization.data(withJSONObject: payload)
+            let url = "\(base)/v1beta/models/\(config.model):generateContent?key=\(apiKey ?? "")"
+            return HTTPExecutionRequest(method: "POST", urlString: url, headers: headers, body: body)
+
+        case .ollama:
+            let headers = [HTTPHeader(name: "Content-Type", value: "application/json")]
+            let payload: [String: Any] = [
+                "model": config.model,
+                "stream": false,
+                "messages": [
+                    ["role": "system", "content": systemPrompt],
+                    ["role": "user", "content": userPrompt]
+                ]
+            ]
+            let body = try JSONSerialization.data(withJSONObject: payload)
+            return HTTPExecutionRequest(method: "POST", urlString: "\(base)/api/chat", headers: headers, body: body)
+        }
+    }
+
+    private func extractText(kind: AIProviderKind, data: Data) throws -> String {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AIProviderError.invalidResponse("Non-JSON response body.")
+        }
+        switch kind {
+        case .openAI, .openAICompatible, .lmStudio, .mlx, .llamaCpp:
+            if let choices = json["choices"] as? [[String: Any]],
+               let message = choices.first?["message"] as? [String: Any],
+               let content = message["content"] as? String {
+                return content
+            }
+        case .anthropic:
+            if let content = json["content"] as? [[String: Any]],
+               let text = content.first?["text"] as? String {
+                return text
+            }
+        case .gemini:
+            if let candidates = json["candidates"] as? [[String: Any]],
+               let content = candidates.first?["content"] as? [String: Any],
+               let parts = content["parts"] as? [[String: Any]],
+               let text = parts.first?["text"] as? String {
+                return text
+            }
+        case .ollama:
+            if let message = json["message"] as? [String: Any],
+               let content = message["content"] as? String {
+                return content
+            }
+        }
+        throw AIProviderError.invalidResponse("Expected text field not found for \(kind.rawValue).")
+    }
+}

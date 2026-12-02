@@ -1,0 +1,251 @@
+import Foundation
+
+public struct DeviceBaselineProfile: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let deviceIdentifier: String
+    public let createdAt: Date
+    public let targetLearningSeconds: Double
+    public let observedSpanSeconds: Double
+    public let conditionsNote: String
+    public let sampleFlowCount: Int
+    public let knownHosts: [String]
+    public let knownProtocols: [String]
+    public let knownMethods: [String]
+    public let averageBytesPerFlow: Double
+    public let maxObservedBytes: Int
+    public let flowsPerMinute: Double
+    public let isInsufficientData: Bool
+    public let insufficiencyReason: String?
+
+    public init(
+        id: String = UUID().uuidString,
+        deviceIdentifier: String,
+        createdAt: Date = Date(),
+        targetLearningSeconds: Double = 1800,
+        observedSpanSeconds: Double,
+        conditionsNote: String = "",
+        sampleFlowCount: Int,
+        knownHosts: [String],
+        knownProtocols: [String],
+        knownMethods: [String],
+        averageBytesPerFlow: Double,
+        maxObservedBytes: Int,
+        flowsPerMinute: Double,
+        isInsufficientData: Bool,
+        insufficiencyReason: String?
+    ) {
+        self.id = id
+        self.deviceIdentifier = deviceIdentifier
+        self.createdAt = createdAt
+        self.targetLearningSeconds = targetLearningSeconds
+        self.observedSpanSeconds = observedSpanSeconds
+        self.conditionsNote = conditionsNote
+        self.sampleFlowCount = sampleFlowCount
+        self.knownHosts = knownHosts
+        self.knownProtocols = knownProtocols
+        self.knownMethods = knownMethods
+        self.averageBytesPerFlow = averageBytesPerFlow
+        self.maxObservedBytes = maxObservedBytes
+        self.flowsPerMinute = flowsPerMinute
+        self.isInsufficientData = isInsufficientData
+        self.insufficiencyReason = insufficiencyReason
+    }
+}
+
+public enum AnomalyCandidateKind: String, Codable, Sendable {
+    case newDestinationHost = "new_destination_host"
+    case newProtocol = "new_protocol"
+    case unexpectedMethod = "unexpected_method"
+    case dataVolumeSpike = "data_volume_spike"
+}
+
+public struct AnomalyCandidate: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let flowID: String
+    public let deviceIdentifier: String
+    public let kind: AnomalyCandidateKind
+    public let severity: FindingSeverity
+    public let observedFact: String
+    public let baselineReference: String
+    public let hypothesisNote: String
+
+    public init(
+        id: String = UUID().uuidString,
+        flowID: String,
+        deviceIdentifier: String,
+        kind: AnomalyCandidateKind,
+        severity: FindingSeverity,
+        observedFact: String,
+        baselineReference: String,
+        hypothesisNote: String
+    ) {
+        self.id = id
+        self.deviceIdentifier = deviceIdentifier
+        self.flowID = flowID
+        self.kind = kind
+        self.severity = severity
+        self.observedFact = observedFact
+        self.baselineReference = baselineReference
+        self.hypothesisNote = hypothesisNote
+    }
+}
+
+public struct BaselineEvaluationReport: Sendable, Equatable {
+    public let profile: DeviceBaselineProfile
+    public let evaluatedFlowCount: Int
+    public let candidates: [AnomalyCandidate]
+    public let insufficientBaselineWarning: String?
+}
+
+public enum DeviceBaselineEngine {
+    public static func learnBaseline(
+        deviceIdentifier: String,
+        flows: [HTTPFlow],
+        targetLearningSeconds: Double = 1800,
+        minSampleFlows: Int = 5,
+        minObservedSpanSeconds: Double = 300,
+        conditionsNote: String = ""
+    ) -> DeviceBaselineProfile {
+        let deviceFlows = filterFlows(flows, for: deviceIdentifier)
+        let sortedTimes = deviceFlows.map(\.startedAt).sorted()
+        let span: Double
+        if let first = sortedTimes.first, let last = sortedTimes.last {
+            span = max(0, last.timeIntervalSince(first))
+        } else {
+            span = 0
+        }
+
+        let hosts = Array(Set(deviceFlows.map(\.host))).sorted()
+        let protocols = Array(Set(deviceFlows.map { "\($0.scheme)/\($0.httpVersion)" })).sorted()
+        let methods = Array(Set(deviceFlows.map { $0.method.uppercased() })).sorted()
+        let sizes = deviceFlows.map { $0.requestBody.count + $0.responseBody.count }
+        let totalBytes = sizes.reduce(0, +)
+        let avgBytes = deviceFlows.isEmpty ? 0 : Double(totalBytes) / Double(deviceFlows.count)
+        let maxBytes = sizes.max() ?? 0
+        let fpm = span > 0 ? (Double(deviceFlows.count) / (span / 60.0)) : Double(deviceFlows.count)
+
+        var reasons: [String] = []
+        if deviceFlows.count < minSampleFlows {
+            reasons.append("サンプル件数不足（\(deviceFlows.count)/\(minSampleFlows)件）")
+        }
+        if span < minObservedSpanSeconds {
+            reasons.append("観測時間不足（\(Int(span))秒/\(Int(minObservedSpanSeconds))秒）")
+        }
+
+        return DeviceBaselineProfile(
+            deviceIdentifier: deviceIdentifier,
+            targetLearningSeconds: targetLearningSeconds,
+            observedSpanSeconds: span,
+            conditionsNote: conditionsNote,
+            sampleFlowCount: deviceFlows.count,
+            knownHosts: hosts,
+            knownProtocols: protocols,
+            knownMethods: methods,
+            averageBytesPerFlow: avgBytes,
+            maxObservedBytes: maxBytes,
+            flowsPerMinute: fpm,
+            isInsufficientData: !reasons.isEmpty,
+            insufficiencyReason: reasons.isEmpty ? nil : reasons.joined(separator: "、")
+        )
+    }
+
+    /// Evaluates new traffic against an immutable baseline profile without silently updating the profile.
+    public static func detectAnomalies(
+        flows: [HTTPFlow],
+        against profile: DeviceBaselineProfile,
+        volumeSpikeMultiplier: Double = 5.0
+    ) -> BaselineEvaluationReport {
+        let deviceFlows = filterFlows(flows, for: profile.deviceIdentifier)
+        let knownHostSet = Set(profile.knownHosts)
+        let knownProtoSet = Set(profile.knownProtocols)
+        let knownMethodSet = Set(profile.knownMethods)
+        let volumeThreshold = max(65_536, Int(Double(max(profile.maxObservedBytes, 1)) * volumeSpikeMultiplier))
+
+        var candidates: [AnomalyCandidate] = []
+        for flow in deviceFlows {
+            if !knownHostSet.contains(flow.host) {
+                candidates.append(AnomalyCandidate(
+                    flowID: flow.id,
+                    deviceIdentifier: profile.deviceIdentifier,
+                    kind: .newDestinationHost,
+                    severity: .medium,
+                    observedFact: "学習基準に含まれない通信先ホスト '\(flow.host)' への通信を観測（\(flow.method) \(flow.path)）",
+                    baselineReference: "学習済みホスト数: \(profile.knownHosts.count)",
+                    hypothesisNote: "ファームウェア更新・新機能利用・または未確認の外部送信候補（攻撃と断定せず要確認）"
+                ))
+            }
+
+            let proto = "\(flow.scheme)/\(flow.httpVersion)"
+            if !knownProtoSet.contains(proto) {
+                candidates.append(AnomalyCandidate(
+                    flowID: flow.id,
+                    deviceIdentifier: profile.deviceIdentifier,
+                    kind: .newProtocol,
+                    severity: .low,
+                    observedFact: "基準外プロトコル '\(proto)' を観測（host: \(flow.host)）",
+                    baselineReference: "学習済みプロトコル: \(profile.knownProtocols.joined(separator: ", "))",
+                    hypothesisNote: "フォールバック通信または設定変更の可能性（要確認）"
+                ))
+            }
+
+            if !knownMethodSet.isEmpty && !knownMethodSet.contains(flow.method.uppercased()) {
+                candidates.append(AnomalyCandidate(
+                    flowID: flow.id,
+                    deviceIdentifier: profile.deviceIdentifier,
+                    kind: .unexpectedMethod,
+                    severity: .low,
+                    observedFact: "基準外HTTPメソッド '\(flow.method)' を観測（\(flow.host)\(flow.path)）",
+                    baselineReference: "学習済みメソッド: \(profile.knownMethods.joined(separator: ", "))",
+                    hypothesisNote: "未学習の操作フローまたは異常リクエスト候補"
+                ))
+            }
+
+            let totalSize = flow.requestBody.count + flow.responseBody.count
+            if profile.sampleFlowCount > 0 && totalSize > volumeThreshold {
+                candidates.append(AnomalyCandidate(
+                    flowID: flow.id,
+                    deviceIdentifier: profile.deviceIdentifier,
+                    kind: .dataVolumeSpike,
+                    severity: .medium,
+                    observedFact: "単一フローのデータ量 \(totalSize) bytes が基準最大値 \(profile.maxObservedBytes) bytes の \(Int(volumeSpikeMultiplier)) 倍を超過",
+                    baselineReference: "基準平均: \(Int(profile.averageBytesPerFlow)) B / 最大: \(profile.maxObservedBytes) B",
+                    hypothesisNote: "大容量アップロード・ダウンロード・ログ送信またはデータ持ち出し候補（要確認）"
+                ))
+            }
+        }
+
+        let warning = profile.isInsufficientData
+            ? "学習不足プロファイルによる比較です（\(profile.insufficiencyReason ?? "データ不足")）。誤検知・見逃しの可能性があります。"
+            : nil
+
+        return BaselineEvaluationReport(
+            profile: profile,
+            evaluatedFlowCount: deviceFlows.count,
+            candidates: candidates,
+            insufficientBaselineWarning: warning
+        )
+    }
+
+    public static func saveProfiles(_ profiles: [DeviceBaselineProfile], to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(profiles)
+        try data.write(to: url, options: .atomic)
+    }
+
+    public static func loadProfiles(from url: URL) -> [DeviceBaselineProfile] {
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([DeviceBaselineProfile].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    private static func filterFlows(_ flows: [HTTPFlow], for deviceIdentifier: String) -> [HTTPFlow] {
+        if deviceIdentifier.isEmpty || deviceIdentifier == "ALL" {
+            return flows
+        }
+        return flows.filter { ($0.clientAddress ?? "unknown") == deviceIdentifier }
+    }
+}

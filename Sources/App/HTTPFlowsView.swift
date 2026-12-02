@@ -1,0 +1,452 @@
+import SwiftUI
+import AppKit
+import NetworkISPRCore
+
+struct HTTPFlowsView: View {
+    @Bindable var model: AppModel
+    @State private var selectedFlowID: String?
+    @State private var detailTab: FlowDetailTab = .overview
+    @State private var viewMode: FlowViewMode = .sequence
+    @State private var showCASheet = false
+
+    enum FlowViewMode: String, CaseIterable, Identifiable {
+        case sequence = "Sequence"
+        case structure = "Structure"
+        var id: String { rawValue }
+    }
+
+    enum FlowDetailTab: String, CaseIterable, Identifiable {
+        case overview = "概要"
+        case request = "リクエスト"
+        case response = "レスポンス"
+        case websocket = "WebSocket"
+        var id: String { rawValue }
+    }
+
+    private var selectedFlow: HTTPFlow? {
+        guard let id = selectedFlowID else { return nil }
+        return model.flows.first { $0.id == id }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            proxyControlBar
+            Divider()
+            filterBar
+            Divider()
+            HSplitView {
+                flowTable
+                    .frame(minWidth: 420)
+                flowInspector
+                    .frame(minWidth: 340, idealWidth: 420)
+            }
+        }
+        .sheet(isPresented: $showCASheet) {
+            caSheet
+        }
+        .task {
+            await model.refreshFlows()
+        }
+    }
+
+    private var proxyControlBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Label(
+                    LocalizedStringKey(model.proxyStatus.isRunning ? "HTTPプロキシ稼働中" : "HTTPプロキシ停止中"),
+                    systemImage: model.proxyStatus.isRunning ? "dot.radiowaves.left.and.right" : "pause.circle"
+                )
+                .foregroundStyle(model.proxyStatus.isRunning ? .green : .secondary)
+                .font(.headline)
+
+                Picker("プロキシモード", selection: $model.proxyMode) {
+                    Text("Regular").tag(ProxyMode.regular)
+                    Text("Transparent").tag(ProxyMode.transparent)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 190)
+                .disabled(model.proxyStatus.isRunning)
+
+                TextField("Host", text: $model.proxyListenHost)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 110)
+                    .disabled(model.proxyStatus.isRunning)
+
+                TextField("Port", value: $model.proxyListenPort, format: .number)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 72)
+                    .disabled(model.proxyStatus.isRunning)
+
+                if model.proxyStatus.isRunning {
+                    Button(role: .destructive) {
+                        Task { await model.stopProxy() }
+                    } label: {
+                        Label("プロキシ停止", systemImage: "stop.fill")
+                    }
+                } else {
+                    Button {
+                        Task { await model.startProxy() }
+                    } label: {
+                        Label("プロキシ開始", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.proxyStatus.binaryPath == nil)
+                }
+
+                Spacer()
+
+                Button {
+                    showCASheet = true
+                } label: {
+                    Label("CA証明書", systemImage: "checkmark.shield")
+                }
+
+                Button {
+                    model.importHAR()
+                } label: {
+                    Label("HAR読込", systemImage: "square.and.arrow.down")
+                }
+
+                Button {
+                    model.exportHAR()
+                } label: {
+                    Label("HAR出力", systemImage: "square.and.arrow.up")
+                }
+                .disabled(model.flows.isEmpty)
+
+                Button(role: .destructive) {
+                    Task {
+                        selectedFlowID = nil
+                        await model.clearFlows()
+                    }
+                } label: {
+                    Label("全消去", systemImage: "trash")
+                }
+                .disabled(model.flows.isEmpty)
+            }
+
+            HStack(spacing: 16) {
+                if let binary = model.proxyStatus.binaryPath {
+                    Text("mitmdump: \(binary)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("mitmdumpが見つかりません。`brew install mitmproxy` で導入するとライブHTTP/HTTPS解析が利用できます（HAR読込とSQLite閲覧は現在も利用可能）。")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                Spacer()
+                if let stats = model.flowDBStats {
+                    Text(
+                        model.localization.format(
+                            "SQLite保存: %@件 / %@",
+                            String(stats.flowCount),
+                            ByteCountFormatter.string(fromByteCount: stats.databaseBytes, countStyle: .file)
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 12) {
+            Picker("表示形式", selection: $viewMode) {
+                ForEach(FlowViewMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 170)
+
+            TextField("ホスト・パス・メソッドで検索", text: $model.flowSearchText)
+                .textFieldStyle(.roundedBorder)
+                .onChange(of: model.flowSearchText) {
+                    Task { await model.refreshFlows() }
+                }
+            Toggle("WebSocketのみ", isOn: $model.flowWebSocketOnly)
+                .onChange(of: model.flowWebSocketOnly) {
+                    Task { await model.refreshFlows() }
+                }
+            Toggle("復号済みのみ", isOn: $model.flowDecryptedOnly)
+                .onChange(of: model.flowDecryptedOnly) {
+                    Task { await model.refreshFlows() }
+                }
+            Toggle("HAR出力時に機密マスク", isOn: $model.maskSensitiveOnExport)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private var flowTable: some View {
+        Group {
+            if model.flows.isEmpty {
+                ContentUnavailableView(
+                    "HTTPフローがありません",
+                    systemImage: "globe",
+                    description: Text("プロキシを開始するか、既存のHARファイルを読み込んでください。")
+                )
+            } else if viewMode == .structure {
+                let nodes = FlowStructureBuilder.buildTree(from: model.flows)
+                List {
+                    OutlineGroup(nodes, children: \.children) { node in
+                        if node.isHost {
+                            Label("\(node.title) (\(node.totalFlowCount))", systemImage: "server.rack")
+                                .font(.headline)
+                        } else {
+                            DisclosureGroup("\(node.title) (\(node.flowIDs.count))") {
+                                ForEach(model.flows.filter { node.flowIDs.contains($0.id) }) { flow in
+                                    Button {
+                                        selectedFlowID = flow.id
+                                    } label: {
+                                        HStack {
+                                            Text(flow.method).font(.caption.monospaced().bold())
+                                            Text(flow.statusCode.map(String.init) ?? "-")
+                                                .font(.caption.monospaced())
+                                                .foregroundStyle(statusColor(flow.statusCode))
+                                            Text(flow.path).lineLimit(1)
+                                            Spacer()
+                                            Text(String(format: "%.0f ms", flow.durationMs))
+                                                .font(.caption2.monospaced())
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Table(model.flows, selection: $selectedFlowID) {
+                    TableColumn("Method") { flow in
+                        Text(flow.method)
+                            .font(.system(.body, design: .monospaced).bold())
+                    }.width(min: 55, ideal: 68)
+                    TableColumn("Status") { flow in
+                        Text(flow.statusCode.map(String.init) ?? "-")
+                            .foregroundStyle(statusColor(flow.statusCode))
+                            .font(.system(.body, design: .monospaced))
+                    }.width(min: 48, ideal: 56)
+                    TableColumn("Host") { flow in
+                        Text(flow.host).lineLimit(1)
+                    }.width(min: 120, ideal: 180)
+                    TableColumn("Path") { flow in
+                        Text(flow.path).lineLimit(1)
+                    }.width(min: 140, ideal: 220)
+                    TableColumn("TLS / Proto") { flow in
+                        Text(flow.isWebSocket ? "WS (\(flow.webSocketFrames.count))" : flow.tlsState.label)
+                            .font(.caption)
+                            .foregroundStyle(tlsColor(flow.tlsState))
+                            .lineLimit(1)
+                    }.width(min: 95, ideal: 125)
+                    TableColumn("Time") { flow in
+                        Text(String(format: "%.0f ms", flow.durationMs))
+                            .font(.system(.caption, design: .monospaced))
+                    }.width(min: 55, ideal: 68)
+                }
+            }
+        }
+    }
+
+    private var flowInspector: some View {
+        Group {
+            if let flow = selectedFlow {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        Picker("", selection: $detailTab) {
+                            ForEach(FlowDetailTab.allCases) { tab in
+                                Text(LocalizedStringKey(tab.rawValue)).tag(tab)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        Spacer()
+                        Button("cURLコピー") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(
+                                flow.curlCommand(maskSensitive: model.maskSensitiveOnExport),
+                                forType: .string
+                            )
+                        }
+                    }
+                    .padding(10)
+                    Divider()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            switch detailTab {
+                            case .overview:
+                                overviewSection(flow)
+                            case .request:
+                                headersAndBodySection(headers: flow.requestHeaders, body: flow.requestBodyPreview)
+                            case .response:
+                                headersAndBodySection(headers: flow.responseHeaders, body: flow.responseBodyPreview)
+                            case .websocket:
+                                webSocketSection(flow.webSocketFrames)
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            } else {
+                ContentUnavailableView(
+                    "フローを選択してください",
+                    systemImage: "sidebar.right",
+                    description: Text("一覧からHTTP/HTTPSフローを選択すると詳細を表示します。")
+                )
+            }
+        }
+    }
+
+    private func overviewSection(_ flow: HTTPFlow) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent("Flow ID") { Text(flow.id).font(.caption.monospaced()).textSelection(.enabled) }
+            LabeledContent("URL") { Text(flow.urlString).textSelection(.enabled) }
+            LabeledContent("Protocol") { Text(flow.httpVersion) }
+            LabeledContent("TLS") {
+                Text(flow.tlsState.label)
+                    .foregroundStyle(tlsColor(flow.tlsState))
+            }
+            if case .failed(let reason) = flow.tlsState {
+                Text("復号制約: \(reason)")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            if case .passthrough(let reason) = flow.tlsState {
+                Text("パススルー: \(reason)")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            LabeledContent("Duration") { Text(String(format: "%.1f ms", flow.durationMs)) }
+            LabeledContent("Request Size") { Text("\(flow.requestBody.count) bytes") }
+            LabeledContent("Response Size") { Text("\(flow.responseBody.count) bytes") }
+            if let client = flow.clientAddress {
+                LabeledContent("Client") { Text(client).font(.monospaced(.body)()) }
+            }
+            if let server = flow.serverAddress {
+                LabeledContent("Server") { Text(server).font(.monospaced(.body)()) }
+            }
+        }
+    }
+
+    private func headersAndBodySection(headers: [HTTPHeader], body: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Headers (\(headers.count))").font(.headline)
+            if headers.isEmpty {
+                Text("ヘッダーなし").font(.caption).foregroundStyle(.secondary)
+            } else {
+                ForEach(headers) { header in
+                    HStack(alignment: .top, spacing: 6) {
+                        Text(header.name + ":")
+                            .font(.caption.monospaced().bold())
+                        Text(header.value)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+            Divider()
+            Text("Body").font(.headline)
+            if body.isEmpty {
+                Text("ボディなし").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(body)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+            }
+        }
+    }
+
+    private func webSocketSection(_ frames: [WebSocketFrameRecord]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if frames.isEmpty {
+                Text("WebSocketフレームはありません。").font(.caption).foregroundStyle(.secondary)
+            } else {
+                ForEach(frames) { frame in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(frame.direction == .clientToServer ? "↑ Client" : "↓ Server")
+                                .font(.caption.bold())
+                                .foregroundStyle(frame.direction == .clientToServer ? .blue : .green)
+                            Text(frame.opcode.rawValue.uppercased())
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(frame.byteCount) B")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(frame.payloadPreview)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                    }
+                    .padding(8)
+                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 6))
+                }
+            }
+        }
+    }
+
+    private var caSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("mitmproxy CA証明書管理").font(.title3.bold())
+            let ca = model.proxyStatus.caStatus
+            LabeledContent("状態") {
+                Text(ca.state == .generated ? "生成済み" : "未生成（プロキシ初回起動時に自動生成）")
+            }
+            LabeledContent("格納先") {
+                Text(ca.certificatePEMPath.path)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+            }
+            if let fp = ca.sha256Fingerprint {
+                LabeledContent("SHA-256") {
+                    Text(fp).font(.caption.monospaced()).textSelection(.enabled)
+                }
+            }
+            Text("NetworkISPRはOSのシステムキーチェーンを自動変更しません。HTTPS復号を行う許可済み対象機器へ手動で証明書をインストールしてください。証明書ピンニングを行うアプリは復号できない場合があります。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("CA証明書を書き出す") {
+                    model.exportCACertificate()
+                }
+                .disabled(ca.state != .generated)
+                Spacer()
+                Button("閉じる") { showCASheet = false }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+    }
+
+    private func statusColor(_ code: Int?) -> Color {
+        guard let code else { return .secondary }
+        switch code {
+        case 200..<300: return .green
+        case 300..<400: return .blue
+        case 400..<500: return .orange
+        case 500..<600: return .red
+        default: return .secondary
+        }
+    }
+
+    private func tlsColor(_ state: TLSInspectionState) -> Color {
+        switch state {
+        case .plaintext: return .secondary
+        case .decrypted: return .green
+        case .passthrough: return .orange
+        case .failed: return .red
+        }
+    }
+}
