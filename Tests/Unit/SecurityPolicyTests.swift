@@ -161,6 +161,197 @@ final class SecurityPolicyTests: XCTestCase {
         XCTAssertEqual(replay, .approvalRequired)
     }
 
+    func testOperationAuditContainsDecisionScopeAndApprovalIDWithoutURLSecrets() async throws {
+        let policy = SecurityPolicyEngine(
+            fileURL: nil,
+            administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true)
+        )
+        let approvalID = "human-approval-42"
+        try await policy.setDisposition(.ask, for: .activeScan, in: .secure)
+        let decision = try await policy.evaluate(
+            .activeScan,
+            scope: "https://alice:password@example.test/private?token=secret#fragment",
+            now: Date(timeIntervalSince1970: 2_000_000_000),
+            operationApproved: true,
+            approvalID: approvalID
+        )
+        XCTAssertEqual(decision, .allowedByApproval(approvalID: approvalID))
+
+        let snapshot = await policy.snapshot()
+        let event = try XCTUnwrap(snapshot.auditEvents.last)
+        XCTAssertEqual(event.kind, .operationEvaluated)
+        XCTAssertEqual(event.operation, .activeScan)
+        XCTAssertEqual(event.scope, "https://example.test")
+        XCTAssertEqual(event.profile, .secure)
+        XCTAssertEqual(event.disposition, .ask)
+        XCTAssertEqual(event.outcome, .allowed)
+        XCTAssertEqual(event.approvalID, approvalID)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self).contains("secret"))
+    }
+
+    func testApprovalScopePersistenceOmitsCredentialsPathAndQuery() async throws {
+        let policy = SecurityPolicyEngine(
+            fileURL: nil,
+            administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true)
+        )
+        try await policy.setDisposition(.ask, for: .activeScan, in: .secure)
+        let approval = try await policy.grantApproval(
+            for: .activeScan,
+            scope: "https://alice:password@example.test/private?token=secret",
+            expiresAt: Date().addingTimeInterval(60)
+        )
+
+        XCTAssertEqual(approval.scope, "https://example.test")
+        let encoded = String(decoding: try JSONEncoder().encode(await policy.snapshot()), as: UTF8.self)
+        XCTAssertFalse(encoded.contains("password"))
+        XCTAssertFalse(encoded.contains("secret"))
+
+        let bareAuthority = try await policy.grantApproval(
+            for: .activeScan,
+            scope: "alice:password@example.test/private?token=secret",
+            expiresAt: Date().addingTimeInterval(60)
+        )
+        XCTAssertEqual(bareAuthority.scope, "example.test")
+
+        let bearerScope = try await policy.grantApproval(
+            for: .activeScan,
+            scope: "Bearer secret999",
+            expiresAt: Date().addingTimeInterval(60)
+        )
+        let otherBearerScope = try await policy.grantApproval(
+            for: .activeScan,
+            scope: "Bearer secret998",
+            expiresAt: Date().addingTimeInterval(60)
+        )
+        XCTAssertTrue(bearerScope.scope.hasPrefix("opaque:"))
+        XCTAssertFalse(bearerScope.scope.contains("secret999"))
+        XCTAssertNotEqual(bearerScope.scope, otherBearerScope.scope)
+    }
+
+    func testApprovedOperationAuditUsesTheActualApprovalIdentifier() async throws {
+        let policy = SecurityPolicyEngine(
+            fileURL: nil,
+            administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true)
+        )
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        try await policy.setDisposition(.ask, for: .activeScan, in: .secure)
+        let approval = try await policy.grantApproval(
+            for: .activeScan,
+            scope: "camera.local",
+            expiresAt: now.addingTimeInterval(60),
+            oneShot: true,
+            now: now
+        )
+
+        let decision = try await policy.evaluate(.activeScan, scope: "camera.local", now: now)
+        XCTAssertEqual(decision, .allowedByApproval(approvalID: approval.id))
+        let snapshot = await policy.snapshot()
+        let event = try XCTUnwrap(snapshot.auditEvents.last)
+        XCTAssertEqual(event.approvalID, approval.id)
+        XCTAssertEqual(event.outcome, .allowed)
+    }
+
+    func testAuditRecordsAllowedApprovalRequiredAndDeniedResults() async throws {
+        let policy = SecurityPolicyEngine(
+            fileURL: nil,
+            administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true)
+        )
+        try await policy.setDisposition(.allow, for: .activeScan, in: .secure)
+        _ = try await policy.evaluate(.activeScan, scope: "allowed.example")
+        try await policy.setDisposition(.ask, for: .activeScan, in: .secure)
+        _ = try await policy.evaluate(.activeScan, scope: "approval.example")
+        try await policy.setDisposition(.deny, for: .activeScan, in: .secure)
+        _ = try await policy.evaluate(.activeScan, scope: "denied.example")
+
+        let events = await policy.snapshot().auditEvents.filter {
+            $0.kind == .operationEvaluated && $0.operation == .activeScan
+        }
+        XCTAssertEqual(events.map(\.outcome), [.allowed, .approvalRequired, .denied])
+    }
+
+    func testAdminCanDisableAndReenableOperationAuditLogging() async throws {
+        let policy = SecurityPolicyEngine(
+            fileURL: nil,
+            administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true)
+        )
+        try await policy.setAuditLoggingEnabled(false)
+        let disabledSnapshot = await policy.snapshot()
+        XCTAssertFalse(disabledSnapshot.auditLoggingEnabled)
+        XCTAssertTrue(disabledSnapshot.auditEvents.contains {
+            $0.kind == .auditLoggingChanged && $0.auditLoggingEnabled == false
+        })
+        let eventCountWhileDisabled = disabledSnapshot.auditEvents.count
+
+        _ = try await policy.evaluate(.packetCapture, scope: "en7")
+        let stillDisabled = await policy.snapshot()
+        XCTAssertEqual(stillDisabled.auditEvents.count, eventCountWhileDisabled)
+
+        try await policy.setAuditLoggingEnabled(true)
+        let reenabled = await policy.snapshot()
+        XCTAssertTrue(reenabled.auditLoggingEnabled)
+        XCTAssertTrue(reenabled.auditEvents.contains {
+            $0.kind == .auditLoggingChanged && $0.auditLoggingEnabled == true
+        })
+        _ = try await policy.evaluate(.packetCapture, scope: "en7")
+        let afterReenable = await policy.snapshot()
+        XCTAssertTrue(afterReenable.auditEvents.contains {
+            $0.kind == .operationEvaluated && $0.operation == .packetCapture
+        })
+    }
+
+    func testClearingAuditLogRetainsADeletionRecord() async throws {
+        let policy = SecurityPolicyEngine(
+            fileURL: nil,
+            administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true)
+        )
+        try await policy.setActiveProfile(.testing)
+        try await policy.clearAuditLog()
+
+        let events = await policy.snapshot().auditEvents
+        XCTAssertEqual(events.count, 1)
+        XCTAssertEqual(events[0].kind, .auditLogCleared)
+    }
+
+    func testLegacyPolicyFileMigratesToAuditSchemaWithoutLosingProfile() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileURL = directory.appendingPathComponent("policy.json")
+        let rawApprovalScope = "https://alice:password@example.test/private?token=secret"
+        let legacyApproval = SecurityPolicyApproval(
+            id: "legacy-approval",
+            operation: .activeScan,
+            scope: rawApprovalScope,
+            createdAt: Date(timeIntervalSince1970: 1_999_999_000),
+            expiresAt: Date(timeIntervalSince1970: 2_000_000_000),
+            oneShot: false
+        )
+        let encodedSnapshot = try JSONEncoder().encode(
+            SecurityPolicySnapshot(activeProfile: .testing, approvals: [legacyApproval])
+        )
+        var legacyObject = try XCTUnwrap(JSONSerialization.jsonObject(with: encodedSnapshot) as? [String: Any])
+        legacyObject["schemaVersion"] = 1
+        legacyObject.removeValue(forKey: "auditLoggingEnabled")
+        legacyObject.removeValue(forKey: "auditEvents")
+        try JSONSerialization.data(withJSONObject: legacyObject).write(to: fileURL)
+
+        let policy = SecurityPolicyEngine(
+            fileURL: fileURL,
+            administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true)
+        )
+        try await policy.setActiveProfile(.secure)
+
+        let migrated = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        let current = await policy.snapshot()
+        XCTAssertEqual(migrated["schemaVersion"] as? Int, SecurityPolicySnapshot.currentSchemaVersion)
+        XCTAssertEqual(current.activeProfile, .secure)
+        XCTAssertEqual(current.approvals.first?.scope, "https://example.test")
+        XCTAssertNotNil(migrated["auditEvents"])
+        XCTAssertEqual(migrated["auditLoggingEnabled"] as? Bool, true)
+        XCTAssertFalse(String(decoding: try Data(contentsOf: fileURL), as: UTF8.self).contains("secret"))
+    }
+
     func testCorruptPolicyFailsClosedForStartsButKeepsStopAvailable() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -180,6 +371,30 @@ final class SecurityPolicyTests: XCTestCase {
         let stopDecision = try await policy.evaluate(.automaticStopAndRecovery, scope: "capture")
         XCTAssertEqual(stopDecision, .allowedByPolicy)
         XCTAssertEqual(try Data(contentsOf: fileURL), corrupt)
+    }
+
+    func testSafeStopRemainsAvailableWhenPolicyStoreCannotBeOpened() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let policyDirectory = root.appendingPathComponent("Security", isDirectory: true)
+        try FileManager.default.createDirectory(at: policyDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fileURL = policyDirectory.appendingPathComponent("policy.json")
+        let policy = SecurityPolicyEngine(
+            fileURL: fileURL,
+            administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true)
+        )
+
+        try FileManager.default.removeItem(at: policyDirectory)
+        try Data("blocked directory".utf8).write(to: policyDirectory)
+
+        let stop = try await policy.evaluate(.automaticStopAndRecovery, scope: "capture")
+        XCTAssertEqual(stop, .allowedByPolicy)
+        do {
+            _ = try await policy.evaluate(.packetCapture, scope: "en7")
+            XCTFail("A regular operation must fail closed if the policy store cannot be opened.")
+        } catch SecurityPolicyError.configurationUnreadable {
+        }
     }
 
     func testOversizedPolicyFailsClosedBeforeDecoding() async throws {

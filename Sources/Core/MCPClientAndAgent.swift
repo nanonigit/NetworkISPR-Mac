@@ -112,12 +112,12 @@ public actor ExternalMCPClient {
                 ))
                 throw ExternalMCPError.approvalRequired(server: server.name, tool: toolName)
             }
-            let approved = await governance.consumeActiveApproval(
+            let approval = await governance.consumeActiveApprovalRecord(
                 sessionID: sessionID,
                 toolName: scope,
                 now: now
             )
-            guard approved else {
+            guard let approval else {
                 await governance.recordAudit(MCPAuditEntry(
                     timestamp: now,
                     sessionID: sessionID,
@@ -130,7 +130,13 @@ public actor ExternalMCPClient {
                 throw ExternalMCPError.approvalRequired(server: server.name, tool: toolName)
             }
             do {
-                try await securityPolicy.require(.externalMCPCall, scope: scope, now: now, operationApproved: true)
+                try await securityPolicy.require(
+                    .externalMCPCall,
+                    scope: scope,
+                    now: now,
+                    operationApproved: true,
+                    approvalID: approval.id
+                )
             } catch {
                 await governance.recordAudit(MCPAuditEntry(
                     timestamp: now,

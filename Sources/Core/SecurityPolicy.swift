@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import Darwin
+import CryptoKit
 
 public enum SecurityProfile: String, Codable, CaseIterable, Identifiable, Sendable {
     case secure
@@ -44,6 +45,103 @@ public enum SecurityOperation: String, Codable, CaseIterable, Identifiable, Send
     public var id: String { rawValue }
 }
 
+public enum SecurityPolicyAuditKind: String, Codable, Sendable, Equatable {
+    case operationEvaluated
+    case profileChanged
+    case ruleChanged
+    case approvalGranted
+    case approvalRevoked
+    case auditLoggingChanged
+    case auditLogCleared
+}
+
+public enum SecurityPolicyAuditOutcome: String, Codable, Sendable, Equatable {
+    case allowed
+    case approvalRequired
+    case denied
+}
+
+private enum SecurityPolicyScopeNormalizer {
+    static func normalize(_ scope: String) -> String {
+        if let components = URLComponents(string: scope),
+           let scheme = components.scheme,
+           let host = components.host {
+            let port = components.port.map { ":\($0)" } ?? ""
+            return "\(scheme.lowercased())://\(host.lowercased())\(port)"
+        }
+
+        let authority = scope.hasPrefix("//") ? scope : "//\(scope)"
+        if let components = URLComponents(string: authority), let host = components.host {
+            let port = components.port.map { ":\($0)" } ?? ""
+            return "\(host.lowercased())\(port)"
+        }
+
+        let withoutQueryOrFragment = scope.prefix { $0 != "?" && $0 != "#" }
+        let safe = String(withoutQueryOrFragment).replacingOccurrences(
+            of: #"(?i)(api[-_]?key|token|password|secret|authorization|cookie)\s*[:=]\s*([^&\s]+)"#,
+            with: "$1=[REDACTED]",
+            options: .regularExpression
+        )
+        let redactedCredentials = safe.replacingOccurrences(
+            of: #"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/-]+=*"#,
+            with: "[REDACTED]",
+            options: .regularExpression
+        )
+        if redactedCredentials != scope {
+            return "opaque:\(fingerprint(scope))"
+        }
+        if redactedCredentials.count >= 32,
+           redactedCredentials.range(of: #"^[A-Za-z0-9_+/=-]+$"#, options: .regularExpression) != nil {
+            return "opaque:\(fingerprint(scope))"
+        }
+        return String(redactedCredentials.prefix(512))
+    }
+
+    private static func fingerprint(_ scope: String) -> String {
+        SHA256.hash(data: Data(scope.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+    }
+}
+
+/// Metadata-only record. It deliberately has no field for packet, request, credential, or key contents.
+public struct SecurityPolicyAuditEvent: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let timestamp: Date
+    public let kind: SecurityPolicyAuditKind
+    public let operation: SecurityOperation?
+    public let scope: String?
+    public let profile: SecurityProfile
+    public let disposition: SecurityDisposition?
+    public let outcome: SecurityPolicyAuditOutcome?
+    public let approvalID: String?
+    public let auditLoggingEnabled: Bool?
+
+    public init(
+        id: String = UUID().uuidString,
+        timestamp: Date,
+        kind: SecurityPolicyAuditKind,
+        operation: SecurityOperation? = nil,
+        scope: String? = nil,
+        profile: SecurityProfile,
+        disposition: SecurityDisposition? = nil,
+        outcome: SecurityPolicyAuditOutcome? = nil,
+        approvalID: String? = nil,
+        auditLoggingEnabled: Bool? = nil
+    ) {
+        self.id = id
+        self.timestamp = timestamp
+        self.kind = kind
+        self.operation = operation
+        self.scope = scope
+        self.profile = profile
+        self.disposition = disposition
+        self.outcome = outcome
+        self.approvalID = approvalID
+        self.auditLoggingEnabled = auditLoggingEnabled
+    }
+}
+
 public struct SecurityPolicyApproval: Identifiable, Codable, Sendable, Equatable {
     public let id: String
     public let operation: SecurityOperation
@@ -70,23 +168,89 @@ public struct SecurityPolicyApproval: Identifiable, Codable, Sendable, Equatable
 }
 
 public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
+    static let currentSchemaVersion = 2
+
     public let schemaVersion: Int
     public var activeProfile: SecurityProfile
     public var profileRules: [SecurityProfile: [SecurityOperation: SecurityDisposition]]
     public var approvals: [SecurityPolicyApproval]
+    public var auditLoggingEnabled: Bool
+    public var auditEvents: [SecurityPolicyAuditEvent]
     public let configurationIssue: String?
 
     public init(
         activeProfile: SecurityProfile = .secure,
         profileRules: [SecurityProfile: [SecurityOperation: SecurityDisposition]] = Self.defaultRules,
         approvals: [SecurityPolicyApproval] = [],
+        auditLoggingEnabled: Bool = true,
+        auditEvents: [SecurityPolicyAuditEvent] = [],
         configurationIssue: String? = nil
     ) {
-        self.schemaVersion = 1
+        self.schemaVersion = Self.currentSchemaVersion
         self.activeProfile = activeProfile
         self.profileRules = profileRules
         self.approvals = approvals
+        self.auditLoggingEnabled = auditLoggingEnabled
+        self.auditEvents = auditEvents
         self.configurationIssue = configurationIssue
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case activeProfile
+        case profileRules
+        case approvals
+        case auditLoggingEnabled
+        case auditEvents
+        case configurationIssue
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let storedVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        guard (1...Self.currentSchemaVersion).contains(storedVersion) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .schemaVersion,
+                in: container,
+                debugDescription: "Unsupported security policy schema version."
+            )
+        }
+        schemaVersion = Self.currentSchemaVersion
+        activeProfile = try container.decodeIfPresent(SecurityProfile.self, forKey: .activeProfile) ?? .secure
+        profileRules = try container.decodeIfPresent(
+            [SecurityProfile: [SecurityOperation: SecurityDisposition]].self,
+            forKey: .profileRules
+        ) ?? Self.defaultRules
+        let decodedApprovals = try container.decodeIfPresent(
+            [SecurityPolicyApproval].self,
+            forKey: .approvals
+        ) ?? []
+        approvals = decodedApprovals.map { approval in
+            SecurityPolicyApproval(
+                id: approval.id,
+                operation: approval.operation,
+                scope: SecurityPolicyScopeNormalizer.normalize(
+                    approval.scope.trimmingCharacters(in: .whitespacesAndNewlines)
+                ),
+                createdAt: approval.createdAt,
+                expiresAt: approval.expiresAt,
+                oneShot: approval.oneShot
+            )
+        }
+        auditLoggingEnabled = try container.decodeIfPresent(Bool.self, forKey: .auditLoggingEnabled) ?? true
+        auditEvents = try container.decodeIfPresent([SecurityPolicyAuditEvent].self, forKey: .auditEvents) ?? []
+        configurationIssue = try container.decodeIfPresent(String.self, forKey: .configurationIssue)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(activeProfile, forKey: .activeProfile)
+        try container.encode(profileRules, forKey: .profileRules)
+        try container.encode(approvals, forKey: .approvals)
+        try container.encode(auditLoggingEnabled, forKey: .auditLoggingEnabled)
+        try container.encode(auditEvents, forKey: .auditEvents)
+        try container.encodeIfPresent(configurationIssue, forKey: .configurationIssue)
     }
 
     public func disposition(for operation: SecurityOperation, in profile: SecurityProfile? = nil) -> SecurityDisposition {
@@ -267,37 +431,104 @@ public actor SecurityPolicyEngine {
         _ operation: SecurityOperation,
         scope: String,
         now: Date,
-        operationApproved: Bool
+        operationApproved: Bool,
+        approvalID: String? = nil
     ) throws -> SecurityPolicyDecision {
-        let normalizedScope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalizedScope.isEmpty, normalizedScope.count <= 512 else { return .denied }
-        return try withLockedState {
-            if configurationUnreadable {
-                return operation == .automaticStopAndRecovery ? .allowedByPolicy : .denied
-            }
-            switch state.disposition(for: operation) {
-            case .allow:
-                return .allowedByPolicy
-            case .deny:
-                return .denied
-            case .ask:
-                guard let approvalIndex = state.approvals.firstIndex(where: {
-                    $0.operation == operation &&
-                    $0.expiresAt > now &&
-                    ($0.scope == normalizedScope || $0.scope == "*")
-                }) else {
-                    return operationApproved ? .allowedByApproval(approvalID: "operation-approval") : .approvalRequired
+        let trimmedScope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedScope.isEmpty, trimmedScope.count <= 512 else {
+            return operation == .automaticStopAndRecovery ? .allowedByPolicy : .denied
+        }
+        let normalizedScope = SecurityPolicyScopeNormalizer.normalize(trimmedScope)
+        guard !normalizedScope.isEmpty else {
+            return operation == .automaticStopAndRecovery ? .allowedByPolicy : .denied
+        }
+        do {
+            return try withLockedState {
+                if configurationUnreadable {
+                    return operation == .automaticStopAndRecovery ? .allowedByPolicy : .denied
                 }
-                let approval = state.approvals[approvalIndex]
-                guard approval.oneShot else {
-                    return .allowedByApproval(approvalID: approval.id)
-                }
+                let profile = state.activeProfile
+                let disposition = state.disposition(for: operation)
                 var updated = state
-                updated.approvals.remove(at: approvalIndex)
-                try persist(updated)
-                state = updated
-                return .allowedByApproval(approvalID: approval.id)
+                let decision: SecurityPolicyDecision
+                switch disposition {
+                case .allow:
+                    decision = .allowedByPolicy
+                case .deny:
+                    decision = .denied
+                case .ask:
+                    guard let approvalIndex = updated.approvals.firstIndex(where: {
+                        $0.operation == operation &&
+                        $0.expiresAt > now &&
+                        ($0.scope == normalizedScope || $0.scope == "*")
+                    }) else {
+                        if operationApproved, let approvalID {
+                            decision = .allowedByApproval(approvalID: approvalID)
+                        } else {
+                            decision = .approvalRequired
+                        }
+                        break
+                    }
+                    let approval = updated.approvals[approvalIndex]
+                    guard approval.oneShot else {
+                        decision = .allowedByApproval(approvalID: approval.id)
+                        break
+                    }
+                    updated.approvals.remove(at: approvalIndex)
+                    decision = .allowedByApproval(approvalID: approval.id)
+                }
+
+                if updated.auditLoggingEnabled {
+                    let outcome: SecurityPolicyAuditOutcome
+                    let recordedApprovalID: String?
+                    switch decision {
+                    case .allowedByPolicy:
+                        outcome = .allowed
+                        recordedApprovalID = nil
+                    case .allowedByApproval(let id):
+                        outcome = .allowed
+                        recordedApprovalID = id
+                    case .approvalRequired:
+                        outcome = .approvalRequired
+                        recordedApprovalID = nil
+                    case .denied:
+                        outcome = .denied
+                        recordedApprovalID = nil
+                    }
+                    Self.appendAuditEvent(
+                        SecurityPolicyAuditEvent(
+                            timestamp: now,
+                            kind: .operationEvaluated,
+                            operation: operation,
+                            scope: normalizedScope,
+                            profile: profile,
+                            disposition: disposition,
+                            outcome: outcome,
+                            approvalID: recordedApprovalID
+                        ),
+                        to: &updated
+                    )
+                }
+
+                if updated != state {
+                    do {
+                        try persist(updated)
+                        state = updated
+                    } catch {
+                        // A logging failure must never prevent the user from stopping or recovering the network.
+                        if operation != .automaticStopAndRecovery {
+                            throw error
+                        }
+                    }
+                }
+                return decision
             }
+        } catch {
+            // Network stop/recovery must remain available when the policy or audit store cannot be read.
+            if operation == .automaticStopAndRecovery {
+                return .allowedByPolicy
+            }
+            throw error
         }
     }
 
@@ -309,15 +540,28 @@ public actor SecurityPolicyEngine {
         _ operation: SecurityOperation,
         scope: String,
         now: Date,
-        operationApproved: Bool
+        operationApproved: Bool,
+        approvalID: String? = nil
     ) throws {
-        switch try evaluate(operation, scope: scope, now: now, operationApproved: operationApproved) {
+        switch try evaluate(
+            operation,
+            scope: scope,
+            now: now,
+            operationApproved: operationApproved,
+            approvalID: approvalID
+        ) {
         case .allowedByPolicy, .allowedByApproval:
             return
         case .approvalRequired:
-            throw SecurityPolicyError.approvalRequired(operation: operation, scope: scope)
+            throw SecurityPolicyError.approvalRequired(
+                operation: operation,
+                scope: SecurityPolicyScopeNormalizer.normalize(scope.trimmingCharacters(in: .whitespacesAndNewlines))
+            )
         case .denied:
-            throw SecurityPolicyError.operationDenied(operation: operation, scope: scope)
+            throw SecurityPolicyError.operationDenied(
+                operation: operation,
+                scope: SecurityPolicyScopeNormalizer.normalize(scope.trimmingCharacters(in: .whitespacesAndNewlines))
+            )
         }
     }
 
@@ -327,6 +571,10 @@ public actor SecurityPolicyEngine {
             try ensureConfigurationWritable()
             var updated = state
             updated.activeProfile = profile
+            Self.appendAuditEvent(
+                SecurityPolicyAuditEvent(timestamp: Date(), kind: .profileChanged, profile: profile),
+                to: &updated
+            )
             try persist(updated)
             state = updated
         }
@@ -344,6 +592,16 @@ public actor SecurityPolicyEngine {
             var rules = updated.profileRules[profile] ?? SecurityPolicySnapshot.defaultRules[profile] ?? [:]
             rules[operation] = disposition
             updated.profileRules[profile] = rules
+            Self.appendAuditEvent(
+                SecurityPolicyAuditEvent(
+                    timestamp: Date(),
+                    kind: .ruleChanged,
+                    operation: operation,
+                    profile: profile,
+                    disposition: disposition
+                ),
+                to: &updated
+            )
             try persist(updated)
             state = updated
         }
@@ -358,8 +616,12 @@ public actor SecurityPolicyEngine {
         now: Date = Date()
     ) async throws -> SecurityPolicyApproval {
         try await authorizePolicyChange()
-        let normalizedScope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalizedScope.isEmpty, normalizedScope.count <= 512 else {
+        let trimmedScope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedScope.isEmpty, trimmedScope.count <= 512 else {
+            throw SecurityPolicyError.invalidApprovalScope
+        }
+        let normalizedScope = SecurityPolicyScopeNormalizer.normalize(trimmedScope)
+        guard !normalizedScope.isEmpty else {
             throw SecurityPolicyError.invalidApprovalScope
         }
         guard expiresAt > now else {
@@ -380,6 +642,18 @@ public actor SecurityPolicyEngine {
             var updated = state
             updated.approvals.removeAll { $0.operation == operation && $0.scope == normalizedScope }
             updated.approvals.append(approval)
+            Self.appendAuditEvent(
+                SecurityPolicyAuditEvent(
+                    timestamp: now,
+                    kind: .approvalGranted,
+                    operation: operation,
+                    scope: normalizedScope,
+                    profile: updated.activeProfile,
+                    disposition: .ask,
+                    approvalID: approval.id
+                ),
+                to: &updated
+            )
             try persist(updated)
             state = updated
             return approval
@@ -391,7 +665,63 @@ public actor SecurityPolicyEngine {
         try withLockedState {
             try ensureConfigurationWritable()
             var updated = state
+            let revoked = updated.approvals.first { $0.id == id }
             updated.approvals.removeAll { $0.id == id }
+            if let revoked {
+                Self.appendAuditEvent(
+                    SecurityPolicyAuditEvent(
+                        timestamp: Date(),
+                        kind: .approvalRevoked,
+                        operation: revoked.operation,
+                        scope: revoked.scope,
+                        profile: updated.activeProfile,
+                        disposition: .ask,
+                        approvalID: revoked.id
+                    ),
+                    to: &updated
+                )
+            }
+            try persist(updated)
+            state = updated
+        }
+    }
+
+    public func setAuditLoggingEnabled(_ enabled: Bool) async throws {
+        try require(.manageAuditLog, scope: "security policy audit")
+        try await authorizePolicyChange()
+        try withLockedState {
+            try ensureConfigurationWritable()
+            var updated = state
+            updated.auditLoggingEnabled = enabled
+            Self.appendAuditEvent(
+                SecurityPolicyAuditEvent(
+                    timestamp: Date(),
+                    kind: .auditLoggingChanged,
+                    profile: updated.activeProfile,
+                    auditLoggingEnabled: enabled
+                ),
+                to: &updated
+            )
+            try persist(updated)
+            state = updated
+        }
+    }
+
+    public func clearAuditLog() async throws {
+        try require(.manageAuditLog, scope: "security policy audit")
+        try await authorizePolicyChange()
+        try withLockedState {
+            try ensureConfigurationWritable()
+            var updated = state
+            updated.auditEvents.removeAll()
+            Self.appendAuditEvent(
+                SecurityPolicyAuditEvent(
+                    timestamp: Date(),
+                    kind: .auditLogCleared,
+                    profile: updated.activeProfile
+                ),
+                to: &updated
+            )
             try persist(updated)
             state = updated
         }
@@ -500,9 +830,20 @@ public actor SecurityPolicyEngine {
             throw SecurityPolicyError.configurationUnreadable
         }
         let loaded = try JSONDecoder().decode(SecurityPolicySnapshot.self, from: Data(contentsOf: fileURL))
-        guard loaded.schemaVersion == 1 else {
+        guard loaded.schemaVersion == SecurityPolicySnapshot.currentSchemaVersion else {
             throw SecurityPolicyError.configurationUnreadable
         }
         return loaded
     }
+
+    private static func appendAuditEvent(
+        _ event: SecurityPolicyAuditEvent,
+        to snapshot: inout SecurityPolicySnapshot
+    ) {
+        snapshot.auditEvents.append(event)
+        if snapshot.auditEvents.count > 512 {
+            snapshot.auditEvents.removeFirst(snapshot.auditEvents.count - 512)
+        }
+    }
+
 }

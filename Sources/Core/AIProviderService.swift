@@ -217,7 +217,8 @@ public actor AIClient {
                 operation,
                 scope: scope,
                 now: Date(),
-                operationApproved: config.explicitSendApproved
+                operationApproved: config.explicitSendApproved,
+                approvalID: config.explicitSendApproved ? UUID().uuidString : nil
             )
         } catch SecurityPolicyError.approvalRequired {
             if !localEndpoint && !config.explicitSendApproved {

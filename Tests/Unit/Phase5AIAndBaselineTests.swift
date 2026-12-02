@@ -61,6 +61,11 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         let sentBody = String(data: captured?.body ?? Data(), encoding: .utf8) ?? ""
         XCTAssertFalse(sentBody.contains("secret999"))
         XCTAssertTrue(sentBody.contains(SensitiveDataMasker.redactedPlaceholder))
+        let cloudAudit = await securityPolicy.snapshot().auditEvents.filter {
+            $0.kind == .operationEvaluated && $0.operation == .cloudAITransmission
+        }
+        XCTAssertEqual(cloudAudit.map(\.outcome), [.approvalRequired, .allowed])
+        XCTAssertNotNil(cloudAudit.last?.approvalID)
 
         try await securityPolicy.setDisposition(.deny, for: .cloudAITransmission, in: .secure)
         let countBeforeDeny = await transport.count()

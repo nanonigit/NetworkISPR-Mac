@@ -379,8 +379,12 @@ public actor MCPServer {
             do {
                 try await securityPolicy.require(.activeScan, scope: "mcp:\(name)", now: now)
             } catch SecurityPolicyError.approvalRequired {
-                let approved = await governance.consumeActiveApproval(sessionID: sessionID, toolName: name, now: now)
-                guard approved else {
+                let approval = await governance.consumeActiveApprovalRecord(
+                    sessionID: sessionID,
+                    toolName: name,
+                    now: now
+                )
+                guard let approval else {
                     await governance.recordAudit(MCPAuditEntry(
                         timestamp: now,
                         sessionID: sessionID,
@@ -397,7 +401,8 @@ public actor MCPServer {
                         .activeScan,
                         scope: "mcp:\(name)",
                         now: now,
-                        operationApproved: true
+                        operationApproved: true,
+                        approvalID: approval.id
                     )
                 } catch {
                     return await deny(sessionID: sessionID, tool: name, category: .activeAction, reason: error.localizedDescription)

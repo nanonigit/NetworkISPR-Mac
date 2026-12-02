@@ -200,12 +200,19 @@ public actor MCPGovernanceStore {
     }
 
     public func consumeActiveApproval(sessionID: String, toolName: String, now: Date = Date()) -> Bool {
+        consumeActiveApprovalRecord(sessionID: sessionID, toolName: toolName, now: now) != nil
+    }
+
+    public func consumeActiveApprovalRecord(
+        sessionID: String,
+        toolName: String,
+        now: Date = Date()
+    ) -> ActiveActionApproval? {
         activeApprovals.removeAll { $0.expiresAt <= now }
         guard let idx = activeApprovals.firstIndex(where: { $0.sessionID == sessionID && $0.toolName == toolName }) else {
-            return false
+            return nil
         }
-        activeApprovals.remove(at: idx)
-        return true
+        return activeApprovals.remove(at: idx)
     }
 
     public func activeUnmaskApprovals(now: Date = Date()) -> [ScopedUnmaskApproval] {

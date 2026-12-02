@@ -235,6 +235,14 @@ final class AppModel {
         try await securityPolicy.revokeApproval(id: id)
     }
 
+    func setSecurityAuditLoggingEnabled(_ enabled: Bool) async throws {
+        try await securityPolicy.setAuditLoggingEnabled(enabled)
+    }
+
+    func clearSecurityAuditLog() async throws {
+        try await securityPolicy.clearAuditLog()
+    }
+
     // MARK: - Phase 6: MCP Server / Client & Governance (G13)
     var mcpPolicy = MCPPolicyConfig()
     var mcpAuditEntries: [MCPAuditEntry] = []

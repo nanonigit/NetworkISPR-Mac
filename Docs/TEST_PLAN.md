@@ -4,7 +4,7 @@
 
 ## 単体テスト
 
-Discoveryと識別曖昧性、IPv4/IPv6・不正パケット・断片化、PCAP/Flow読込、Rewriteとループ防止、AI Providerとマスキング、MCP権限と監査、SQLite保存・削除・容量制限を対象とする。Security PolicyはSecure/Testing/Customの初期値・編集・保持、Allow/Ask/Deny、範囲・期限・再利用/単発承認・取消し、管理者認証、破損/過大ファイルのフェイルクローズと、Capture・Proxy・Repeater/Intruder・Scanner・AI・MCP各入口での共通評価をテストする。
+Discoveryと識別曖昧性、IPv4/IPv6・不正パケット・断片化、PCAP/Flow読込、Rewriteとループ防止、AI Providerとマスキング、MCP権限と監査、SQLite保存・削除・容量制限を対象とする。Security PolicyはSecure/Testing/Customの初期値・編集・保持、Allow/Ask/Deny、範囲・期限・再利用/単発承認・取消し、管理者認証、破損/過大ファイルのフェイルクローズ、設定スキーマ移行、監査の有効/無効・消去、対象/プロファイル/判定/承認IDの記録、URL資格情報の非保存、Policy Store障害時の安全停止許可をテストする。Capture・Proxy・Repeater/Intruder・Scanner・AI・MCP各入口での共通評価も検証する。
 
 ## 統合テスト
 

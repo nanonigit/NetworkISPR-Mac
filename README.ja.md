@@ -27,11 +27,11 @@ Phase0〜7を完成させ、MacBook Air M2/16GB・macOS14以降で使える署�
 - **Phase 5 & G20（AI・機器ベースライン）**: Cloud 4系統（OpenAI/Anthropic/Gemini/互換）＋Local 4系統（Ollama/LM Studio/MLX/llama.cpp）、Keychain APIキー保存、Cloud送信承認ゲート・機密マスク、機器別正常通信ベースライン学習（学習不足の明示・無断更新禁止）＆異常候補検出、根拠ID付き日英レポート（**AI & Baseline**画面）。
 - **Phase 6（MCP Server/Client・Agent）**: JSON-RPC 2.0 `stdio` MCP Server（`stdout`/`stderr`厳密分離、注入対策の出力分離、Flow ID単位の単発/時限アンマスク承認、Read-Only/Active境界、JSONL監査ログ）および外部MCPクライアント許可リスト/承認ゲート（**MCP & Agent**画面）。
 - **Phase 7（Active Scanner・プロキシ層障害シミュレーション・QUIC）**: 初期無効の **Active Scanner**（承認スコープ限定・リダイレクト自動追従禁止・レート/件数上限・緊急停止）、対象Host/Path限定＆一発全解除付きのプロキシ層 **障害シミュレーション**（遅延ジッター・502ドロップ・RST/フロー終了）、QUIC v1/v2ヘッダー解析および対応範囲表。
-- **B8 Security Policy Foundation（G23〜G27、開発中）**: Secure/Testing/Customプロファイル、Allow/Ask/Deny、期限付きの範囲承認・単発承認、ポリシー変更時のmacOS管理者認証、キャプチャ・Proxy・Repeater/Intruder・Active Scanner・AI・MCP入口への共通判定を実装しています。管理画面と複数のDecision Pointは未実装です。現在のユーザー領域JSONは同じmacOSユーザーの別プロセスからの直接変更を防ぎません。完了前に署名済みOS保護ポリシー管理基盤が必要です。
+- **B8 Security Policy Foundation（G23〜G27、開発中）**: Secure/Testing/Customプロファイル、Allow/Ask/Deny、期限付きの範囲承認・単発承認、ポリシー変更時のmacOS管理者認証、キャプチャ・Proxy・Repeater/Intruder・Active Scanner・AI・MCP入口への共通判定を実装しています。本文を記録しない監査履歴は最大512件で、管理者認証後に停止・消去でき、MCP/AIの実際の承認IDを記録します。保存する対象スコープからURLの認証情報・パス・クエリを除去します。管理画面と複数のDecision Pointは未実装です。現在のユーザー領域JSONは同じmacOSユーザーの別プロセスからの直接変更を防ぎません。完了前に署名済みOS保護ポリシー管理基盤が必要です。
 
 ### 現状の未検証事項（Batch B8 残件）
 
-開発版は**単体テスト163件**に合格し、ローカルで `.app` をビルドできました。現在は管理者制御のSecurity Policy Foundationを実装しています。DashboardからのGateway Only・Intercept開始、通信ベースラインの比較、保存時の機密データ暗号化など、残る実装と検証証拠は[Feature Completion Matrix](Docs/FEATURE_COMPLETION_MATRIX.md)に記録しています。実機と配布物の確認も残っています。
+開発版は**単体テスト171件**に合格し、ローカルで `.app` をビルドできました。現在は管理者制御のSecurity Policy Foundationを実装しています。DashboardからのGateway Only・Intercept開始、通信ベースラインの比較、保存時の機密データ暗号化など、残る実装と検証証拠は[Feature Completion Matrix](Docs/FEATURE_COMPLETION_MATRIX.md)に記録しています。実機と配布物の確認も残っています。
 - `BLK-01` / `BLK-03`: Developer ID署名、特権ヘルパーのSMAppService登録、公証済み配布は署名証明書準備後に実施。
 - `BLK-02`: 対象端末 → Mac Wi-Fi AP → iPhone USB の実機E2E疎通（IPv6プロキシバイパス・DoH/DoT検知含む）は未検証。
 - `BLK-04`: `mitmdump` のローカル試験でHTTP/Rewrite、HTTPS復号、WebSocket取得、CA生成を確認済み。MacのWi-Fi APを通した許可端末のHTTPS/WebSocket実疎通が残件。

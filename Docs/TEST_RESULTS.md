@@ -144,3 +144,11 @@ CaptureServiceをAppModelへ接続。SMAppServiceの読取専用登録状態がe
 梱包物の静的確認では、調査対象の9テキスト構成要素に認証情報マーカーは見つからず、デバッグ用隣接ファイルも観測されなかった。これは評価対象外の条件を含むため安全性全体の証明ではない。Main executableはad hoc署名でTeam ID・entitlementsなし、Hardened Runtime無効。PIE有効、実行可能スタック無効。Developer ID署名と公証は未達のまま。
 
 G25/G26の完了を妨げる同一macOSユーザー権限の別プロセスによるポリシーJSON直接改ざん、管理画面、未接続のDecision Pointは `SEC-01` / `SEC-02` に記録。管理者認証の実際のmacOSプロンプト、非管理者拒否、OS権限不足案内は未実機検証。Lazyweb連携が利用できず管理画面の着手条件を満たしていない。Codex Security差分スキャンは、作業ツリーとHEADの確認が取れているにもかかわらず「non-bare Git worktree with a resolvable HEADが必要」と返り完了しなかった。スキャン合格として扱わない。
+
+### 2026-12-02 Security Policy監査履歴
+
+共通Policy Engineに最大512件の監査履歴、有効/無効切替、消去、Allow/Ask/Deny結果、スコープ、プロファイル、承認IDを追加。MCPとクラウドAIの利用者承認を実IDで記録し、URLの認証情報・パス・クエリは監査記録および承認スコープに保存しない。旧形式のポリシー読込時も既存承認スコープを正規化する。監査/ポリシー保存先が読めない場合は通常操作を拒否し、安全停止の評価は許可する。
+
+`swift test`: **171件、失敗0**。`SecurityPolicyTests`: 17件、失敗0。`bash Scripts/build-app.sh` と `codesign --verify --strict --deep 'build/NetworkISPR Mac.app'` に成功。Info.plistと同梱launchd plistの検証も成功。
+
+Codex Security差分スキャンは、事前の設定確認でHEADと作業ツリーを正常に確認した後も「Review changes requires a non-bare Git worktree with a resolvable HEAD」と拒否され、完了できなかった。合格扱いにせず、手動差分レビューとテスト結果を分けて記録する。管理画面、署名済みポリシーサービス、同一UID別プロセスからの改ざん防止は引き続き未達。
