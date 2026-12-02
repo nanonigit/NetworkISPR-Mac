@@ -295,11 +295,18 @@ final class AppModel {
         return try await aiClient.listLocalModels(config: aiConfig)
     }
 
-    func runAIAnalysis(userPrompt: String) async throws -> AICompletionResult {
+    func runAIAnalysis(question: String, baselineReport: BaselineEvaluationReport?) async throws -> AICompletionResult {
+        let configuration = aiConfig
+        let selectedFlows = flows
+        let prompt = AITrafficReportGenerator.generateProviderPrompt(
+            flows: selectedFlows, passiveFindings: PassiveScanner.scan(selectedFlows), baselineReport: baselineReport,
+            language: localization.resolvedLanguage, question: question,
+            maskSensitive: configuration.maskSensitiveBeforeSend
+        )
         return try await aiClient.complete(
             systemPrompt: AITrafficReportGenerator.promptInjectionSafeSystemPrompt,
-            userPrompt: userPrompt,
-            config: aiConfig
+            userPrompt: prompt,
+            config: configuration
         )
     }
 

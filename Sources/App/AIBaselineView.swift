@@ -271,16 +271,8 @@ struct AIBaselineView: View {
     private func runAIAnalysis() async {
         aiBusy = true
         defer { aiBusy = false }
-        let passive = PassiveScanner.scan(model.flows)
-        let baseReport = AITrafficReportGenerator.generateOfflineReport(
-            flows: model.flows,
-            passiveFindings: passive,
-            baselineReport: evaluationReport,
-            language: model.localization.resolvedLanguage
-        )
-        let prompt = customQuestion.isEmpty ? baseReport : "\(baseReport)\n\nUser Question: \(customQuestion)"
         do {
-            let result = try await model.runAIAnalysis(userPrompt: prompt)
+            let result = try await model.runAIAnalysis(question: customQuestion, baselineReport: evaluationReport)
             reportText = result.text
             lastUsage = result.usage
         } catch {

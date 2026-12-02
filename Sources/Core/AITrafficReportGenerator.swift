@@ -15,6 +15,27 @@ public enum AITrafficReportGenerator {
         baselineReport: BaselineEvaluationReport?,
         language: InterfaceLanguage
     ) -> String {
+        report(flows: flows, passiveFindings: passiveFindings, baselineReport: baselineReport,
+               language: language, includeRawEvidence: true)
+    }
+
+    public static func generateProviderPrompt(
+        flows: [HTTPFlow],
+        passiveFindings: [PassiveFinding],
+        baselineReport: BaselineEvaluationReport?,
+        language: InterfaceLanguage,
+        question: String,
+        maskSensitive: Bool
+    ) -> String {
+        let summary = report(flows: flows, passiveFindings: passiveFindings, baselineReport: baselineReport,
+                             language: language, includeRawEvidence: !maskSensitive)
+        return question.isEmpty ? summary : "\(summary)\n\nUser Question: \(question)"
+    }
+
+    private static func report(
+        flows: [HTTPFlow], passiveFindings: [PassiveFinding], baselineReport: BaselineEvaluationReport?,
+        language: InterfaceLanguage, includeRawEvidence: Bool
+    ) -> String {
         let isJapanese = (language == .japanese)
         var lines: [String] = []
 
@@ -33,13 +54,17 @@ public enum AITrafficReportGenerator {
                 lines.append("")
                 lines.append("### パッシブ診断の検出事実 (\(passiveFindings.count) 件)")
                 for f in passiveFindings.prefix(20) {
-                    lines.append("- [\(f.severity.rawValue.uppercased())] \(f.title)（根拠 Flow ID: `\(f.flowID)`）— \(f.evidence)")
+                    let evidence = includeRawEvidence ? " — \(f.evidence)" : ""
+                    lines.append("- [\(f.severity.rawValue.uppercased())] \(f.title)（根拠 Flow ID: `\(f.flowID)`）\(evidence)")
                 }
             }
 
             lines.append("")
             lines.append("## 2. 異常候補・推測（Hypotheses / 要確認）")
             if let report = baselineReport {
+                if report.evaluationTruncated {
+                    lines.append("- 対象の最新\(report.evaluatedFlowCount)件のみを評価しました。通信頻度の比較は行っていません。")
+                }
                 if let warn = report.insufficientBaselineWarning {
                     lines.append("- ⚠️ \(warn)")
                 }
@@ -73,13 +98,17 @@ public enum AITrafficReportGenerator {
                 lines.append("")
                 lines.append("### Passive Scanner Findings (\(passiveFindings.count))")
                 for f in passiveFindings.prefix(20) {
-                    lines.append("- [\(f.severity.rawValue.uppercased())] \(f.title) (Flow ID: `\(f.flowID)`) — \(f.evidence)")
+                    let evidence = includeRawEvidence ? " — \(f.evidence)" : ""
+                    lines.append("- [\(f.severity.rawValue.uppercased())] \(f.title) (Flow ID: `\(f.flowID)`)\(evidence)")
                 }
             }
 
             lines.append("")
             lines.append("## 2. Hypotheses / Anomaly Candidates (Unverified)")
             if let report = baselineReport {
+                if report.evaluationTruncated {
+                    lines.append("- Only the \(report.evaluatedFlowCount) most recent matching flows were evaluated. Frequency comparison was skipped.")
+                }
                 if let warn = report.insufficientBaselineWarning {
                     lines.append("- Warning: \(warn)")
                 }

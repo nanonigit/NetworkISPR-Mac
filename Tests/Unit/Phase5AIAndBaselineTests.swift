@@ -52,7 +52,27 @@ final class Phase5AIAndBaselineTests: XCTestCase {
 
         // 2. Approved cloud send masks secret before transmitting and estimates USD cost
         let approved = AIProviderConfig(kind: .openAI, maskSensitiveBeforeSend: true, explicitSendApproved: true)
-        let result = try await client.complete(systemPrompt: "sys", userPrompt: "Authorization: Bearer secret999", config: approved)
+        let flow = HTTPFlow(id: "evidence-77", method: "GET", scheme: "https", host: "iot.test", port: 443,
+                            path: "/secret-route?access%5Ftoken=query-secret&opaque=unrecognized-secret", statusCode: 503)
+        let findings = PassiveScanner.scan([flow])
+        for language in [InterfaceLanguage.japanese, .english] {
+            let offline = AITrafficReportGenerator.generateOfflineReport(
+                flows: [flow], passiveFindings: findings, baselineReport: nil, language: language
+            )
+            XCTAssertTrue(offline.contains("query-secret"))
+            let prompt = AITrafficReportGenerator.generateProviderPrompt(
+                flows: [flow], passiveFindings: findings, baselineReport: nil, language: language,
+                question: "", maskSensitive: true
+            )
+            XCTAssertFalse(prompt.contains("query-secret"))
+            XCTAssertFalse(prompt.contains("unrecognized-secret"))
+            XCTAssertTrue(prompt.contains("evidence-77"))
+        }
+        let prompt = AITrafficReportGenerator.generateProviderPrompt(
+            flows: [flow], passiveFindings: findings, baselineReport: nil, language: .english,
+            question: "Authorization: Bearer secret999", maskSensitive: approved.maskSensitiveBeforeSend
+        )
+        let result = try await client.complete(systemPrompt: "sys", userPrompt: prompt, config: approved)
         XCTAssertEqual(result.text, "Analysis OK")
         XCTAssertTrue(result.maskedBeforeSend)
         XCTAssertGreaterThan(result.usage.estimatedUSD, 0)
@@ -60,6 +80,9 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         let captured = await transport.capturedRequest()
         let sentBody = String(data: captured?.body ?? Data(), encoding: .utf8) ?? ""
         XCTAssertFalse(sentBody.contains("secret999"))
+        XCTAssertFalse(sentBody.contains("query-secret"))
+        XCTAssertFalse(sentBody.contains("unrecognized-secret"))
+        XCTAssertTrue(sentBody.contains("evidence-77"))
         XCTAssertTrue(sentBody.contains(SensitiveDataMasker.redactedPlaceholder))
         let cloudAudit = await securityPolicy.snapshot().auditEvents.filter {
             $0.kind == .operationEvaluated && $0.operation == .cloudAITransmission

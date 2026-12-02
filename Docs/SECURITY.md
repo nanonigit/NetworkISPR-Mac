@@ -48,6 +48,8 @@ Appleの[Authorization Services](https://developer.apple.com/documentation/secur
 
 機器別ベースラインの評価は共通の `trafficAnalysis` で固定スコープ `device baseline evaluation` を確認する。MCPは対象機器のサーバーアクセスと通信解析を一括評価し、一方がAsk/Denyならもう一方の単発承認を消費しない。
 
+AI送信用レポートでは、マスキングが有効ならパッシブ診断の生の証拠文字列を含めず、診断名・重要度・Flow IDを残す。ローカルレポートは証拠文字列を表示できる。入力した質問には従来の機密マスキングを適用する。
+
 アプリとMCPのstdio実行対象は、MCP監査ログの新規記録にも共通の有効・無効設定を適用する。設定確認とファイル追記はポリシーの変更と同じロックで順序づける。追記先は現在のユーザーが所有する通常ファイルに限り、ファイル本体の権限を0600に設定する。失敗はアプリのエラー表示またはstdioの標準エラー出力へ通知する。無効化は既存のJSONL記録を保持する。保持期間と削除の統合はSEC-02で追跡する。
 
 通信DBの保持期間は起動時の `NETWORKISPR_FLOW_RETENTION_DAYS` で指定する（既定30日）。CLIの `--retention-preview` は `trafficAnalysis` の `HTTP flow retention preview` で件数を確認する。 `--prune-expired` は `deleteTrafficData` の `expired HTTP flow retention` を評価し、設定日数より古い通信のみを削除する。これらのコマンドは指定DBがない場合に新規作成しない。
