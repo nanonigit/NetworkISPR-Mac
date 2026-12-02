@@ -30,6 +30,45 @@ private final class LockedStringBuffer: @unchecked Sendable {
 }
 
 final class Phase6MCPAndAgentTests: XCTestCase {
+    func testMetadataToolsExcludeURLSecretsAndRawPassiveEvidence() async throws {
+        let db = try FlowDatabase(fileURL: nil)
+        let flow = HTTPFlow(
+            id: "metadata-evidence-42", method: "GET", scheme: "https",
+            host: "url-user:url-credential@device.test", port: 443,
+            path: "/settings?opaque=query-secret#fragment-secret",
+            requestHeaders: [.init(name: "Referer", value: "https://device.test/start?opaque=referer-secret")],
+            statusCode: 503,
+            responseHeaders: [
+                .init(name: "Location", value: "/redirect?opaque=location-secret"),
+                .init(name: "Link", value: "<https://device.test/p?opaque=link-secret>; rel=next")
+            ],
+            tlsState: .failed(reason: "tls-diagnostic-secret")
+        )
+        try await db.upsert(flow)
+        let policy = makeSecurityPolicy()
+        let server = MCPServer(database: db, governance: MCPGovernanceStore(securityPolicy: policy),
+                               securityPolicy: policy)
+        for tool in ["list_flows", "get_flow_summary", "run_passive_scan"] {
+            let request = """
+            {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\(tool)","arguments":{"flow_id":"\(flow.id)"}}}
+            """
+            let output = await server.handleJSONRPCLine(request)
+            let response = try XCTUnwrap(output)
+            XCTAssertTrue(response.contains(flow.id), tool)
+            for secret in ["url-user", "url-credential", "query-secret", "fragment-secret",
+                           "referer-secret", "location-secret", "link-secret", "tls-diagnostic-secret"] {
+                XCTAssertFalse(response.contains(secret), "\(tool): \(secret)")
+            }
+            if tool == "run_passive_scan" {
+                XCTAssertTrue(response.contains("Server 5xx error response"))
+            } else {
+                XCTAssertTrue(response.contains("device.test"))
+                XCTAssertTrue(response.contains("settings"))
+                XCTAssertTrue(response.contains("TLS Failed"))
+            }
+        }
+    }
+
     func testBaselineMCPRequiresBothApprovalsWithoutConsumingOnlyOne() async throws {
         let db = try FlowDatabase(fileURL: nil)
         let policy = makeSecurityPolicy()

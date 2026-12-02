@@ -135,6 +135,39 @@ public actor MCPServer {
         }
     }
 
+    private static func metadataURL(_ raw: String) -> String {
+        guard var components = URLComponents(string: raw) else { return SensitiveDataMasker.redactedPlaceholder }
+        components.user = nil
+        components.password = nil
+        components.query = nil
+        components.fragment = nil
+        return components.string ?? SensitiveDataMasker.redactedPlaceholder
+    }
+
+    private static func metadataHeaders(_ headers: [HTTPHeader]) -> [[String: String]] {
+        SensitiveDataMasker.maskHeaders(headers).map { header in
+            let value: String
+            switch header.name.lowercased() {
+            case "referer", "location", "content-location", "origin":
+                value = metadataURL(header.value)
+            case "link", "refresh":
+                // These structured headers may contain several URLs or other parameters.
+                value = SensitiveDataMasker.redactedPlaceholder
+            default:
+                value = header.value
+            }
+            return ["name": header.name, "value": value]
+        }
+    }
+
+    private static func metadataTLSLabel(_ state: TLSInspectionState) -> String {
+        switch state {
+        case .failed: return "TLS Failed"
+        case .passthrough: return "TLS Passthrough"
+        case .plaintext, .decrypted: return state.label
+        }
+    }
+
     private func dispatchTool(
         name: String,
         arguments: [String: Any],
@@ -188,9 +221,9 @@ public actor MCPServer {
                     [
                         "flow_id": f.id,
                         "method": f.method,
-                        "url": f.urlString,
+                        "url": Self.metadataURL(f.urlString),
                         "status_code": f.statusCode ?? 0,
-                        "tls_state": f.tlsState.label,
+                        "tls_state": Self.metadataTLSLabel(f.tlsState),
                         "request_bytes": f.requestBody.count,
                         "response_bytes": f.responseBody.count,
                         "duration_ms": f.durationMs,
@@ -224,8 +257,8 @@ public actor MCPServer {
                 guard let flow = try await database.fetchFlow(id: flowID) else {
                     return wrapErrorContent("Flow not found: \(flowID)")
                 }
-                let maskedReqHeaders = SensitiveDataMasker.maskHeaders(flow.requestHeaders).map { ["name": $0.name, "value": $0.value] }
-                let maskedResHeaders = SensitiveDataMasker.maskHeaders(flow.responseHeaders).map { ["name": $0.name, "value": $0.value] }
+                let maskedReqHeaders = Self.metadataHeaders(flow.requestHeaders)
+                let maskedResHeaders = Self.metadataHeaders(flow.responseHeaders)
                 await governance.recordAudit(MCPAuditEntry(
                     timestamp: now,
                     sessionID: sessionID,
@@ -239,9 +272,9 @@ public actor MCPServer {
                 return wrapTextContent([
                     "flow_id": flow.id,
                     "method": flow.method,
-                    "url": flow.urlString,
+                    "url": Self.metadataURL(flow.urlString),
                     "status_code": flow.statusCode ?? 0,
-                    "tls_state": flow.tlsState.label,
+                    "tls_state": Self.metadataTLSLabel(flow.tlsState),
                     "request_headers_masked": maskedReqHeaders,
                     "response_headers_masked": maskedResHeaders,
                     "request_bytes": flow.requestBody.count,
@@ -328,7 +361,7 @@ public actor MCPServer {
                         "severity": f.severity.rawValue,
                         "category": f.category,
                         "title": f.title,
-                        "evidence": f.evidence
+                        "untrusted_data": true
                     ]
                 }
                 await governance.recordAudit(MCPAuditEntry(
