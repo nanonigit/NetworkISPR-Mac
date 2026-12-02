@@ -513,6 +513,8 @@ final class AppModel {
                     maskSensitive: maskSensitiveOnExport
                 )
                 try data.write(to: url, options: .atomic)
+            } catch let error as SecurityPolicyError {
+                errorMessage = error.localizedErrorDescription(using: localization)
             } catch {
                 errorMessage = error.localizedDescription
             }

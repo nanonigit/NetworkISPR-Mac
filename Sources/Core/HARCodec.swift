@@ -98,7 +98,8 @@ public enum HARCodec {
         maskSensitive: Bool = true,
         appVersion: String = "0.2.0"
     ) async throws -> Data {
-        try await securityPolicy.require(.exportTrafficData, scope: "HAR export")
+        let scope = maskSensitive ? "HAR export" : "unmasked HAR export"
+        try await securityPolicy.require(.exportTrafficData, scope: scope)
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 

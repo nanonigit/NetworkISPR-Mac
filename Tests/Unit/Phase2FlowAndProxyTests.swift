@@ -271,6 +271,36 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(audit.last?.outcome, .approvalRequired)
     }
 
+    func testUnmaskedHARExportRequiresItsOwnScopedApproval() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        let maskedApproval = try await policy.grantApproval(
+            for: .exportTrafficData, scope: "HAR export",
+            expiresAt: Date().addingTimeInterval(60), oneShot: true
+        )
+        do {
+            _ = try await HARCodec.exportHAR(flows: [], securityPolicy: policy, maskSensitive: false)
+            XCTFail("A masked export approval must not authorize unmasked export.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .exportTrafficData, scope: "unmasked HAR export"))
+        }
+        let afterRejection = await policy.snapshot()
+        XCTAssertTrue(afterRejection.approvals.contains { $0.id == maskedApproval.id })
+        XCTAssertEqual(afterRejection.auditEvents.last?.scope, "unmasked HAR export")
+
+        let rawApproval = try await policy.grantApproval(
+            for: .exportTrafficData, scope: "unmasked HAR export",
+            expiresAt: Date().addingTimeInterval(60), oneShot: true
+        )
+        _ = try await HARCodec.exportHAR(flows: [], securityPolicy: policy, maskSensitive: false)
+        let afterExport = await policy.snapshot()
+        XCTAssertTrue(afterExport.approvals.contains { $0.id == maskedApproval.id })
+        XCTAssertFalse(afterExport.approvals.contains { $0.id == rawApproval.id })
+        XCTAssertEqual(afterExport.auditEvents.last?.approvalID, rawApproval.id)
+        _ = try await HARCodec.exportHAR(flows: [], securityPolicy: policy)
+        let afterMaskedExport = await policy.snapshot()
+        XCTAssertFalse(afterMaskedExport.approvals.contains { $0.id == maskedApproval.id })
+    }
+
     func testProxyCAManagerInspectsAndExportsCertificate() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
