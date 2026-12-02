@@ -36,6 +36,15 @@ struct SecurityToolsView: View {
     // Passive Scanner state
     @State private var findings: [PassiveFinding] = []
 
+    // Active Scanner state (disabled by default - G09)
+    @State private var activeEnabled = false
+    @State private var activeApprovedHosts = ""
+    @State private var activeTargetURL = ""
+    @State private var activeMaxRequests = 10
+    @State private var activeRPS = 2.0
+    @State private var activeRunning = false
+    @State private var activeSummary: ActiveScanSummary?
+
     enum ToolTab: String, CaseIterable, Identifiable {
         case repeater = "Repeater"
         case intruder = "Intruder"
@@ -43,6 +52,7 @@ struct SecurityToolsView: View {
         case comparer = "Comparer"
         case siteMap = "Site Map"
         case passiveScanner = "Passive Scanner"
+        case activeScanner = "Active Scanner"
         var id: String { rawValue }
     }
 
@@ -67,6 +77,7 @@ struct SecurityToolsView: View {
                 case .comparer: comparerTab
                 case .siteMap: siteMapTab
                 case .passiveScanner: passiveScannerTab
+                case .activeScanner: activeScannerTab
                 }
             }
         }
@@ -351,6 +362,100 @@ struct SecurityToolsView: View {
             }
         }
         .padding(14)
+    }
+
+    // MARK: - Active Scanner (Default OFF, Approved Scope Only, No Auto-Redirect - G09)
+    private var activeScannerTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            GroupBox("Active Scanner（初期無効・承認スコープ限定・リダイレクト自動追従禁止）") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("非破壊Activeスキャンを有効にする（対象ホストの検証許可を取得済み）", isOn: $activeEnabled)
+                        .foregroundStyle(.orange)
+                    HStack {
+                        TextField("承認済みHost（カンマ区切り、例: api.staging.local）", text: $activeApprovedHosts)
+                        TextField("対象URL（例: https://api.staging.local/health）", text: $activeTargetURL)
+                    }
+                    HStack {
+                        LabeledContent("上限件数") {
+                            TextField("max", value: $activeMaxRequests, format: .number).frame(width: 60)
+                        }
+                        LabeledContent("RPS") {
+                            TextField("rps", value: $activeRPS, format: .number).frame(width: 60)
+                        }
+                        Spacer()
+                        if activeRunning {
+                            Button(role: .destructive) {
+                                Task { await model.stopActiveScan() }
+                            } label: {
+                                Label("緊急停止", systemImage: "hand.raised.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                        } else {
+                            Button {
+                                Task { await runActiveScan() }
+                            } label: {
+                                Label("非破壊スキャン実行", systemImage: "bolt.shield")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!activeEnabled || activeApprovedHosts.isEmpty || activeTargetURL.isEmpty)
+                        }
+                    }
+                }.padding(8)
+            }
+
+            if let summary = activeSummary {
+                HStack(spacing: 16) {
+                    Text("実行数: \(summary.executedRequests)").font(.caption.bold())
+                    Text("検出: \(summary.findings.count)件").font(.caption)
+                    if summary.blockedRedirectCount > 0 {
+                        Text("スコープ外リダイレクト遮断: \(summary.blockedRedirectCount)件")
+                            .font(.caption.bold())
+                            .foregroundStyle(.orange)
+                    }
+                }
+                List(summary.findings) { f in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(f.severity.rawValue.uppercased())
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(severityColor(f.severity).opacity(0.2), in: Capsule())
+                                .foregroundStyle(severityColor(f.severity))
+                            Text(f.checkName).font(.headline)
+                            if f.redirectBlockedOutOfScope {
+                                Text("REDIRECT BLOCKED").font(.caption2.bold()).foregroundStyle(.orange)
+                            }
+                        }
+                        Text(f.detail).font(.caption)
+                        Text(f.evidence).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 3)
+                }
+            } else {
+                ContentUnavailableView("Activeスキャン未実行", systemImage: "bolt.shield", description: Text("承認済みスコープを設定し、明示的に有効化してから実行してください。"))
+            }
+        }
+        .padding(14)
+    }
+
+    private func runActiveScan() async {
+        activeRunning = true
+        defer { activeRunning = false }
+        let hosts = activeApprovedHosts
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let config = ActiveScanConfig(
+            enabled: activeEnabled,
+            approvedHosts: hosts,
+            maxRequests: activeMaxRequests,
+            requestsPerSecond: activeRPS
+        )
+        do {
+            activeSummary = try await model.runActiveScan(targetURL: activeTargetURL, config: config)
+        } catch {
+            model.errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Helpers

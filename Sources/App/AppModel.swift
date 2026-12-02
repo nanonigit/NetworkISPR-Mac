@@ -102,10 +102,11 @@ final class AppModel {
     private var flowDatabase: FlowDatabase?
     private var mitmproxyService: MitmproxyService?
 
-    // MARK: - Phase 4: Repeater & Intruder
+    // MARK: - Phase 4 & 7: Repeater, Intruder & Active Scanner
     var repeaterHistory: [RepeaterHistoryEntry] = []
     private let repeaterService = RepeaterService()
     private let intruderService = IntruderService()
+    private let activeScannerService = ActiveScannerService()
 
     func sendRepeater(_ request: HTTPExecutionRequest) async -> RepeaterHistoryEntry {
         let entry = await repeaterService.send(request)
@@ -119,6 +120,19 @@ final class AppModel {
 
     func stopIntruder() async {
         await intruderService.emergencyStop()
+    }
+
+    func runActiveScan(targetURL: String, config: ActiveScanConfig) async throws -> ActiveScanSummary {
+        try await activeScannerService.scan(targetURL: targetURL, config: config)
+    }
+
+    func stopActiveScan() async {
+        await activeScannerService.emergencyStop()
+    }
+
+    func disableAllFaultSimulations() {
+        trafficRules.disableAllFaults()
+        saveTrafficRules()
     }
 
     // MARK: - Phase 5: AI Providers & Device Baseline (G10-G12, G20)

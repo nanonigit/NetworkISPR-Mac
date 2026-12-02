@@ -222,6 +222,7 @@ public enum MitmproxyAddonScript {
 import base64
 import json
 import os
+import random
 import sys
 import time
 from mitmproxy import http, tls
@@ -291,6 +292,28 @@ class NetworkISPRBridge:
 
     def request(self, flow: http.HTTPFlow) -> None:
         rules = self._load_rules()
+        # 0. Scoped Proxy-Layer Fault Simulation (instant Off when enabled == False)
+        fault = rules.get("faultSimulation") or {}
+        if fault.get("enabled") and fault.get("mode") not in (None, "None"):
+            prob = int(fault.get("probabilityPercent") or 0)
+            if prob > 0 and self._matches(fault.get("matcher") or {}, flow):
+                if random.randint(1, 100) <= prob:
+                    mode = fault.get("mode")
+                    if mode == "Latency Jitter":
+                        lo = max(0, int(fault.get("minDelayMs") or 0))
+                        hi = max(lo, int(fault.get("maxDelayMs") or lo))
+                        time.sleep(min(random.randint(lo, hi) / 1000.0, 15.0))
+                    elif mode == "Drop (502)":
+                        flow.response = http.Response.make(
+                            502,
+                            b"NetworkISPR Fault Simulation: Simulated Drop (502)",
+                            {"Content-Type": "text/plain", "X-NetworkISPR-Fault": "drop-502"},
+                        )
+                        return
+                    elif mode == "RST / Kill Flow":
+                        flow.kill()
+                        return
+
         # 1. Map Local
         for r in sorted(rules.get("mapLocalRules") or [], key=lambda x: x.get("priority", 50)):
             if not r.get("enabled"):

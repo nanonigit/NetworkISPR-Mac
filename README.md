@@ -18,19 +18,23 @@ Authorized test device → Mac Wi-Fi AP → Mac DHCP/NAT and analysis → iPhone
 
 The three use cases are IoT black-box investigation, AI-assisted development/security analysis with source-code correlation, and a portable independent test network. Later phases include HTTP/HTTPS inspection, traffic editing, security tools, cloud/local AI, per-device behavior learning/anomaly candidates, and both MCP Server and Client.
 
-## Current development build
+## Current development build (Phase 1–7 core modules implemented; hardware/signing acceptance pending)
 
-- Native app builds and launches with its own Dock/Finder icon; the user confirmed the corrected colored Dock icon.
-- Read-only interface discovery, four-step setup guidance, explicit USB candidate selection, and an interface-bound IPv4 HTTPS test are implemented. The USB test does not prove client-device connectivity or DNS over USB.
-- Classic PCAP import, packet list, ports/protocol basics, hex, and filtering are available. PCAPNG import is not supported.
-- Capture includes PCAP saving,32 MiB rotation,256 MiB session limits including headers, drop statistics, and bounded preview. Files remain in the user's Application Support directory.
-- Start selects the helper only when OS registration is enabled, then verifies signed peers. Other registration states use current-user capture permissions. Helper connection/signature failure is reported without silent downgrade.
-- The helper binary, XPC client/service, bounded batches, ownership checks, lease cleanup, and unprivileged PCAP pipeline are packaged. No helper registration or installation has been performed; signed helper setup remains unfinished.
-- Japanese, English, and system-language selection apply immediately and persist. Standard OS menus and external diagnostics retain their own language.
+- **Phase 1 (Gateway/Capture foundation)**: Read-only interface discovery, four-step setup guidance, explicit USB candidate selection, interface-bound IPv4 HTTPS test, classic PCAP import/export/rotation (32 MiB files, 256 MiB session cap), packaged privileged helper binary & XPC/signature verification, and live JP/EN/system-language switching.
+- **Phase 2 (SQLite + mitmproxy + HAR/CA)**: Thread-safe SQLite flow store (WAL, search/filter, retention pruning, size cap), HAR 1.2 import/export with default secret masking, isolated CA certificate inspection/export, `mitmdump` bridge addon & **HTTP Flows** view (verified live against local HTTP server with `mitmproxy 12.3.1`).
+- **Phase 3 (Traffic Manipulation)**: **Sequence / Structure** tree switcher, priority-ordered **Rewrite**, **Map Local**, **Map Remote** (with self-loop & max-hop prevention), **Breakpoints**, and **Throttling** presets in **Traffic Rules**.
+- **Phase 4 (Security Tools)**: **Repeater** (with history), **Intruder** (approved host scope, request cap, RPS limit, emergency stop), **Decoder** (URL/Base64/Hex/HTML/SHA-256/JWT), **Comparer** (line diff), **Site Map**, and **Passive Scanner** (evidence Flow IDs).
+- **Phase 5 & G20 (AI + Per-Device Baseline)**: 4 Cloud providers (OpenAI, Anthropic, Gemini, OpenAI-compatible) + 4 Local providers (Ollama, LM Studio, MLX, llama.cpp), Keychain API key storage, explicit Cloud send approval & secret masking, per-device normal-traffic baseline learning (explicit insufficient-data warnings, no silent mutation) & anomaly candidates, plus bilingual evidence-linked reports in **AI & Baseline**.
+- **Phase 6 (MCP Server/Client + Agent)**: JSON-RPC 2.0 `stdio` MCP Server (strict `stdout`/`stderr` separation, prompt-injection output separation, per-Flow-ID one-shot/TTL unmask approvals, Read-Only/Active boundary, JSONL audit log) and External MCP Client allowlist/approval gate in **MCP & Agent**.
+- **Phase 7 (Active Scanner + Proxy Fault Simulation + QUIC)**: Default-disabled **Active Scanner** (approved scope only, no auto-redirect following, rate/request limits, emergency stop), scoped proxy-layer **Fault Simulation** (latency jitter, 502 drop, flow kill/RST) with instant Off kill-switch, and QUIC v1/v2 header inspection & capability matrix.
 
-Phase 1 is **not complete**. On this Mac, direct BPF capture lacks permission, and Developer ID signing is not configured. Real signed-helper capture, test-device DHCP/DNS/NAT through the AP, continued device connectivity after stop, supported-OS/M2 acceptance, and notarized distribution remain unverified. A prior manually bound USB IPv4 HTTPS test returned HTTP 200; it is historical evidence, not a current or end-to-end gateway result.
+### Honest status & remaining verification (Batch B8)
 
-Gateway Only and Intercept cannot start yet. AI, MCP Server/Client, and behavior learning are not implemented. OpenVPN is not required and is not scheduled for integration.
+All core modules, SwiftUI screens, and unit tests (**147 tests GREEN**) are implemented and the `.app` bundle builds cleanly. Full end-to-end release acceptance is **not yet complete**:
+- `BLK-01` / `BLK-03`: Developer ID signing, privileged helper SMAppService installation, and notarized distribution are pending signing credentials.
+- `BLK-02`: End-to-end live hardware verification (`Authorized test device → Mac Wi-Fi AP → iPhone USB`, IPv6 bypass & DoH/DoT checks) is pending.
+- `BLK-04`: Live `mitmdump` HTTP proxy + Rewrite + CA generation is verified locally; CA-trusted device HTTPS/WebSocket live testing remains.
+- See [Technical Debt & Blocker Backlog](Docs/TECHNICAL_DEBT_BACKLOG.md) for all deferred polish & M2 endurance test items (`TD-01`–`TD-10`). OpenVPN is not required and is not scheduled for integration.
 
 ## Build and launch
 

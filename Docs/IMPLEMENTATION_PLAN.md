@@ -14,8 +14,8 @@
 | B4 | Phase 4 | **検証ツール一式**（Repeater、Decoder、Comparer、Site Map、Intruder、Passive Scanner） | 履歴・変換・比較・レート上限/緊急停止・根拠付きPassive検出の基本テストGREEN | コア・UI・単体テスト実装済み |
 | B5 | Phase 5 + G20 | **AIプロバイダ + 正常通信学習/異常候補 + レポート**（Cloud 4系統 + Local 4系統、Keychain/送信承認/マスキング、機器別ベースラインと差分、根拠ID付き日英レポート） | モック/実接続の基本疎通、送信承認ゲート、基準作成と差分検出、根拠ID付き出力 | コア・UI・単体テスト実装済み |
 | B6 | Phase 6 | **MCP Server/Client + AI Agent**（stdio/外部連携、注入対策の出力分離［要約とマスク済み生ボディ分離］、Read-Only/Active境界＋人間承認、セッション×Flow ID監査ログ） | stdio相互接続、出力分離・権限拒否・承認フロー・監査ログ記録のテストGREEN | コア・UI・単体テスト実装済み |
-| B7 | Phase 7 (機能部) | **Active Scanner（初期無効・承認スコープ制）+ QUIC/障害シミュレーション基本対応**（障害シミュレーションは `BLK-01` と疎結合にしプロキシ層の遅延・ドロップ・RST模倣で先行実現） | スコープ逸脱拒否・レート上限・緊急停止、プロキシ層障害シミュレーションとQUIC対応範囲表の基本テストGREEN | **次の一手** |
-| B8 | Polish / Release | **UI/UX仕上げ・性能実測・実機受入・署名公証**（`TECHNICAL_DEBT_BACKLOG.md` の解消、`G01/G16/G17/G19/G22`） | 実機3用途E2E、M2負荷実測、署名・公証・日英README/ガイド最終同期 | 未着手 |
+| B7 | Phase 7 (機能部) | **Active Scanner（初期無効・承認スコープ制）+ QUIC/障害シミュレーション基本対応**（障害シミュレーションは `BLK-01` と疎結合にしプロキシ層の遅延・ドロップ・RST模倣で先行実現） | スコープ逸脱拒否・レート上限・緊急停止、プロキシ層障害シミュレーションとQUIC対応範囲表の基本テストGREEN | コア・UI・単体テスト＋日英README中間同期完了 |
+| B8 | Polish / Release | **UI/UX仕上げ・性能実測・実機受入・署名公証**（`TECHNICAL_DEBT_BACKLOG.md` の解消、`G01/G16/G17/G19/G22`） | 実機3用途E2E、M2負荷実測、署名・公証・日英README/ガイド最終同期 | **次の一手** |
 
 ---
 

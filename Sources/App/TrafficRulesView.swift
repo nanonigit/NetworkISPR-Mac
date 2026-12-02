@@ -40,6 +40,7 @@ struct TrafficRulesView: View {
         case mapRemote = "Map Remote"
         case breakpoints = "Breakpoints"
         case throttle = "Throttling"
+        case faultAndQUIC = "Fault & QUIC"
         var id: String { rawValue }
     }
 
@@ -80,6 +81,8 @@ struct TrafficRulesView: View {
                         breakpointsSection
                     case .throttle:
                         throttleSection
+                    case .faultAndQUIC:
+                        faultAndQUICSection
                     }
                 }
                 .padding(20)
@@ -353,6 +356,80 @@ struct TrafficRulesView: View {
                 }
             }
             .padding(10)
+        }
+    }
+
+    private var faultAndQUICSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            GroupBox("プロキシ層 障害シミュレーション（対象限定・一発全解除付き — G18）") {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Toggle("障害シミュレーションを有効にする", isOn: $model.trafficRules.faultSimulation.enabled)
+                            .onChange(of: model.trafficRules.faultSimulation.enabled) { model.saveTrafficRules() }
+                        Spacer()
+                        Button(role: .destructive) {
+                            model.disableAllFaultSimulations()
+                        } label: {
+                            Label("障害シミュレーション即時全解除 (Off)", systemImage: "xmark.octagon.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!model.trafficRules.faultSimulation.enabled)
+                    }
+                    HStack {
+                        Picker("障害モード", selection: $model.trafficRules.faultSimulation.mode) {
+                            ForEach(ProxyFaultMode.allCases) { mode in
+                                Text(mode.rawValue).tag(mode)
+                            }
+                        }
+                        .frame(width: 220)
+                        LabeledContent("発生確率 (%)") {
+                            TextField("%", value: $model.trafficRules.faultSimulation.probabilityPercent, format: .number)
+                                .textFieldStyle(.roundedBorder).frame(width: 64)
+                        }
+                    }
+                    HStack {
+                        TextField("対象Host含む（限定推奨）", text: $model.trafficRules.faultSimulation.matcher.hostContains)
+                        TextField("対象Path含む（任意）", text: $model.trafficRules.faultSimulation.matcher.pathContains)
+                    }
+                    if model.trafficRules.faultSimulation.mode == .jitterDelay {
+                        HStack {
+                            LabeledContent("最小遅延 (ms)") {
+                                TextField("ms", value: $model.trafficRules.faultSimulation.minDelayMs, format: .number)
+                                    .textFieldStyle(.roundedBorder).frame(width: 72)
+                            }
+                            LabeledContent("最大遅延 (ms)") {
+                                TextField("ms", value: $model.trafficRules.faultSimulation.maxDelayMs, format: .number)
+                                    .textFieldStyle(.roundedBorder).frame(width: 72)
+                            }
+                        }
+                    }
+                    HStack {
+                        Button("設定を保存・プロキシへ即時反映") { model.saveTrafficRules() }
+                            .buttonStyle(.borderedProminent)
+                        Text("特権ヘルパー（BLK-01）非依存のプロキシ層シミュレーションです。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(8)
+            }
+
+            GroupBox("QUIC / HTTP/3 解析・障害シミュレーション対応範囲表（G18）") {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(QUICCapabilityMatrix.items) { item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(item.feature).font(.headline)
+                                Spacer()
+                                Text(item.status)
+                                    .font(.caption2.bold())
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(item.status == "Supported" ? Color.green.opacity(0.2) : Color.orange.opacity(0.2), in: Capsule())
+                            }
+                            Text(item.limitation).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(6)
+                    }
+                }.padding(6)
+            }
         }
     }
 }

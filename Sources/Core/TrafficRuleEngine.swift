@@ -242,19 +242,26 @@ public struct TrafficRuleSet: Codable, Sendable, Equatable {
     public var mapRemoteRules: [MapRemoteRule]
     public var breakpointRules: [BreakpointRule]
     public var throttle: ThrottleProfile
+    public var faultSimulation: FaultSimulationConfig
 
     public init(
         rewriteRules: [RewriteRule] = [],
         mapLocalRules: [MapLocalRule] = [],
         mapRemoteRules: [MapRemoteRule] = [],
         breakpointRules: [BreakpointRule] = [],
-        throttle: ThrottleProfile = ThrottleProfile()
+        throttle: ThrottleProfile = ThrottleProfile(),
+        faultSimulation: FaultSimulationConfig = .disabled
     ) {
         self.rewriteRules = rewriteRules
         self.mapLocalRules = mapLocalRules
         self.mapRemoteRules = mapRemoteRules
         self.breakpointRules = breakpointRules
         self.throttle = throttle
+        self.faultSimulation = faultSimulation
+    }
+
+    public mutating func disableAllFaults() {
+        faultSimulation = .disabled
     }
 
     public func save(to url: URL) throws {
