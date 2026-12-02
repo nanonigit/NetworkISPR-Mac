@@ -284,6 +284,8 @@
 "Use local language model" = "ローカルLLMの利用";
 "MCP server access" = "MCPサーバーへのアクセス";
 "Could not record the MCP audit log." = "MCP監査ログを記録できませんでした。";
+"Learn from saved flows" = "保存済みの通信から学習";
+"Only the 500 most recent matching flows were evaluated. Frequency comparison was skipped." = "対象の最新500件を評価しました。通信頻度の比較は行っていません。";
 "Flow storage has reached its limit or the disk is full." = "通信データの保存上限に達したか、ディスクの空き容量がありません。";
 "Call external MCP tools" = "外部MCPツールの呼び出し";
 "Active scanning" = "アクティブスキャン";

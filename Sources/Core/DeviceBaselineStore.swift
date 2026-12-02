@@ -17,4 +17,18 @@ public actor DeviceBaselineStore {
         _ = try SecureJSONFileWriter.decodeExisting([DeviceBaselineProfile].self, from: fileURL)
         try DeviceBaselineEngine.saveProfiles(profiles, to: fileURL)
     }
+
+    public func learnAndSave(
+        database: FlowDatabase, deviceIdentifier: String, targetLearningSeconds: Double, conditionsNote: String
+    ) async throws -> [DeviceBaselineProfile] {
+        try await securityPolicy.require(.trafficAnalysis, scope: Self.configurationScope)
+        let profile = try await DeviceBaselineEngine.learnStoredFlows(
+            database: database, deviceIdentifier: deviceIdentifier,
+            targetLearningSeconds: targetLearningSeconds, conditionsNote: conditionsNote
+        )
+        let previous = try SecureJSONFileWriter.decodeExisting([DeviceBaselineProfile].self, from: fileURL) ?? []
+        let profiles = [profile] + previous.filter { $0.deviceIdentifier != deviceIdentifier }
+        try DeviceBaselineEngine.saveProfiles(profiles, to: fileURL)
+        return profiles
+    }
 }

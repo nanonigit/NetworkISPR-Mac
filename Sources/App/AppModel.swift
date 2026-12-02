@@ -195,6 +195,7 @@ final class AppModel {
     var baselineProfiles: [DeviceBaselineProfile] = DeviceBaselineEngine.loadProfiles(
         from: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("baselines.json")
     )
+    private(set) var baselineLearning = false
     private let aiClient: AIClient
 
     init() {
@@ -226,6 +227,7 @@ final class AppModel {
     }
 
     func saveBaselineProfiles() {
+        guard !baselineLearning else { return }
         let profiles = baselineProfiles
         guard profiles != persistedBaselineProfiles else { return }
         let previousSave = baselineSaveTask
@@ -248,6 +250,44 @@ final class AppModel {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    func learnStoredBaseline(deviceIdentifier: String, minutes: Int, conditions: String) async -> String? {
+        guard !baselineLearning else { return nil }
+        baselineLearning = true
+        defer { baselineLearning = false }
+        await baselineSaveTask?.value
+        do {
+            let (db, _) = try await ensureFlowServices()
+            let identifier = deviceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            let profiles = try await baselineStore.learnAndSave(
+                database: db, deviceIdentifier: identifier.isEmpty ? "ALL" : identifier,
+                targetLearningSeconds: Double(max(1, minutes)) * 60, conditionsNote: conditions
+            )
+            baselineProfiles = profiles
+            persistedBaselineProfiles = profiles
+            return profiles.first?.id
+        } catch is SecureJSONFileError {
+            errorMessage = localization.text("Device baseline data is unreadable. Existing data was preserved.")
+        } catch let error as SecurityPolicyError {
+            errorMessage = error.localizedErrorDescription(using: localization)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        return nil
+    }
+
+    func evaluateStoredBaseline(_ profile: DeviceBaselineProfile) async -> BaselineEvaluationReport? {
+        do {
+            try await securityPolicy.require(.trafficAnalysis, scope: "device baseline evaluation")
+            let (database, _) = try await ensureFlowServices()
+            return try await DeviceBaselineEngine.evaluateStoredFlows(database: database, against: profile)
+        } catch let error as SecurityPolicyError {
+            errorMessage = error.localizedErrorDescription(using: localization)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        return nil
     }
 
     func listLocalAIModels() async throws -> [String] {

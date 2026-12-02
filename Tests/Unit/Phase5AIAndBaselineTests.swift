@@ -231,6 +231,14 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertEqual(limited.evaluatedFlowCount, 500)
         XCTAssertTrue(limited.evaluationTruncated)
         XCTAssertFalse(limited.candidates.contains { $0.kind == .higherTrafficFrequency })
+
+        let learned = try await DeviceBaselineEngine.learnStoredFlows(
+            database: database, deviceIdentifier: "device-1", targetLearningSeconds: 1800, conditionsNote: "Stored"
+        )
+        XCTAssertEqual(learned.sampleFlowCount, 500)
+        XCTAssertEqual(learned.trainingEndedAt, start.addingTimeInterval(2500))
+        XCTAssertTrue(learned.isInsufficientData)
+        XCTAssertEqual(learned.knownHosts, ["known.test"])
     }
 
 

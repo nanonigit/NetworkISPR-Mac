@@ -106,10 +106,30 @@ public struct BaselineEvaluationReport: Sendable, Equatable {
 }
 
 public enum DeviceBaselineEngine {
+    private static let storedFlowLimit = 500
+
+    static func learnStoredFlows(
+        database: FlowDatabase, deviceIdentifier: String, targetLearningSeconds: Double, conditionsNote: String
+    ) async throws -> DeviceBaselineProfile {
+        let duration = targetLearningSeconds.isFinite && targetLearningSeconds > 0 ? targetLearningSeconds : 1800
+        let flows = try await database.fetchFlows(query: FlowQuery(
+            deviceIdentifier: deviceIdentifier, limit: storedFlowLimit + 1
+        ))
+        let truncated: Bool
+        if let latest = flows.first, let excluded = flows.dropFirst(storedFlowLimit).first {
+            truncated = latest.startedAt.timeIntervalSince(excluded.startedAt) <= duration
+        } else {
+            truncated = false
+        }
+        return learnBaseline(deviceIdentifier: deviceIdentifier, flows: Array(flows.prefix(storedFlowLimit)),
+                             targetLearningSeconds: duration, conditionsNote: conditionsNote,
+                             learningTruncated: truncated)
+    }
+
     public static func evaluateStoredFlows(
         database: FlowDatabase, against profile: DeviceBaselineProfile
     ) async throws -> BaselineEvaluationReport {
-        let limit = 500
+        let limit = storedFlowLimit
         let flows = try await database.fetchFlows(query: FlowQuery(
             deviceIdentifier: profile.deviceIdentifier,
             startedAfter: profile.trainingEndedAt ?? profile.createdAt,
@@ -125,7 +145,8 @@ public enum DeviceBaselineEngine {
         targetLearningSeconds: Double = 1800,
         minSampleFlows: Int = 5,
         minObservedSpanSeconds: Double = 300,
-        conditionsNote: String = ""
+        conditionsNote: String = "",
+        learningTruncated: Bool = false
     ) -> DeviceBaselineProfile {
         let learningDuration = targetLearningSeconds.isFinite && targetLearningSeconds > 0
             ? targetLearningSeconds : 1800
@@ -156,6 +177,9 @@ public enum DeviceBaselineEngine {
         }
         if span < minObservedSpanSeconds {
             reasons.append("観測時間不足（\(Int(span))秒/\(Int(minObservedSpanSeconds))秒）")
+        }
+        if learningTruncated {
+            reasons.append("学習期間内の通信が件数上限を超えています")
         }
 
         return DeviceBaselineProfile(

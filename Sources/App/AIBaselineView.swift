@@ -65,19 +65,20 @@ struct AIBaselineView: View {
                     }
                     HStack {
                         TextField("観測条件メモ（待機・操作・再起動など）", text: $conditionsNote)
-                        Button("現在のフローから学習 (\(model.flows.count)件)") {
-                            let profile = DeviceBaselineEngine.learnBaseline(
-                                deviceIdentifier: deviceIdentifier.isEmpty ? "ALL" : deviceIdentifier,
-                                flows: model.flows,
-                                targetLearningSeconds: Double(max(1, targetMinutes) * 60),
-                                conditionsNote: conditionsNote
-                            )
-                            model.baselineProfiles.removeAll { $0.deviceIdentifier == profile.deviceIdentifier }
-                            model.baselineProfiles.insert(profile, at: 0)
-                            model.saveBaselineProfiles()
-                            selectedProfileID = profile.id
+                        Button("Learn from saved flows") {
+                            let identifier = deviceIdentifier
+                            let minutes = targetMinutes
+                            let conditions = conditionsNote
+                            Task {
+                                if let id = await model.learnStoredBaseline(
+                                    deviceIdentifier: identifier, minutes: minutes, conditions: conditions
+                                ) {
+                                    selectedProfileID = id
+                                }
+                            }
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(model.baselineLearning)
                     }
                     Text("監視中の通信は自動で正常プロファイルへ取り込みません。再学習は明示的に実行してください。")
                         .font(.caption).foregroundStyle(.secondary)
@@ -110,16 +111,14 @@ struct AIBaselineView: View {
                                 }
                                 Spacer()
                                 Button("異常候補を検出") {
-                                    evaluationReport = DeviceBaselineEngine.detectAnomalies(
-                                        flows: model.flows,
-                                        against: profile
-                                    )
+                                    Task { evaluationReport = await model.evaluateStoredBaseline(profile) }
                                 }
                                 .buttonStyle(.borderedProminent)
                                 Button(role: .destructive) {
                                     model.baselineProfiles.removeAll { $0.id == profile.id }
                                     model.saveBaselineProfiles()
                                 } label: { Image(systemName: "trash") }
+                                .disabled(model.baselineLearning)
                             }
                             .padding(8)
                             .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
@@ -133,6 +132,10 @@ struct AIBaselineView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         if let warn = report.insufficientBaselineWarning {
                             Text(warn).font(.caption).foregroundStyle(.orange)
+                        }
+                        if report.evaluationTruncated {
+                            Text("Only the 500 most recent matching flows were evaluated. Frequency comparison was skipped.")
+                                .font(.caption).foregroundStyle(.orange)
                         }
                         if report.candidates.isEmpty {
                             Text("基準から逸脱する異常候補は検出されませんでした。").foregroundStyle(.secondary)
