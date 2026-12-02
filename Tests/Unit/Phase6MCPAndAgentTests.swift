@@ -30,6 +30,48 @@ private final class LockedStringBuffer: @unchecked Sendable {
 }
 
 final class Phase6MCPAndAgentTests: XCTestCase {
+    func testAuditRecordingFollowsSharedPolicyAcrossInstancesAndReportsWriteFailure() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policyURL = directory.appendingPathComponent("policy.json")
+        let auditURL = directory.appendingPathComponent("audit/records.jsonl")
+        let admin = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: SecurityPolicyTestAuthorizer())
+        let recorderPolicy = SecurityPolicyEngine(fileURL: policyURL)
+        let errors = LockedStringBuffer()
+        let recorder = MCPGovernanceStore(auditLogURL: auditURL, securityPolicy: recorderPolicy) {
+            errors.append("write failure")
+        }
+        let entry = MCPAuditEntry(
+            sessionID: "test", direction: .inboundServer, toolName: "list_flows",
+            category: .readOnlyMetadata, decision: .allowed, detail: "metadata"
+        )
+
+        try await admin.setAuditLoggingEnabled(false)
+        await recorder.recordAudit(entry)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: auditURL.path))
+        let disabled = await recorder.recentAuditEntries()
+        XCTAssertTrue(disabled.isEmpty)
+
+        try await admin.setAuditLoggingEnabled(true)
+        await recorder.recordAudit(entry)
+        let attributes = try FileManager.default.attributesOfItem(atPath: auditURL.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        let original = try Data(contentsOf: auditURL)
+        try await admin.setAuditLoggingEnabled(false)
+        await recorder.recordAudit(entry)
+        XCTAssertEqual(try Data(contentsOf: auditURL), original)
+
+        try await admin.setAuditLoggingEnabled(true)
+        let preservedURL = auditURL.appendingPathExtension("original")
+        try FileManager.default.moveItem(at: auditURL, to: preservedURL)
+        try FileManager.default.createSymbolicLink(at: auditURL, withDestinationURL: preservedURL)
+        await recorder.recordAudit(entry)
+        let failed = await recorder.auditWriteFailed
+        XCTAssertTrue(failed)
+        XCTAssertEqual(errors.lines(), ["write failure"])
+        XCTAssertEqual(try Data(contentsOf: preservedURL), original)
+    }
+
     func testMCPReadToolIsBlockedByCommonPolicyEvenWhenLegacyPolicyAllowsIt() async throws {
         let db = try FlowDatabase(fileURL: nil)
         try await db.upsert(HTTPFlow(
@@ -40,7 +82,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
             port: 443,
             path: "/"
         ))
-        let governance = MCPGovernanceStore()
+        let governance = MCPGovernanceStore(securityPolicy: makeSecurityPolicy())
         let securityPolicy = makeSecurityPolicy()
         try await securityPolicy.setDisposition(.deny, for: .mcpServerAccess, in: .secure)
         let server = MCPServer(database: db, governance: governance, securityPolicy: securityPolicy)
@@ -68,7 +110,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         )
         try await db.upsert(flow)
 
-        let gov = MCPGovernanceStore()
+        let gov = MCPGovernanceStore(securityPolicy: makeSecurityPolicy())
         let server = MCPServer(database: db, governance: gov, securityPolicy: makeSecurityPolicy())
 
         let req = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_flows","arguments":{"limit":10}}}"#
@@ -112,7 +154,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let auditFile = dir.appendingPathComponent("mcp_audit.jsonl")
-        let gov = MCPGovernanceStore(auditLogURL: auditFile)
+        let gov = MCPGovernanceStore(auditLogURL: auditFile, securityPolicy: makeSecurityPolicy())
         let server = MCPServer(database: db, governance: gov, securityPolicy: makeSecurityPolicy())
 
         // 1. Default masked call masks secret
@@ -151,14 +193,14 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertFalse(replayA.contains("SECRET_A_999"))
 
         // 7. Audit log persisted to JSONL with exact unmaskedFlowIDs
-        let reloadedGov = MCPGovernanceStore(auditLogURL: auditFile)
+        let reloadedGov = MCPGovernanceStore(auditLogURL: auditFile, securityPolicy: makeSecurityPolicy())
         let entries = await reloadedGov.recentAuditEntries()
         XCTAssertTrue(entries.contains { $0.sessionID == "sess-1" && $0.unmaskedFlowIDs == ["flow-A"] && $0.decision == .allowed })
     }
 
     func testActiveActionBoundaryAndExternalMCPClientEnforceAllowlistAndApproval() async throws {
         let db = try FlowDatabase(fileURL: nil)
-        let gov = MCPGovernanceStore() // allowActiveTools defaults to false
+        let gov = MCPGovernanceStore(securityPolicy: makeSecurityPolicy()) // allowActiveTools defaults to false
         let securityPolicy = makeSecurityPolicy()
         try await securityPolicy.setDisposition(.ask, for: .activeScan, in: .secure)
         let server = MCPServer(database: db, governance: gov, securityPolicy: securityPolicy)
@@ -243,7 +285,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
 
     func testStdioRunnerKeepsStdoutStrictlyJSONRPCAndRoutesDiagnosticsToStderr() async throws {
         let db = try FlowDatabase(fileURL: nil)
-        let gov = MCPGovernanceStore()
+        let gov = MCPGovernanceStore(securityPolicy: makeSecurityPolicy())
         let server = MCPServer(database: db, governance: gov, securityPolicy: makeSecurityPolicy())
 
         let stdoutBuf = LockedStringBuffer()

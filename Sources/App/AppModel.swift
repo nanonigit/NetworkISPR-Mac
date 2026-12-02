@@ -202,6 +202,10 @@ final class AppModel {
         let initialRules = TrafficRuleSet.load(from: rulesURL)
         let initialBaselines = DeviceBaselineEngine.loadProfiles(from: baselineURL)
         securityPolicy = policy
+        mcpGovernance = MCPGovernanceStore(
+            auditLogURL: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("mcp_audit.jsonl"),
+            securityPolicy: policy
+        )
         trafficRuleStore = TrafficRuleStore(
             fileURL: rulesURL,
             securityPolicy: policy
@@ -319,13 +323,14 @@ final class AppModel {
     var mcpAuditEntries: [MCPAuditEntry] = []
     var activeUnmaskApprovals: [ScopedUnmaskApproval] = []
     var externalMCPServers: [ExternalMCPServerConfig] = []
-    private let mcpGovernance = MCPGovernanceStore(
-        auditLogURL: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("mcp_audit.jsonl")
-    )
+    private let mcpGovernance: MCPGovernanceStore
 
     func refreshMCPState() async {
         mcpPolicy = await mcpGovernance.currentPolicy()
         mcpAuditEntries = await mcpGovernance.recentAuditEntries(limit: 200)
+        if await mcpGovernance.auditWriteFailed {
+            errorMessage = localization.text("Could not record the MCP audit log.")
+        }
         activeUnmaskApprovals = await mcpGovernance.activeUnmaskApprovals()
     }
 

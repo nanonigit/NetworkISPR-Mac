@@ -283,6 +283,7 @@
 "Send data to cloud AI" = "Send data to cloud AI";
 "Use local language model" = "Use local language model";
 "MCP server access" = "MCP server access";
+"Could not record the MCP audit log." = "Could not record the MCP audit log.";
 "Call external MCP tools" = "Call external MCP tools";
 "Active scanning" = "Active scanning";
 "Traffic rule data is unreadable. Existing data was preserved." = "Traffic rule data is unreadable. Existing data was preserved.";

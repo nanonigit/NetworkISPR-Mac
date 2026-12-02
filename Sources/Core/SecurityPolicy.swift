@@ -986,6 +986,19 @@ public actor SecurityPolicyEngine {
         }
     }
 
+    /// Keep audit writes ordered with changes to the shared recording setting, including across processes.
+    func recordSupplementalAudit(_ write: @Sendable () throws -> Void) throws -> Bool {
+        let result: Result<Bool, any Error> = try withLockedState {
+            try ensureConfigurationWritable()
+            guard state.auditLoggingEnabled else { return .success(false) }
+            return Result {
+                try write()
+                return true
+            }
+        }
+        return try result.get()
+    }
+
     public func clearAuditLog() async throws {
         try require(.manageAuditLog, scope: "security policy audit")
         try await authorizePolicyChange()

@@ -283,6 +283,7 @@
 "Send data to cloud AI" = "クラウドAIへのデータ送信";
 "Use local language model" = "ローカルLLMの利用";
 "MCP server access" = "MCPサーバーへのアクセス";
+"Could not record the MCP audit log." = "MCP監査ログを記録できませんでした。";
 "Call external MCP tools" = "外部MCPツールの呼び出し";
 "Active scanning" = "アクティブスキャン";
 "Traffic rule data is unreadable. Existing data was preserved." = "通信ルールのデータを読み込めませんでした。既存データは保持しました。";

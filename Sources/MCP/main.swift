@@ -23,7 +23,11 @@ struct NetworkISPRMCPMain {
         do {
             let securityPolicy = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
             let db = try FlowDatabase(fileURL: URL(fileURLWithPath: dbPath), securityPolicy: securityPolicy)
-            let gov = MCPGovernanceStore(auditLogURL: URL(fileURLWithPath: auditPath))
+            let gov = MCPGovernanceStore(
+                auditLogURL: URL(fileURLWithPath: auditPath),
+                securityPolicy: securityPolicy,
+                reportAuditFailure: { stderrWrite("[NetworkISPRMCP] Could not record the MCP audit log.\n") }
+            )
             let server = MCPServer(
                 database: db,
                 governance: gov,

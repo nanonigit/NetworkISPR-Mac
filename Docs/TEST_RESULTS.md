@@ -194,3 +194,7 @@ AppModelとProxyサービスのTraffic Rules保存を共通`TrafficRuleStore`へ
 機器別ベースラインの生成・編集・削除を`DeviceBaselineStore`へ集約し、固定スコープ`device baseline profile configuration`の`trafficAnalysis`判定を保存前に適用。Ask/Denyでは既存データを保持し、再利用可能な範囲・期限付き承認のうち単発承認も一度だけ消費する。Traffic Rulesと共通のJSON保存処理で0700ディレクトリ・0600ファイルを設定し、破損ファイルは通常保存で上書きしない。
 
 関連する`Phase5AIAndBaselineTests`: **7件、失敗0**。全`swift test`: **202件、失敗0**。`bash Scripts/build-app.sh`、梱包`.app`の`codesign --verify --strict --deep`、Info.plistとlaunchd plistの`plutil -lint`に成功。実機でのベースライン長時間学習・比較、Security Settingsからの承認操作、実macOS認証は未検証。
+
+## 2026-12-02 MCP監査ログの共通設定
+
+`Phase6MCPAndAgentTests` 6件と `LocalizationTests` 7件が成功。独立したポリシーインスタンス間で監査の無効化と再有効化を確認し、無効中のファイル未作成・既存ログ保持、0600の保存権限、シンボリックリンクへの追記拒否と失敗通知をテストした。ローカルのアプリビルドとアドホック署名検証にも成功。実際の管理画面からの切替と外部MCPクライアントを通した受入は未検証。

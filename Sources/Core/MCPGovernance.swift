@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 public enum MCPToolCategory: String, Codable, Sendable, Equatable {
     case readOnlyMetadata = "read_only_metadata"
@@ -120,15 +121,25 @@ public actor MCPGovernanceStore {
     private var activeApprovals: [ActiveActionApproval] = []
     private var auditEntries: [MCPAuditEntry] = []
     private let auditLogURL: URL?
+    private let securityPolicy: SecurityPolicyEngine
+    private let reportAuditFailure: @Sendable () -> Void
+    public private(set) var auditWriteFailed = false
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
         return e
     }()
 
-    public init(policy: MCPPolicyConfig = MCPPolicyConfig(), auditLogURL: URL? = nil) {
+    public init(
+        policy: MCPPolicyConfig = MCPPolicyConfig(),
+        auditLogURL: URL? = nil,
+        securityPolicy: SecurityPolicyEngine,
+        reportAuditFailure: @escaping @Sendable () -> Void = {}
+    ) {
         self.policy = policy
         self.auditLogURL = auditLogURL
+        self.securityPolicy = securityPolicy
+        self.reportAuditFailure = reportAuditFailure
         if let auditLogURL, let raw = try? String(contentsOf: auditLogURL, encoding: .utf8) {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
@@ -225,30 +236,46 @@ public actor MCPGovernanceStore {
         activeApprovals.removeAll()
     }
 
-    public func recordAudit(_ entry: MCPAuditEntry) {
+    public func recordAudit(_ entry: MCPAuditEntry) async {
+        let didRecord: Bool
+        do {
+            let url = auditLogURL
+            let payload = try encoder.encode(entry) + Data([0x0A])
+            didRecord = try await securityPolicy.recordSupplementalAudit {
+                if let url { try Self.appendAudit(payload, to: url) }
+            }
+        } catch {
+            auditWriteFailed = true
+            reportAuditFailure()
+            return
+        }
+        guard didRecord else { return }
+        auditWriteFailed = false
         auditEntries.insert(entry, at: 0)
         if auditEntries.count > 2_000 {
             auditEntries.removeLast(auditEntries.count - 2_000)
         }
-        guard let auditLogURL, let data = try? encoder.encode(entry),
-              var line = String(data: data, encoding: .utf8) else { return }
-        line.append("\n")
-        do {
-            try FileManager.default.createDirectory(
-                at: auditLogURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            if FileManager.default.fileExists(atPath: auditLogURL.path) {
-                let handle = try FileHandle(forWritingTo: auditLogURL)
-                defer { try? handle.close() }
-                try handle.seekToEnd()
-                try handle.write(contentsOf: Data(line.utf8))
-            } else {
-                try Data(line.utf8).write(to: auditLogURL, options: .atomic)
-            }
-        } catch {
-            // Audit log write failure is non-fatal to in-memory record
+    }
+
+    private static func appendAudit(_ data: Data, to url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        let descriptor = open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0o600)
+        guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var attributes = stat()
+        guard fstat(descriptor, &attributes) == 0,
+              attributes.st_mode & S_IFMT == S_IFREG,
+              attributes.st_uid == geteuid(), attributes.st_nlink == 1,
+              fchmod(descriptor, 0o600) == 0,
+              flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            throw CocoaError(.fileWriteNoPermission)
         }
+        try file.write(contentsOf: data)
+        try file.close()
     }
 
     public func recentAuditEntries(limit: Int = 200) -> [MCPAuditEntry] {
