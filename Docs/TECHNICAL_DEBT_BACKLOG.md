@@ -10,7 +10,7 @@
 | BLK-01 | G01, G15 (Phase 1/7) | 特権ヘルパーの実署名・SMAppService登録・実機ライブ取得 | Developer ID / 有効な署名証明書が未準備（ad hoc署名は設計通り拒否）。コード・IPC・クライアントパイプライン・単体テストは実装済み | 署名証明書の準備後に署名・登録・実機ライブ取得とpf共存を検証 |
 | BLK-02 | G02, G04, G22 (Phase 1) | 対象端末 → Mac Wi-Fi AP → iPhone USB の実機エンドツーエンド疎通・停止後継続確認 | Mac単体でのiPhone USB IPv4 HTTPS疎通は確認済み。対象端末込みのAP経路と実機キャプチャ検証が残件 | 対象端末・iPhone接続環境で実機受入試験を実施（**IPv6プロキシバイパス/リーク確認**および**DoH/DoTバイパス検知**を受入項目に含める） |
 | BLK-03 | G01, G19 (Phase 7) | 公証（Notarization）・配布物検証・対応OS別起動確認 | Developer ID未準備および基本機能未完のため後回し | 全コア機能完成・署名準備後に一括実施 |
-| BLK-04 | G06 (Phase 2) | `mitmdump` による実ライブHTTPS/WSプロキシ統合試験 | `mitmproxy 12.3.1`（`~/.local/bin/mitmdump`）導入済み。ローカルHTTPサーバー経由の実プロキシ疎通・`rules.json` Rewrite適用・JSONL出力・CA自動生成まで実機確認済み。CA信頼済み端末での実HTTPS復号・WebSocket実疎通のみ残件 | CAインストール済み許可端末でHTTPS/WS実疎通を確認 |
+| BLK-04 | G06 (Phase 2) | `mitmdump` による実端末HTTPS/WSプロキシ統合試験 | `mitmproxy 12.3.1`（`~/.local/bin/mitmdump`）導入済み。ローカルでの **HTTP/Rewrite、HTTPS復号（`tls_state=decrypted`）、WebSocketフレーム取得、プロキシ層障害シミュレーション（502ドロップ＆即時Off復帰）、CA自動生成** まで実機スモーク確認済み。外部実端末（iOS/IoT）にCAを導入してのAP経由実疎通のみ残件 | 外部許可端末にCAを導入しAP経由でHTTPS/WS実疎通を確認 |
 
 ## 2. Deferred Technical Debt & Polish（基本機能完成後に実施）
 

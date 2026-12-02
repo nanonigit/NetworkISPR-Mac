@@ -4,6 +4,7 @@ project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$project_dir"
 swift build --product NetworkISPR
 swift build --product NetworkISPRHelper
+swift build --product NetworkISPRMCP
 binary_dir="$(swift build --show-bin-path)"
 app_dir="$project_dir/build/NetworkISPR Mac.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
@@ -13,6 +14,7 @@ cp Resources/com.nanonigit.NetworkISPRMac.Helper.plist "$app_dir/Contents/Librar
 /usr/bin/codesign --force --sign - --identifier com.nanonigit.NetworkISPRMac.Helper "$app_dir/Contents/Library/LaunchServices/NetworkISPRHelper"
 /usr/bin/codesign --verify --strict "$app_dir/Contents/Library/LaunchServices/NetworkISPRHelper"
 cp "$binary_dir/NetworkISPR" "$app_dir/Contents/MacOS/NetworkISPR"
+cp "$binary_dir/NetworkISPRMCP" "$app_dir/Contents/MacOS/NetworkISPRMCP"
 cp Resources/Info.plist "$app_dir/Contents/Info.plist"
 bash Scripts/build-icon.sh "$app_dir/Contents/Resources/AppIcon.icns"
 cp -R "$binary_dir/NetworkISPR_NetworkISPRCore.bundle" "$app_dir/Contents/Resources/"
