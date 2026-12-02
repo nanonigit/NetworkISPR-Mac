@@ -3,11 +3,13 @@ import Foundation
 public enum HARCodecError: Error, LocalizedError, Sendable {
     case invalidJSON
     case missingLogObject
+    case invalidRequestURL
 
     public var errorDescription: String? {
         switch self {
         case .invalidJSON: return "Invalid HAR JSON payload."
         case .missingLogObject: return "HAR file is missing the top-level 'log' object."
+        case .invalidRequestURL: return "Could not safely mask the HAR request URL."
         }
     }
 }
@@ -100,20 +102,36 @@ public enum HARCodec {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 
-        let entries: [HAREntry] = flows.map { flow in
+        let entries: [HAREntry] = try flows.map { flow in
             let reqHeaders = (maskSensitive ? SensitiveDataMasker.maskHeaders(flow.requestHeaders) : flow.requestHeaders)
                 .map { HARNameValue(name: $0.name, value: $0.value) }
             let resHeaders = (maskSensitive ? SensitiveDataMasker.maskHeaders(flow.responseHeaders) : flow.responseHeaders)
                 .map { HARNameValue(name: $0.name, value: $0.value) }
 
-            let queryItems: [HARNameValue] = URLComponents(string: flow.urlString)?.queryItems?.map {
+            var components = URLComponents(string: flow.urlString)
+            let requestURL: String
+            if maskSensitive {
+                guard var safeURL = components else { throw HARCodecError.invalidRequestURL }
+                safeURL.user = nil
+                safeURL.password = nil
+                safeURL.fragment = nil
+                safeURL.queryItems = safeURL.queryItems?.map(SensitiveDataMasker.maskQueryItem)
+                guard let url = safeURL.string else { throw HARCodecError.invalidRequestURL }
+                components = safeURL
+                requestURL = url
+            } else {
+                requestURL = flow.urlString
+            }
+            let queryItems: [HARNameValue] = components?.queryItems?.map {
                 HARNameValue(name: $0.name, value: $0.value ?? "")
             } ?? []
 
             let postData: HARPostData?
             if !flow.requestBody.isEmpty {
-                let rawText = String(data: flow.requestBody, encoding: .utf8) ?? flow.requestBody.base64EncodedString()
-                let text = maskSensitive ? SensitiveDataMasker.maskText(rawText) : rawText
+                let utf8 = String(data: flow.requestBody, encoding: .utf8)
+                let text = maskSensitive
+                    ? utf8.map(SensitiveDataMasker.maskText) ?? SensitiveDataMasker.redactedPlaceholder
+                    : utf8 ?? flow.requestBody.base64EncodedString()
                 postData = HARPostData(mimeType: flow.requestContentType ?? "application/octet-stream", text: text)
             } else {
                 postData = nil
@@ -127,6 +145,9 @@ public enum HARCodec {
             } else if let utf8 = String(data: flow.responseBody, encoding: .utf8) {
                 responseText = maskSensitive ? SensitiveDataMasker.maskText(utf8) : utf8
                 responseEncoding = nil
+            } else if maskSensitive {
+                responseText = SensitiveDataMasker.redactedPlaceholder
+                responseEncoding = nil
             } else {
                 responseText = flow.responseBody.base64EncodedString()
                 responseEncoding = "base64"
@@ -134,7 +155,7 @@ public enum HARCodec {
 
             let request = HARRequest(
                 method: flow.method,
-                url: flow.urlString,
+                url: requestURL,
                 httpVersion: flow.httpVersion,
                 cookies: [],
                 headers: reqHeaders,
@@ -171,7 +192,14 @@ public enum HARCodec {
                 serverIPAddress: flow.serverAddress,
                 _networkisprID: flow.id,
                 _networkisprTLS: flow.tlsState,
-                _networkisprWebSocketFrames: flow.webSocketFrames.isEmpty ? nil : flow.webSocketFrames
+                _networkisprWebSocketFrames: flow.webSocketFrames.isEmpty ? nil : flow.webSocketFrames.map { frame in
+                    guard maskSensitive else { return frame }
+                    return WebSocketFrameRecord(
+                        id: frame.id, flowID: frame.flowID, direction: frame.direction, opcode: frame.opcode,
+                        payloadPreview: frame.payloadPreview.isEmpty ? "" : SensitiveDataMasker.redactedPlaceholder,
+                        byteCount: frame.byteCount, timestamp: frame.timestamp
+                    )
+                }
             )
         }
 

@@ -224,6 +224,22 @@ public enum SensitiveDataMasker {
 
     public static let redactedPlaceholder = "[REDACTED]"
 
+    private static let sensitiveQueryNames: Set<String> = [
+        "apikey", "token", "accesstoken", "refreshtoken", "idtoken", "authtoken",
+        "password", "passwd", "secret", "clientsecret", "authorization", "session",
+        "sessionid", "sessiontoken", "signature", "sig", "xamzcredential",
+        "xamzsignature", "xamzsecuritytoken", "xgoogcredential", "xgoogsignature"
+    ]
+
+    static func maskQueryItem(_ item: URLQueryItem) -> URLQueryItem {
+        let normalizedName = item.name.lowercased().filter { $0.isLetter || $0.isNumber }
+        guard let value = item.value else { return item }
+        return URLQueryItem(
+            name: item.name,
+            value: sensitiveQueryNames.contains(normalizedName) ? redactedPlaceholder : maskText(value)
+        )
+    }
+
     public static func maskHeaders(_ headers: [HTTPHeader]) -> [HTTPHeader] {
         headers.map { header in
             if sensitiveHeaderNames.contains(header.name.lowercased()) {

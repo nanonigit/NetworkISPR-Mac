@@ -222,6 +222,43 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         }
     }
 
+    func testHARExportRedactsQueryCredentialsAndOpaquePayloads() async throws {
+        let binary = Data([0xff, 0x00, 0xfe, 0x01])
+        let frame = WebSocketFrameRecord(
+            flowID: "har", direction: .serverToClient, opcode: .continuation,
+            payloadPreview: "opaque-websocket-secret", byteCount: 23
+        )
+        let flow = HTTPFlow(
+            id: "har", method: "POST", scheme: "https", host: "url-user:url-secret@device.example.test",
+            port: 443, path: "/ws?mode=fast&access%5Ftoken=query-secret&access_token=second-secret#fragment-secret",
+            requestBody: binary, responseBody: binary, webSocketFrames: [frame]
+        )
+        let policy = try await policyAllowing(.exportTrafficData)
+        let maskedData = try await HARCodec.exportHAR(flows: [flow], securityPolicy: policy)
+        let masked = try XCTUnwrap(String(data: maskedData, encoding: .utf8))
+        for secret in ["url-user", "url-secret", "query-secret", "second-secret", "fragment-secret",
+                       frame.payloadPreview, binary.base64EncodedString()] {
+            XCTAssertFalse(masked.contains(secret), secret)
+        }
+        XCTAssertTrue(masked.contains("mode=fast"))
+        XCTAssertTrue(masked.contains("device.example.test"))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try maskedData.write(to: url)
+        let imported = try await HARCodec.importHAR(from: url, securityPolicy: policy)
+        let maskedFrame = try XCTUnwrap(imported.first?.webSocketFrames.first)
+        XCTAssertEqual(maskedFrame.payloadPreview, SensitiveDataMasker.redactedPlaceholder)
+        XCTAssertEqual(maskedFrame.id, frame.id)
+        XCTAssertEqual(maskedFrame.byteCount, frame.byteCount)
+        XCTAssertEqual(maskedFrame.opcode, frame.opcode)
+
+        let rawData = try await HARCodec.exportHAR(flows: [flow], securityPolicy: policy, maskSensitive: false)
+        let raw = try XCTUnwrap(String(data: rawData, encoding: .utf8))
+        XCTAssertTrue(raw.contains("query-secret"))
+        XCTAssertTrue(raw.contains(frame.payloadPreview))
+        XCTAssertTrue(raw.contains(binary.base64EncodedString()))
+    }
+
     func testHARExportRequiresPolicyApprovalBeforeProducingData() async throws {
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
         do {
