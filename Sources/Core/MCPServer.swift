@@ -1,0 +1,461 @@
+import Foundation
+
+public struct MCPToolDescriptor: Identifiable, Codable, Sendable, Equatable {
+    public var id: String { name }
+    public let name: String
+    public let category: MCPToolCategory
+    public let description: String
+    public let requiresHumanApproval: Bool
+}
+
+public actor MCPServer {
+    public static let protocolVersion = "2024-11-05"
+    public static let hardBodyByteLimit = 32_768
+
+    private let database: FlowDatabase
+    private let governance: MCPGovernanceStore
+    private let baselineProvider: @Sendable () async -> [DeviceBaselineProfile]
+
+    public init(
+        database: FlowDatabase,
+        governance: MCPGovernanceStore,
+        baselineProvider: @escaping @Sendable () async -> [DeviceBaselineProfile] = { [] }
+    ) {
+        self.database = database
+        self.governance = governance
+        self.baselineProvider = baselineProvider
+    }
+
+    public static let toolCatalog: [MCPToolDescriptor] = [
+        MCPToolDescriptor(
+            name: "list_flows",
+            category: .readOnlyMetadata,
+            description: "List captured HTTP flows with metadata, summary, and Flow IDs only (no raw bodies).",
+            requiresHumanApproval: false
+        ),
+        MCPToolDescriptor(
+            name: "get_flow_summary",
+            category: .readOnlyMetadata,
+            description: "Get masked headers, TLS state, and timing metadata for a specific Flow ID (no raw body).",
+            requiresHumanApproval: false
+        ),
+        MCPToolDescriptor(
+            name: "get_flow_body",
+            category: .readOnlyBody,
+            description: "Get bounded, secret-masked request/response body for a Flow ID. Unmasking requires per-Flow-ID human approval.",
+            requiresHumanApproval: false
+        ),
+        MCPToolDescriptor(
+            name: "run_passive_scan",
+            category: .readOnlyMetadata,
+            description: "Run non-destructive passive security checks over captured flows and return findings with Flow IDs.",
+            requiresHumanApproval: false
+        ),
+        MCPToolDescriptor(
+            name: "check_device_baseline",
+            category: .readOnlyMetadata,
+            description: "Compare flows against saved device normal-traffic baselines and return anomaly candidates with Flow IDs.",
+            requiresHumanApproval: false
+        ),
+        MCPToolDescriptor(
+            name: "request_active_action",
+            category: .activeAction,
+            description: "Boundary gate for future active operations. Disabled by default and requires explicit Human-in-the-Loop approval.",
+            requiresHumanApproval: true
+        )
+    ]
+
+    /// Processes a single JSON-RPC 2.0 request line and returns a JSON-RPC 2.0 response line (nil for notifications).
+    /// Any diagnostic log is sent strictly to `stderrLogger`, never mixed into the returned stdout JSON-RPC frame.
+    public func handleJSONRPCLine(
+        _ line: String,
+        sessionID: String = "default-stdio",
+        now: Date = Date(),
+        stderrLogger: @Sendable (String) -> Void = { _ in }
+    ) async -> String? {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        guard let data = trimmed.data(using: .utf8),
+              let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let method = raw["method"] as? String else {
+            stderrLogger("[NetworkISPR-MCP] Invalid JSON-RPC frame received.\n")
+            return encodeJSONRPCError(id: nil, code: -32700, message: "Parse error: invalid JSON-RPC 2.0 payload")
+        }
+
+        let id = raw["id"]
+        let params = raw["params"] as? [String: Any] ?? [:]
+
+        // Notifications have no id and expect no response frame
+        if id == nil && method.hasPrefix("notifications/") {
+            stderrLogger("[NetworkISPR-MCP] Notification received: \(method)\n")
+            return nil
+        }
+
+        switch method {
+        case "initialize":
+            let result: [String: Any] = [
+                "protocolVersion": Self.protocolVersion,
+                "capabilities": ["tools": ["listChanged": false]],
+                "serverInfo": ["name": "NetworkISPR-Mac-MCP", "version": "0.2.0"]
+            ]
+            return encodeJSONRPCResult(id: id, result: result)
+
+        case "tools/list":
+            let tools: [[String: Any]] = Self.toolCatalog.map { t in
+                [
+                    "name": t.name,
+                    "description": t.description,
+                    "inputSchema": ["type": "object", "properties": [String: Any]()]
+                ]
+            }
+            return encodeJSONRPCResult(id: id, result: ["tools": tools])
+
+        case "tools/call":
+            guard let toolName = params["name"] as? String else {
+                return encodeJSONRPCError(id: id, code: -32602, message: "Missing tool name")
+            }
+            let args = params["arguments"] as? [String: Any] ?? [:]
+            let effectiveSession = (args["session_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? sessionID
+            let callPayload = await dispatchTool(
+                name: toolName,
+                arguments: args,
+                sessionID: effectiveSession,
+                now: now,
+                stderrLogger: stderrLogger
+            )
+            return encodeJSONRPCResult(id: id, result: callPayload)
+
+        default:
+            stderrLogger("[NetworkISPR-MCP] Unknown method: \(method)\n")
+            return encodeJSONRPCError(id: id, code: -32601, message: "Method not found: \(method)")
+        }
+    }
+
+    private func dispatchTool(
+        name: String,
+        arguments: [String: Any],
+        sessionID: String,
+        now: Date,
+        stderrLogger: @Sendable (String) -> Void
+    ) async -> [String: Any] {
+        let policy = await governance.currentPolicy()
+
+        switch name {
+        case "list_flows":
+            guard policy.allowReadOnlyTools else {
+                return await deny(sessionID: sessionID, tool: name, category: .readOnlyMetadata, reason: "Read-only tools disabled by policy.")
+            }
+            let search = arguments["search"] as? String ?? ""
+            let limit = max(1, min(arguments["limit"] as? Int ?? 50, 200))
+            do {
+                let flows = try await database.fetchFlows(query: FlowQuery(searchText: search, limit: limit))
+                let items: [[String: Any]] = flows.map { f in
+                    [
+                        "flow_id": f.id,
+                        "method": f.method,
+                        "url": f.urlString,
+                        "status_code": f.statusCode ?? 0,
+                        "tls_state": f.tlsState.label,
+                        "request_bytes": f.requestBody.count,
+                        "response_bytes": f.responseBody.count,
+                        "duration_ms": f.durationMs,
+                        "untrusted_data": true
+                    ]
+                }
+                await governance.recordAudit(MCPAuditEntry(
+                    timestamp: now,
+                    sessionID: sessionID,
+                    direction: .inboundServer,
+                    toolName: name,
+                    category: .readOnlyMetadata,
+                    referencedFlowIDs: flows.map(\.id),
+                    decision: .allowed,
+                    detail: "Returned \(items.count) flow metadata summaries (no raw bodies)."
+                ))
+                return wrapTextContent(["count": items.count, "flows": items, "note": "Metadata only; raw bodies are excluded for prompt-injection safety."])
+            } catch {
+                stderrLogger("[NetworkISPR-MCP] list_flows failed: \(error.localizedDescription)\n")
+                return wrapErrorContent(error.localizedDescription)
+            }
+
+        case "get_flow_summary":
+            guard policy.allowReadOnlyTools else {
+                return await deny(sessionID: sessionID, tool: name, category: .readOnlyMetadata, reason: "Read-only tools disabled by policy.")
+            }
+            guard let flowID = arguments["flow_id"] as? String, !flowID.isEmpty else {
+                return wrapErrorContent("Missing required argument: flow_id")
+            }
+            do {
+                guard let flow = try await database.fetchFlow(id: flowID) else {
+                    return wrapErrorContent("Flow not found: \(flowID)")
+                }
+                let maskedReqHeaders = SensitiveDataMasker.maskHeaders(flow.requestHeaders).map { ["name": $0.name, "value": $0.value] }
+                let maskedResHeaders = SensitiveDataMasker.maskHeaders(flow.responseHeaders).map { ["name": $0.name, "value": $0.value] }
+                await governance.recordAudit(MCPAuditEntry(
+                    timestamp: now,
+                    sessionID: sessionID,
+                    direction: .inboundServer,
+                    toolName: name,
+                    category: .readOnlyMetadata,
+                    referencedFlowIDs: [flow.id],
+                    decision: .allowed,
+                    detail: "Returned masked flow summary (no raw body)."
+                ))
+                return wrapTextContent([
+                    "flow_id": flow.id,
+                    "method": flow.method,
+                    "url": flow.urlString,
+                    "status_code": flow.statusCode ?? 0,
+                    "tls_state": flow.tlsState.label,
+                    "request_headers_masked": maskedReqHeaders,
+                    "response_headers_masked": maskedResHeaders,
+                    "request_bytes": flow.requestBody.count,
+                    "response_bytes": flow.responseBody.count,
+                    "websocket_frame_count": flow.webSocketFrames.count,
+                    "untrusted_data": true
+                ])
+            } catch {
+                return wrapErrorContent(error.localizedDescription)
+            }
+
+        case "get_flow_body":
+            guard policy.allowReadOnlyTools else {
+                return await deny(sessionID: sessionID, tool: name, category: .readOnlyBody, reason: "Read-only tools disabled by policy.")
+            }
+            guard let flowID = arguments["flow_id"] as? String, !flowID.isEmpty else {
+                return wrapErrorContent("Missing required argument: flow_id")
+            }
+            let side = (arguments["side"] as? String ?? "response").lowercased()
+            let requestedUnmask = arguments["unmask"] as? Bool ?? false
+            let maxBytes = max(128, min(arguments["max_bytes"] as? Int ?? policy.defaultBodyMaxBytes, Self.hardBodyByteLimit))
+
+            if requestedUnmask {
+                let approved = await governance.consumeUnmaskApproval(sessionID: sessionID, flowID: flowID, now: now)
+                if !approved {
+                    await governance.recordAudit(MCPAuditEntry(
+                        timestamp: now,
+                        sessionID: sessionID,
+                        direction: .inboundServer,
+                        toolName: name,
+                        category: .readOnlyBody,
+                        referencedFlowIDs: [flowID],
+                        decision: .approvalRequired,
+                        detail: "Unmask denied: requires scoped per-Flow-ID human approval for (\(sessionID), \(flowID))."
+                    ))
+                    return wrapErrorContent("approval_required: Unmasking body for flow_id '\(flowID)' requires explicit scoped human approval.")
+                }
+            }
+
+            do {
+                guard let flow = try await database.fetchFlow(id: flowID) else {
+                    return wrapErrorContent("Flow not found: \(flowID)")
+                }
+                let rawData = (side == "request") ? flow.requestBody : flow.responseBody
+                let truncated = rawData.count > maxBytes
+                let slice = rawData.prefix(maxBytes)
+                let text = String(data: slice, encoding: .utf8) ?? "<binary \(rawData.count) bytes>"
+                let output = requestedUnmask ? text : SensitiveDataMasker.maskText(text)
+
+                await governance.recordAudit(MCPAuditEntry(
+                    timestamp: now,
+                    sessionID: sessionID,
+                    direction: .inboundServer,
+                    toolName: name,
+                    category: .readOnlyBody,
+                    referencedFlowIDs: [flow.id],
+                    unmaskedFlowIDs: requestedUnmask ? [flow.id] : [],
+                    decision: .allowed,
+                    detail: "Returned \(side) body (\(slice.count)/\(rawData.count) B, masked=\(!requestedUnmask))."
+                ))
+                return wrapTextContent([
+                    "flow_id": flow.id,
+                    "side": side,
+                    "masked": !requestedUnmask,
+                    "truncated": truncated,
+                    "total_bytes": rawData.count,
+                    "body": output,
+                    "untrusted_data": true
+                ])
+            } catch {
+                return wrapErrorContent(error.localizedDescription)
+            }
+
+        case "run_passive_scan":
+            guard policy.allowReadOnlyTools else {
+                return await deny(sessionID: sessionID, tool: name, category: .readOnlyMetadata, reason: "Read-only tools disabled by policy.")
+            }
+            do {
+                let flows = try await database.fetchFlows(query: FlowQuery(limit: 500))
+                let findings = PassiveScanner.scan(flows)
+                let serialized: [[String: Any]] = findings.map { f in
+                    [
+                        "flow_id": f.flowID,
+                        "severity": f.severity.rawValue,
+                        "category": f.category,
+                        "title": f.title,
+                        "evidence": f.evidence
+                    ]
+                }
+                await governance.recordAudit(MCPAuditEntry(
+                    timestamp: now,
+                    sessionID: sessionID,
+                    direction: .inboundServer,
+                    toolName: name,
+                    category: .readOnlyMetadata,
+                    referencedFlowIDs: Array(Set(findings.map(\.flowID))).sorted(),
+                    decision: .allowed,
+                    detail: "Passive scan over \(flows.count) flows found \(findings.count) items."
+                ))
+                return wrapTextContent(["finding_count": findings.count, "findings": serialized])
+            } catch {
+                return wrapErrorContent(error.localizedDescription)
+            }
+
+        case "check_device_baseline":
+            guard policy.allowReadOnlyTools else {
+                return await deny(sessionID: sessionID, tool: name, category: .readOnlyMetadata, reason: "Read-only tools disabled by policy.")
+            }
+            let deviceID = arguments["device_id"] as? String ?? "ALL"
+            do {
+                let profiles = await baselineProvider()
+                guard let profile = profiles.first(where: { $0.deviceIdentifier == deviceID }) ?? profiles.first else {
+                    return wrapErrorContent("No baseline profile found for device '\(deviceID)'.")
+                }
+                let flows = try await database.fetchFlows(query: FlowQuery(limit: 500))
+                let report = DeviceBaselineEngine.detectAnomalies(flows: flows, against: profile)
+                let items: [[String: Any]] = report.candidates.map { c in
+                    [
+                        "flow_id": c.flowID,
+                        "kind": c.kind.rawValue,
+                        "severity": c.severity.rawValue,
+                        "observed_fact": c.observedFact,
+                        "hypothesis_note": c.hypothesisNote
+                    ]
+                }
+                await governance.recordAudit(MCPAuditEntry(
+                    timestamp: now,
+                    sessionID: sessionID,
+                    direction: .inboundServer,
+                    toolName: name,
+                    category: .readOnlyMetadata,
+                    referencedFlowIDs: Array(Set(report.candidates.map(\.flowID))).sorted(),
+                    decision: .allowed,
+                    detail: "Baseline check for \(profile.deviceIdentifier): \(items.count) candidates."
+                ))
+                return wrapTextContent([
+                    "device_id": profile.deviceIdentifier,
+                    "is_insufficient_baseline": profile.isInsufficientData,
+                    "candidate_count": items.count,
+                    "candidates": items
+                ])
+            } catch {
+                return wrapErrorContent(error.localizedDescription)
+            }
+
+        case "request_active_action":
+            guard policy.allowActiveTools else {
+                return await deny(sessionID: sessionID, tool: name, category: .activeAction, reason: "Active tools are disabled (Read-Only mode).")
+            }
+            let approved = await governance.consumeActiveApproval(sessionID: sessionID, toolName: name, now: now)
+            guard approved else {
+                await governance.recordAudit(MCPAuditEntry(
+                    timestamp: now,
+                    sessionID: sessionID,
+                    direction: .inboundServer,
+                    toolName: name,
+                    category: .activeAction,
+                    decision: .approvalRequired,
+                    detail: "Active tool call blocked pending explicit Human-in-the-Loop approval."
+                ))
+                return wrapErrorContent("approval_required: Human-in-the-Loop approval is required for active action '\(name)'.")
+            }
+            await governance.recordAudit(MCPAuditEntry(
+                timestamp: now,
+                sessionID: sessionID,
+                direction: .inboundServer,
+                toolName: name,
+                category: .activeAction,
+                decision: .allowed,
+                detail: "Approved active action gate passed."
+            ))
+            return wrapTextContent(["status": "approved_and_executed", "tool": name])
+
+        default:
+            return await deny(sessionID: sessionID, tool: name, category: .activeAction, reason: "Unknown tool: \(name)")
+        }
+    }
+
+    private func deny(sessionID: String, tool: String, category: MCPToolCategory, reason: String) async -> [String: Any] {
+        await governance.recordAudit(MCPAuditEntry(
+            sessionID: sessionID,
+            direction: .inboundServer,
+            toolName: tool,
+            category: category,
+            decision: .denied,
+            detail: reason
+        ))
+        return wrapErrorContent(reason)
+    }
+
+    private func wrapTextContent(_ object: [String: Any]) -> [String: Any] {
+        let jsonString: String
+        if let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+           let text = String(data: data, encoding: .utf8) {
+            jsonString = text
+        } else {
+            jsonString = "{}"
+        }
+        return [
+            "isError": false,
+            "content": [["type": "text", "text": jsonString]]
+        ]
+    }
+
+    private func wrapErrorContent(_ message: String) -> [String: Any] {
+        [
+            "isError": true,
+            "content": [["type": "text", "text": message]]
+        ]
+    }
+
+    private func encodeJSONRPCResult(id: Any?, result: [String: Any]) -> String {
+        var frame: [String: Any] = ["jsonrpc": "2.0", "result": result]
+        if let id { frame["id"] = id }
+        let data = (try? JSONSerialization.data(withJSONObject: frame, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func encodeJSONRPCError(id: Any?, code: Int, message: String) -> String {
+        var frame: [String: Any] = [
+            "jsonrpc": "2.0",
+            "error": ["code": code, "message": message]
+        ]
+        frame["id"] = id ?? NSNull()
+        let data = (try? JSONSerialization.data(withJSONObject: frame, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// Processes a stream of stdio lines, guaranteeing stdout ONLY receives JSON-RPC 2.0 frames and logs go to stderr.
+public enum MCPStdioRunner {
+    public static func processLines(
+        _ inputLines: [String],
+        server: MCPServer,
+        sessionID: String = "stdio-session",
+        stdoutWriter: @Sendable (String) -> Void,
+        stderrWriter: @Sendable (String) -> Void
+    ) async {
+        stderrWriter("[NetworkISPR-MCP] stdio session started: \(sessionID)\n")
+        for line in inputLines {
+            if let response = await server.handleJSONRPCLine(
+                line,
+                sessionID: sessionID,
+                stderrLogger: stderrWriter
+            ) {
+                stdoutWriter(response + "\n")
+            }
+        }
+        stderrWriter("[NetworkISPR-MCP] stdio session ended: \(sessionID)\n")
+    }
+}

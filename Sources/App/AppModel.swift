@@ -14,6 +14,7 @@ enum Destination: String, CaseIterable, Identifiable {
     case rules = "Traffic Rules"
     case securityTools = "Security Tools"
     case aiBaseline = "AI & Baseline"
+    case mcpAgent = "MCP & Agent"
     case development = "Development Status"
     var id: String { rawValue }
     var symbol: String {
@@ -26,6 +27,7 @@ enum Destination: String, CaseIterable, Identifiable {
         case .rules: "slider.horizontal.3"
         case .securityTools: "shield.lefthalf.filled"
         case .aiBaseline: "sparkles"
+        case .mcpAgent: "cpu"
         case .development: "hammer"
         }
     }
@@ -145,6 +147,55 @@ final class AppModel {
             userPrompt: userPrompt,
             config: aiConfig
         )
+    }
+
+    // MARK: - Phase 6: MCP Server / Client & Governance (G13)
+    var mcpPolicy = MCPPolicyConfig()
+    var mcpAuditEntries: [MCPAuditEntry] = []
+    var activeUnmaskApprovals: [ScopedUnmaskApproval] = []
+    var externalMCPServers: [ExternalMCPServerConfig] = []
+    private let mcpGovernance = MCPGovernanceStore(
+        auditLogURL: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("mcp_audit.jsonl")
+    )
+
+    func refreshMCPState() async {
+        mcpPolicy = await mcpGovernance.currentPolicy()
+        mcpAuditEntries = await mcpGovernance.recentAuditEntries(limit: 200)
+        activeUnmaskApprovals = await mcpGovernance.activeUnmaskApprovals()
+    }
+
+    func syncMCPPolicy() async {
+        await mcpGovernance.updatePolicy(mcpPolicy)
+        await refreshMCPState()
+    }
+
+    func grantScopedUnmaskApproval(sessionID: String, flowID: String, ttlSeconds: TimeInterval, oneShot: Bool) async {
+        _ = await mcpGovernance.grantUnmaskApproval(
+            sessionID: sessionID,
+            flowID: flowID,
+            ttlSeconds: ttlSeconds,
+            oneShot: oneShot
+        )
+        await refreshMCPState()
+    }
+
+    func revokeAllMCPApprovals() async {
+        await mcpGovernance.revokeAllApprovals()
+        await refreshMCPState()
+    }
+
+    func testMCPJSONRPC(_ line: String) async -> String? {
+        do {
+            let (db, _) = try ensureFlowServices()
+            let profiles = baselineProfiles
+            let server = MCPServer(database: db, governance: mcpGovernance, baselineProvider: { profiles })
+            let response = await server.handleJSONRPCLine(line, sessionID: "ui-console")
+            await refreshMCPState()
+            return response
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
     }
 
     func saveTrafficRules() {

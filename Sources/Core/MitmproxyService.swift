@@ -79,8 +79,8 @@ public enum MitmproxyError: Error, LocalizedError, Sendable {
 public enum MitmproxyBinaryLocator {
     public static func locate(override: String? = nil) -> String? {
         let fm = FileManager.default
-        if let override, !override.isEmpty, fm.isExecutableFile(atPath: override) {
-            return override
+        if let override, !override.isEmpty {
+            return fm.isExecutableFile(atPath: override) ? override : nil
         }
         let candidates = [
             "/opt/homebrew/bin/mitmdump",

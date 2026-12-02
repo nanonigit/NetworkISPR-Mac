@@ -1,0 +1,125 @@
+import Foundation
+
+public struct ExternalMCPServerConfig: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public var name: String
+    public var command: String
+    public var arguments: [String]
+    public var enabled: Bool
+    public var allowedTools: [String]
+    public var requireHumanApproval: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String,
+        command: String,
+        arguments: [String] = [],
+        enabled: Bool = false,
+        allowedTools: [String] = [],
+        requireHumanApproval: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.command = command
+        self.arguments = arguments
+        self.enabled = enabled
+        self.allowedTools = allowedTools
+        self.requireHumanApproval = requireHumanApproval
+    }
+}
+
+public enum ExternalMCPError: Error, LocalizedError, Sendable, Equatable {
+    case serverDisabled(String)
+    case toolNotAllowed(server: String, tool: String)
+    case approvalRequired(server: String, tool: String)
+    case executionFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .serverDisabled(let name): return "External MCP server '\(name)' is disabled."
+        case .toolNotAllowed(let server, let tool): return "Tool '\(tool)' is not in allowlist for server '\(server)'."
+        case .approvalRequired(let server, let tool): return "Human approval is required before calling '\(server).\(tool)'."
+        case .executionFailed(let detail): return "External MCP execution failed: \(detail)"
+        }
+    }
+}
+
+public protocol ExternalMCPTransport: Sendable {
+    func callTool(server: ExternalMCPServerConfig, toolName: String, argumentsJSON: String) async throws -> String
+}
+
+public actor ExternalMCPClient {
+    private let governance: MCPGovernanceStore
+    private let transport: ExternalMCPTransport
+
+    public init(governance: MCPGovernanceStore, transport: ExternalMCPTransport) {
+        self.governance = governance
+        self.transport = transport
+    }
+
+    public func callTool(
+        server: ExternalMCPServerConfig,
+        toolName: String,
+        argumentsJSON: String,
+        sessionID: String,
+        now: Date = Date()
+    ) async throws -> String {
+        guard server.enabled else {
+            await governance.recordAudit(MCPAuditEntry(
+                timestamp: now,
+                sessionID: sessionID,
+                direction: .outboundClient,
+                toolName: "\(server.name).\(toolName)",
+                category: .activeAction,
+                decision: .denied,
+                detail: "Blocked: external MCP server is disabled."
+            ))
+            throw ExternalMCPError.serverDisabled(server.name)
+        }
+
+        guard server.allowedTools.contains(toolName) else {
+            await governance.recordAudit(MCPAuditEntry(
+                timestamp: now,
+                sessionID: sessionID,
+                direction: .outboundClient,
+                toolName: "\(server.name).\(toolName)",
+                category: .activeAction,
+                decision: .denied,
+                detail: "Blocked: tool is not in server allowlist."
+            ))
+            throw ExternalMCPError.toolNotAllowed(server: server.name, tool: toolName)
+        }
+
+        if server.requireHumanApproval {
+            let approved = await governance.consumeActiveApproval(
+                sessionID: sessionID,
+                toolName: "\(server.name).\(toolName)",
+                now: now
+            )
+            guard approved else {
+                await governance.recordAudit(MCPAuditEntry(
+                    timestamp: now,
+                    sessionID: sessionID,
+                    direction: .outboundClient,
+                    toolName: "\(server.name).\(toolName)",
+                    category: .activeAction,
+                    decision: .approvalRequired,
+                    detail: "Blocked: explicit human approval required for external MCP call."
+                ))
+                throw ExternalMCPError.approvalRequired(server: server.name, tool: toolName)
+            }
+        }
+
+        let output = try await transport.callTool(server: server, toolName: toolName, argumentsJSON: argumentsJSON)
+        await governance.recordAudit(MCPAuditEntry(
+            timestamp: now,
+            sessionID: sessionID,
+            direction: .outboundClient,
+            toolName: "\(server.name).\(toolName)",
+            category: .activeAction,
+            decision: .allowed,
+            detail: "External MCP call completed (\(output.utf8.count) B)."
+        ))
+        return output
+    }
+}
