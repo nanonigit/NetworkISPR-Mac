@@ -34,6 +34,54 @@ private final class TestFlowPayloadKeyStore: FlowPayloadKeyStoring, @unchecked S
 }
 
 final class Phase2FlowAndProxyTests: XCTestCase {
+    func testHARImportWithDuplicateIDsPreservesSavedFlowsAndRelinksFrames() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let policy = try await policyAllowing(.exportTrafficData)
+        let db = try FlowDatabase(fileURL: nil, payloadKey: SymmetricKey(size: .bits256))
+        let originalFrame = WebSocketFrameRecord(
+            id: "same-frame", flowID: "same-flow", direction: .serverToClient, opcode: .text,
+            payloadPreview: "saved frame", byteCount: 11
+        )
+        let original = HTTPFlow(id: "same-flow", method: "GET", scheme: "wss", host: "example.test", port: 443,
+                                path: "/existing", webSocketFrames: [originalFrame])
+        let imported = HTTPFlow(id: original.id, method: "GET", scheme: "wss", host: "example.test", port: 443,
+                                path: "/imported", webSocketFrames: [originalFrame, originalFrame])
+        try await db.upsert(original)
+        let originalRow = try await db.fetchFlow(id: original.id)
+        XCTAssertNotNil(originalRow)
+        let har = try await HARCodec.exportHAR(flows: [imported, imported], securityPolicy: policy, maskSensitive: false)
+        try har.write(to: url)
+        let decoded = try await HARCodec.importHAR(from: url, securityPolicy: policy)
+        try await db.insertImportedFlows(decoded)
+
+        let saved = try await db.fetchFlow(id: original.id)
+        XCTAssertEqual(saved, originalRow)
+        let added = try await db.fetchFlows(query: FlowQuery(searchText: "/imported"))
+        XCTAssertEqual(added.count, 2)
+        XCTAssertEqual(Set(added.map(\.id)).count, 2)
+        XCTAssertTrue(added.allSatisfy { row in
+            row.id != original.id && row.webSocketFrames.count == 2 &&
+                row.webSocketFrames.allSatisfy { $0.flowID == row.id && $0.id != originalFrame.id }
+        })
+        XCTAssertEqual(Set(added.flatMap(\.webSocketFrames).map(\.id)).count, 4)
+
+        let invalidFrame = WebSocketFrameRecord(
+            flowID: imported.id, direction: .serverToClient, opcode: .text,
+            payloadPreview: "", byteCount: Int.max
+        )
+        let invalid = HTTPFlow(id: imported.id, method: "GET", scheme: "wss", host: "example.test", port: 443,
+                               path: "/invalid", webSocketFrames: [invalidFrame])
+        do {
+            try await db.insertImportedFlows([imported, invalid])
+            XCTFail("An invalid frame count must reject the full import.")
+        } catch FlowDatabaseError.corruptRecord {
+        }
+        let afterFailure = try await db.statistics()
+        XCTAssertEqual(afterFailure.flowCount, 3)
+        XCTAssertEqual(afterFailure.webSocketFrameCount, 5)
+    }
+
     func testFlowCapacityRollsBackAnEntireBatchWithoutEvictingSavedData() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

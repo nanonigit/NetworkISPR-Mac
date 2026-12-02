@@ -148,6 +148,23 @@ public struct HTTPFlow: Identifiable, Codable, Sendable, Equatable {
         self.note = note
     }
 
+    func withFreshImportIdentity() -> HTTPFlow {
+        let newID = UUID().uuidString
+        let frames = webSocketFrames.map { frame in
+            WebSocketFrameRecord(flowID: newID, direction: frame.direction, opcode: frame.opcode,
+                                 payloadPreview: frame.payloadPreview, byteCount: frame.byteCount,
+                                 timestamp: frame.timestamp)
+        }
+        return HTTPFlow(
+            id: newID, startedAt: startedAt, durationMs: durationMs, method: method,
+            scheme: scheme, host: host, port: port, path: path, httpVersion: httpVersion,
+            clientAddress: clientAddress, serverAddress: serverAddress, requestHeaders: requestHeaders,
+            requestBody: requestBody, statusCode: statusCode, reasonPhrase: reasonPhrase,
+            responseHeaders: responseHeaders, responseBody: responseBody, tlsState: tlsState,
+            webSocketFrames: frames, tags: tags, note: note
+        )
+    }
+
     public var urlString: String {
         let isDefaultPort = (scheme == "http" && port == 80) || (scheme == "https" && port == 443)
             || (scheme == "ws" && port == 80) || (scheme == "wss" && port == 443)

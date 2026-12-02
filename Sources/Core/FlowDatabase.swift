@@ -294,17 +294,29 @@ public actor FlowDatabase {
     }
 
     public func upsertBatch(_ flows: [HTTPFlow]) throws {
+        try writeBatch(flows, replacingExisting: true)
+    }
+
+    /// Give imported data local identities. Even a generated ID collision aborts the import.
+    public func insertImportedFlows(_ flows: [HTTPFlow]) throws {
+        try writeBatch(flows.map { $0.withFreshImportIdentity() }, replacingExisting: false)
+    }
+
+    private func writeBatch(_ flows: [HTTPFlow], replacingExisting: Bool) throws {
         guard !flows.isEmpty, let db else { return }
         try Self.exec(db: db, sql: "BEGIN IMMEDIATE TRANSACTION;")
         do {
             try applyWriteCapacity(to: db)
-            let flowSQL = """
+            let insertFlowSQL = """
             INSERT INTO http_flows (
                 id, started_at, duration_ms, method, scheme, host, port, path, http_version,
                 client_address, server_address, request_headers_json, request_body,
                 status_code, reason_phrase, response_headers_json, response_body,
                 tls_state_json, is_websocket, is_decrypted, tags_json, note, protected_request_target
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """
+            let updateOnConflictSQL = """
+
             ON CONFLICT(id) DO UPDATE SET
                 started_at = excluded.started_at,
                 duration_ms = excluded.duration_ms,
@@ -329,6 +341,7 @@ public actor FlowDatabase {
                 note = excluded.note,
                 protected_request_target = excluded.protected_request_target;
             """
+            let flowSQL = insertFlowSQL + (replacingExisting ? updateOnConflictSQL : ";")
             var flowStmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, flowSQL, -1, &flowStmt, nil) == SQLITE_OK, let flowStmt else {
                 throw FlowDatabaseError.prepareFailed(Self.lastError(db))
@@ -337,7 +350,8 @@ public actor FlowDatabase {
 
             let deleteFramesSQL = "DELETE FROM websocket_frames WHERE flow_id = ?;"
             var deleteFramesStmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, deleteFramesSQL, -1, &deleteFramesStmt, nil) == SQLITE_OK, let deleteFramesStmt else {
+            if replacingExisting,
+               sqlite3_prepare_v2(db, deleteFramesSQL, -1, &deleteFramesStmt, nil) != SQLITE_OK {
                 throw FlowDatabaseError.prepareFailed(Self.lastError(db))
             }
             defer { sqlite3_finalize(deleteFramesStmt) }
@@ -367,7 +381,10 @@ public actor FlowDatabase {
                 bindText(flowStmt, 4, flow.method)
                 bindText(flowStmt, 5, flow.scheme)
                 bindText(flowStmt, 6, flow.host)
-                sqlite3_bind_int(flowStmt, 7, Int32(flow.port))
+                guard let port = Int32(exactly: flow.port) else {
+                    throw FlowDatabaseError.corruptRecord("Port is out of range.")
+                }
+                sqlite3_bind_int(flowStmt, 7, port)
                 if payloadKey != nil {
                     let searchablePath = flow.path.unicodeScalars.prefix { $0 != "?" && $0 != "#" }
                     bindText(flowStmt, 8, String(searchablePath))
@@ -382,7 +399,10 @@ public actor FlowDatabase {
                 try bindProtectedText(flowStmt, 12, reqHeaders, domain: ["flow", flow.id, "requestHeaders"])
                 bindBlob(flowStmt, 13, try protect(flow.requestBody, domain: ["flow", flow.id, "requestBody"]))
                 if let status = flow.statusCode {
-                    sqlite3_bind_int(flowStmt, 14, Int32(status))
+                    guard let code = Int32(exactly: status) else {
+                        throw FlowDatabaseError.corruptRecord("Status code is out of range.")
+                    }
+                    sqlite3_bind_int(flowStmt, 14, code)
                 } else {
                     sqlite3_bind_null(flowStmt, 14)
                 }
@@ -397,10 +417,12 @@ public actor FlowDatabase {
 
                 try Self.finishWrite(flowStmt, db: db)
 
-                sqlite3_reset(deleteFramesStmt)
-                sqlite3_clear_bindings(deleteFramesStmt)
-                bindText(deleteFramesStmt, 1, flow.id)
-                try Self.finishWrite(deleteFramesStmt, db: db)
+                if let deleteFramesStmt {
+                    sqlite3_reset(deleteFramesStmt)
+                    sqlite3_clear_bindings(deleteFramesStmt)
+                    bindText(deleteFramesStmt, 1, flow.id)
+                    try Self.finishWrite(deleteFramesStmt, db: db)
+                }
 
                 for frame in flow.webSocketFrames {
                     sqlite3_reset(insertFrameStmt)
@@ -410,7 +432,10 @@ public actor FlowDatabase {
                     bindText(insertFrameStmt, 3, frame.direction.rawValue)
                     bindText(insertFrameStmt, 4, frame.opcode.rawValue)
                     try bindProtectedText(insertFrameStmt, 5, frame.payloadPreview, domain: ["websocket", flow.id, frame.id])
-                    sqlite3_bind_int(insertFrameStmt, 6, Int32(frame.byteCount))
+                    guard let byteCount = Int32(exactly: frame.byteCount), byteCount >= 0 else {
+                        throw FlowDatabaseError.corruptRecord("WebSocket frame size is out of range.")
+                    }
+                    sqlite3_bind_int(insertFrameStmt, 6, byteCount)
                     sqlite3_bind_double(insertFrameStmt, 7, frame.timestamp.timeIntervalSince1970)
                     try Self.finishWrite(insertFrameStmt, db: db)
                 }

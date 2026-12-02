@@ -515,7 +515,7 @@ final class AppModel {
             do {
                 let imported = try await HARCodec.importHAR(from: url, securityPolicy: securityPolicy)
                 let (db, _) = try await ensureFlowServices()
-                try await db.upsertBatch(imported)
+                try await db.insertImportedFlows(imported)
                 await refreshFlows()
             } catch let error as SecurityPolicyError {
                 errorMessage = error.localizedErrorDescription(using: localization)
