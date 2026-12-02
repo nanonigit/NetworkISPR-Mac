@@ -34,6 +34,34 @@ private final class TestFlowPayloadKeyStore: FlowPayloadKeyStoring, @unchecked S
 }
 
 final class Phase2FlowAndProxyTests: XCTestCase {
+    func testFlowCapacityRollsBackAnEntireBatchWithoutEvictingSavedData() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("limit.sqlite")
+        for fileURL in [nil, url] {
+            let db = try FlowDatabase(fileURL: fileURL, maxBytes: 64 * 1024)
+            let saved = HTTPFlow(id: "saved", method: "GET", scheme: "https", host: "test.local",
+                                 port: 443, path: "/", requestBody: Data("original".utf8))
+            let changed = HTTPFlow(id: saved.id, method: "GET", scheme: "https", host: "test.local",
+                                   port: 443, path: "/", requestBody: Data("changed".utf8))
+            let oversized = HTTPFlow(id: "too-large", method: "POST", scheme: "https", host: "test.local",
+                                     port: 443, path: "/", requestBody: Data(repeating: 1, count: 128 * 1024))
+            try await db.upsert(saved)
+            do {
+                try await db.upsertBatch([changed, oversized])
+                XCTFail("A batch that exceeds the SQLite page budget must fail.")
+            } catch FlowDatabaseError.storageFull {
+            }
+            let original = try await db.fetchFlow(id: saved.id)
+            let rejected = try await db.fetchFlow(id: oversized.id)
+            XCTAssertEqual(original?.requestBody, saved.requestBody)
+            XCTAssertNil(rejected)
+            try await db.upsert(changed)
+            let retried = try await db.fetchFlow(id: saved.id)
+            XCTAssertEqual(retried?.requestBody, changed.requestBody)
+        }
+    }
+
     func testEncryptedCopyPublishesAllBatchesWithoutReplacingSourceOrDestination() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

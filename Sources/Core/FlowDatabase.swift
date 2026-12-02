@@ -10,6 +10,7 @@ public enum FlowDatabaseError: Error, LocalizedError, Sendable {
     case stepFailed(String)
     case corruptRecord(String)
     case payloadProtection(String)
+    case storageFull
 
     public var errorDescription: String? {
         switch self {
@@ -19,6 +20,7 @@ public enum FlowDatabaseError: Error, LocalizedError, Sendable {
         case .stepFailed(let message): return "SQLite step failed: \(message)"
         case .corruptRecord(let message): return "Corrupt flow record: \(message)"
         case .payloadProtection(let message): return "Flow payload protection: \(message)"
+        case .storageFull: return Localization.current.text("Flow storage has reached its limit or the disk is full.")
         }
     }
 }
@@ -126,7 +128,8 @@ public actor FlowDatabase {
         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) throws {
         self.fileURL = fileURL
-        self.maxBytes = max(64 * 1024, maxBytes)
+        let storageLimit = max(64 * 1024, maxBytes)
+        self.maxBytes = storageLimit
         self.retentionDays = max(1, retentionDays)
         self.securityPolicy = securityPolicy
         if let payloadKey, payloadKey.bitCount != 256 {
@@ -162,7 +165,11 @@ public actor FlowDatabase {
             throw FlowDatabaseError.openFailed(message)
         }
         let connection = ConnectionBox(opened)
-        if fileURL != nil { try Self.protectSQLiteFiles(at: path) }
+        if fileURL != nil {
+            try Self.protectSQLiteFiles(at: path)
+            // Bound how much reusable WAL space SQLite retains after a reset.
+            try Self.exec(db: opened, sql: "PRAGMA journal_size_limit = \(storageLimit / 4);")
+        }
         self.payloadKey = try Self.configureAndMigrate(
             db: opened, isFileBacked: fileURL != nil, payloadKey: payloadKey, keyStore: keyStore,
             requireManagedProtection: requireManagedProtection
@@ -290,6 +297,7 @@ public actor FlowDatabase {
         guard !flows.isEmpty, let db else { return }
         try Self.exec(db: db, sql: "BEGIN IMMEDIATE TRANSACTION;")
         do {
+            try applyWriteCapacity(to: db)
             let flowSQL = """
             INSERT INTO http_flows (
                 id, started_at, duration_ms, method, scheme, host, port, path, http_version,
@@ -387,16 +395,12 @@ public actor FlowDatabase {
                 bindText(flowStmt, 21, tags)
                 bindOptionalText(flowStmt, 22, flow.note)
 
-                guard sqlite3_step(flowStmt) == SQLITE_DONE else {
-                    throw FlowDatabaseError.stepFailed(Self.lastError(db))
-                }
+                try Self.finishWrite(flowStmt, db: db)
 
                 sqlite3_reset(deleteFramesStmt)
                 sqlite3_clear_bindings(deleteFramesStmt)
                 bindText(deleteFramesStmt, 1, flow.id)
-                guard sqlite3_step(deleteFramesStmt) == SQLITE_DONE else {
-                    throw FlowDatabaseError.stepFailed(Self.lastError(db))
-                }
+                try Self.finishWrite(deleteFramesStmt, db: db)
 
                 for frame in flow.webSocketFrames {
                     sqlite3_reset(insertFrameStmt)
@@ -408,9 +412,7 @@ public actor FlowDatabase {
                     try bindProtectedText(insertFrameStmt, 5, frame.payloadPreview, domain: ["websocket", flow.id, frame.id])
                     sqlite3_bind_int(insertFrameStmt, 6, Int32(frame.byteCount))
                     sqlite3_bind_double(insertFrameStmt, 7, frame.timestamp.timeIntervalSince1970)
-                    guard sqlite3_step(insertFrameStmt) == SQLITE_DONE else {
-                        throw FlowDatabaseError.stepFailed(Self.lastError(db))
-                    }
+                    try Self.finishWrite(insertFrameStmt, db: db)
                 }
             }
             try Self.exec(db: db, sql: "COMMIT;")
@@ -559,30 +561,6 @@ public actor FlowDatabase {
             throw FlowDatabaseError.stepFailed(Self.lastError(db))
         }
         return Int(sqlite3_changes(db))
-    }
-
-    @discardableResult
-    public func enforceStorageLimit() throws -> Int {
-        guard let db else { return 0 }
-        var deletedTotal = 0
-        while try currentDatabaseBytes(db: db) > maxBytes {
-            let sql = """
-            DELETE FROM http_flows WHERE id IN (
-                SELECT id FROM http_flows ORDER BY started_at ASC LIMIT 50
-            );
-            """
-            try Self.exec(db: db, sql: sql)
-            let deleted = Int(sqlite3_changes(db))
-            if deleted == 0 { break }
-            deletedTotal += deleted
-            if fileURL != nil {
-                try? Self.exec(db: db, sql: "PRAGMA wal_checkpoint(TRUNCATE);")
-                try? Self.exec(db: db, sql: "VACUUM;")
-            } else {
-                break
-            }
-        }
-        return deletedTotal
     }
 
     public func statistics() throws -> FlowDatabaseStats {
@@ -980,12 +958,29 @@ public actor FlowDatabase {
         return Int(sqlite3_column_int64(stmt, 0))
     }
 
+    private func applyWriteCapacity(to db: OpaquePointer) throws {
+        let pageSize = try scalarInt(db: db, sql: "PRAGMA page_size;")
+        guard pageSize > 0 else { throw FlowDatabaseError.executeFailed("Could not read SQLite page size.") }
+        let budget = maxBytes / Int64(pageSize)
+        let applied = try scalarInt(db: db, sql: "PRAGMA max_page_count = \(budget);")
+        guard applied > 0 else { throw FlowDatabaseError.executeFailed("Could not set SQLite page limit.") }
+        // SQLite cannot lower the limit below the current page count of an existing database.
+        guard Int64(applied) <= budget else { throw FlowDatabaseError.storageFull }
+    }
+
+    private static func finishWrite(_ statement: OpaquePointer, db: OpaquePointer) throws {
+        let code = sqlite3_step(statement)
+        if code == SQLITE_FULL { throw FlowDatabaseError.storageFull }
+        guard code == SQLITE_DONE else { throw FlowDatabaseError.stepFailed(lastError(db)) }
+    }
+
     private static func exec(db: OpaquePointer, sql: String) throws {
         var errorMessage: UnsafeMutablePointer<CChar>?
         let code = sqlite3_exec(db, sql, nil, nil, &errorMessage)
         if code != SQLITE_OK {
             let msg = errorMessage.map { String(cString: $0) } ?? lastError(db)
             sqlite3_free(errorMessage)
+            if code == SQLITE_FULL { throw FlowDatabaseError.storageFull }
             throw FlowDatabaseError.executeFailed(msg)
         }
     }

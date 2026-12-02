@@ -637,7 +637,10 @@ final class AppModel {
         if capture.failure != previous.failure, let failure = capture.failure { errorMessage = failure }
         if let service = mitmproxyService {
             let nextProxy = await service.status()
-            if nextProxy.capturedFlowCount != proxyStatus.capturedFlowCount || nextProxy.isRunning != proxyStatus.isRunning {
+            if let failure = nextProxy.lastError, failure != proxyStatus.lastError {
+                errorMessage = failure
+            }
+            if nextProxy != proxyStatus {
                 proxyStatus = nextProxy
                 if destination == .flows {
                     await refreshFlows()
