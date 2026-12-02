@@ -204,6 +204,35 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertFalse(burst.candidates.contains { $0.kind == .higherTrafficFrequency })
     }
 
+    func testStoredBaselineEvaluationFiltersBeforeLimitAndDisclosesTruncation() async throws {
+        let start = Date(timeIntervalSince1970: 1_750_000_000)
+        func flow(_ id: String, at seconds: Int, device: String, host: String = "known.test") -> HTTPFlow {
+            HTTPFlow(id: id, startedAt: start.addingTimeInterval(Double(seconds)),
+                     method: "GET", scheme: "https", host: host, port: 443, path: "/", clientAddress: device)
+        }
+        let baseline = DeviceBaselineEngine.learnBaseline(
+            deviceIdentifier: "device-1",
+            flows: (0..<7).map { flow("training-\($0)", at: $0 * 300, device: "device-1") }
+        )
+        let database = try FlowDatabase(fileURL: nil)
+        let newerTraffic = (0..<510).map { flow("other-\($0)", at: 3_000 + $0, device: "device-2") }
+        try await database.upsertBatch(newerTraffic + [
+            flow("target", at: 1_801, device: "device-1", host: "new.test"),
+            flow("boundary", at: 1_800, device: "device-1", host: "old.test")
+        ])
+        let report = try await DeviceBaselineEngine.evaluateStoredFlows(database: database, against: baseline)
+        XCTAssertEqual(report.evaluatedFlowCount, 1)
+        XCTAssertFalse(report.evaluationTruncated)
+        XCTAssertEqual(report.candidates.filter { $0.kind == .newDestinationHost }.map(\.flowID), ["target"])
+
+        let targetTraffic = (0..<501).map { flow("later-\($0)", at: 2_000 + $0, device: "device-1") }
+        try await database.upsertBatch(targetTraffic)
+        let limited = try await DeviceBaselineEngine.evaluateStoredFlows(database: database, against: baseline)
+        XCTAssertEqual(limited.evaluatedFlowCount, 500)
+        XCTAssertTrue(limited.evaluationTruncated)
+        XCTAssertFalse(limited.candidates.contains { $0.kind == .higherTrafficFrequency })
+    }
+
 
     func testDeviceBaselineStoreRequiresPolicyAndScopedApprovalBeforeSaving() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

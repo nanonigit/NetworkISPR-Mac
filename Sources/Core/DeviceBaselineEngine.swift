@@ -102,9 +102,23 @@ public struct BaselineEvaluationReport: Sendable, Equatable {
     public let evaluatedFlowCount: Int
     public let candidates: [AnomalyCandidate]
     public let insufficientBaselineWarning: String?
+    public let evaluationTruncated: Bool
 }
 
 public enum DeviceBaselineEngine {
+    public static func evaluateStoredFlows(
+        database: FlowDatabase, against profile: DeviceBaselineProfile
+    ) async throws -> BaselineEvaluationReport {
+        let limit = 500
+        let flows = try await database.fetchFlows(query: FlowQuery(
+            deviceIdentifier: profile.deviceIdentifier,
+            startedAfter: profile.trainingEndedAt ?? profile.createdAt,
+            limit: limit + 1
+        ))
+        return detectAnomalies(flows: Array(flows.prefix(limit)), against: profile,
+                               evaluationTruncated: flows.count > limit)
+    }
+
     public static func learnBaseline(
         deviceIdentifier: String,
         flows: [HTTPFlow],
@@ -167,7 +181,8 @@ public enum DeviceBaselineEngine {
     public static func detectAnomalies(
         flows: [HTTPFlow],
         against profile: DeviceBaselineProfile,
-        volumeSpikeMultiplier: Double = 5.0
+        volumeSpikeMultiplier: Double = 5.0,
+        evaluationTruncated: Bool = false
     ) -> BaselineEvaluationReport {
         // Older profiles lack capture bounds. Creation time is their conservative cutoff.
         let cutoff = profile.trainingEndedAt ?? profile.createdAt
@@ -230,7 +245,7 @@ public enum DeviceBaselineEngine {
             }
         }
 
-        if !profile.isInsufficientData, profile.flowsPerMinute > 0, deviceFlows.count >= 5,
+        if !evaluationTruncated, !profile.isInsufficientData, profile.flowsPerMinute > 0, deviceFlows.count >= 5,
            let first = deviceFlows.min(by: { $0.startedAt < $1.startedAt }),
            let last = deviceFlows.max(by: { $0.startedAt < $1.startedAt }) {
             let observedMinutes = last.startedAt.timeIntervalSince(first.startedAt) / 60
@@ -258,7 +273,8 @@ public enum DeviceBaselineEngine {
             profile: profile,
             evaluatedFlowCount: deviceFlows.count,
             candidates: candidates,
-            insufficientBaselineWarning: warning
+            insufficientBaselineWarning: warning,
+            evaluationTruncated: evaluationTruncated
         )
     }
 

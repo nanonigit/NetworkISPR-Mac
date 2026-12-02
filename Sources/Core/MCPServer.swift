@@ -341,8 +341,7 @@ public actor MCPServer {
                 guard let profile = profiles.first(where: { $0.deviceIdentifier == deviceID }) else {
                     return wrapErrorContent("No baseline profile found for device '\(deviceID)'.")
                 }
-                let flows = try await database.fetchFlows(query: FlowQuery(limit: 500))
-                let report = DeviceBaselineEngine.detectAnomalies(flows: flows, against: profile)
+                let report = try await DeviceBaselineEngine.evaluateStoredFlows(database: database, against: profile)
                 let items: [[String: Any]] = report.candidates.map { c in
                     [
                         "flow_id": c.flowID,
@@ -365,6 +364,8 @@ public actor MCPServer {
                 return wrapTextContent([
                     "device_id": profile.deviceIdentifier,
                     "is_insufficient_baseline": profile.isInsufficientData,
+                    "evaluated_flow_count": report.evaluatedFlowCount,
+                    "evaluation_truncated": report.evaluationTruncated,
                     "candidate_count": items.count,
                     "candidates": items
                 ])

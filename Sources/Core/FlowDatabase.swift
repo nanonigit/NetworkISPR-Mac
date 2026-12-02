@@ -32,6 +32,8 @@ public struct FlowQuery: Sendable, Equatable {
     public var statusClass: Int?
     public var webSocketOnly: Bool
     public var decryptedOnly: Bool
+    public var deviceIdentifier: String?
+    public var startedAfter: Date?
     public var limit: Int
     public var offset: Int
 
@@ -42,6 +44,8 @@ public struct FlowQuery: Sendable, Equatable {
         statusClass: Int? = nil,
         webSocketOnly: Bool = false,
         decryptedOnly: Bool = false,
+        deviceIdentifier: String? = nil,
+        startedAfter: Date? = nil,
         limit: Int = 500,
         offset: Int = 0
     ) {
@@ -51,6 +55,8 @@ public struct FlowQuery: Sendable, Equatable {
         self.statusClass = statusClass
         self.webSocketOnly = webSocketOnly
         self.decryptedOnly = decryptedOnly
+        self.deviceIdentifier = deviceIdentifier
+        self.startedAfter = startedAfter
         self.limit = max(1, min(limit, 5_000))
         self.offset = max(0, offset)
     }
@@ -495,6 +501,14 @@ public actor FlowDatabase {
         if query.decryptedOnly {
             clauses.append("is_decrypted = 1")
         }
+        if let device = query.deviceIdentifier, !device.isEmpty, device != "ALL" {
+            clauses.append(device == "unknown" ? "(client_address = ? OR client_address IS NULL)" : "client_address = ?")
+            textBindings.append(device)
+            bindOrder.append(true)
+        }
+        if query.startedAfter != nil {
+            clauses.append("started_at > ?")
+        }
 
         let whereClause = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
         let sql = """
@@ -504,7 +518,7 @@ public actor FlowDatabase {
                tls_state_json, tags_json, note, protected_request_target
         FROM http_flows
         \(whereClause)
-        ORDER BY started_at DESC
+        ORDER BY started_at DESC, id ASC
         LIMIT ? OFFSET ?;
         """
 
@@ -527,15 +541,21 @@ public actor FlowDatabase {
             }
             paramIndex += 1
         }
+        if let startedAfter = query.startedAfter {
+            sqlite3_bind_double(stmt, paramIndex, startedAfter.timeIntervalSince1970)
+            paramIndex += 1
+        }
         sqlite3_bind_int(stmt, paramIndex, Int32(query.limit))
         sqlite3_bind_int(stmt, paramIndex + 1, Int32(query.offset))
 
         var flows: [HTTPFlow] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        while true {
+            let result = sqlite3_step(stmt)
+            if result == SQLITE_DONE { return flows }
+            guard result == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(db)) }
             let flow = try readFlowRow(stmt: stmt, db: db)
             flows.append(flow)
         }
-        return flows
     }
 
     public func fetchFlow(id: String) throws -> HTTPFlow? {
