@@ -7,7 +7,66 @@ private struct ProxyPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
     func authorizePolicyChange() async -> Bool { true }
 }
 
+private final class TestFlowPayloadKeyStore: FlowPayloadKeyStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var keys: [UUID: SymmetricKey] = [:]
+
+    func createKey(id: UUID) throws -> SymmetricKey {
+        lock.lock()
+        defer { lock.unlock() }
+        let key = SymmetricKey(size: .bits256)
+        keys[id] = key
+        return key
+    }
+
+    func loadKey(id: UUID) throws -> SymmetricKey {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let key = keys[id] else { throw FlowDatabaseError.payloadProtection("Missing test key.") }
+        return key
+    }
+
+    var keyCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return keys.count
+    }
+}
+
 final class Phase2FlowAndProxyTests: XCTestCase {
+    func testManagedFlowKeyFollowsDatabaseIdentifierAndNeverRegeneratesOnLookupFailure() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("test.sqlite")
+        let renamed = directory.appendingPathComponent("renamed.sqlite")
+        let store = TestFlowPayloadKeyStore()
+        let flow = HTTPFlow(id: "test", method: "POST", scheme: "https", host: "device.test",
+                            port: 443, path: "/", requestBody: Data("protected".utf8))
+        try await writeManagedFlow(flow, to: url, store: store)
+        try FileManager.default.moveItem(at: url, to: renamed)
+
+        let emptyStore = TestFlowPayloadKeyStore()
+        XCTAssertThrowsError(try FlowDatabase(fileURL: renamed, keyStore: emptyStore))
+        XCTAssertEqual(emptyStore.keyCount, 0)
+        let reopened = try FlowDatabase(fileURL: renamed, keyStore: store)
+        let saved = try await reopened.fetchFlow(id: flow.id)
+        XCTAssertEqual(saved?.requestBody, flow.requestBody)
+        XCTAssertEqual(store.keyCount, 1)
+
+        let legacyURL = directory.appendingPathComponent("legacy.sqlite")
+        let legacy = try FlowDatabase(fileURL: legacyURL)
+        try await legacy.upsert(flow)
+        let openedWithStore = try FlowDatabase(fileURL: legacyURL, keyStore: store)
+        let savedLegacy = try await openedWithStore.fetchFlow(id: flow.id)
+        XCTAssertEqual(savedLegacy?.requestBody, flow.requestBody)
+        XCTAssertEqual(store.keyCount, 1)
+    }
+
+    private func writeManagedFlow(_ flow: HTTPFlow, to url: URL, store: TestFlowPayloadKeyStore) async throws {
+        let database = try FlowDatabase(fileURL: url, keyStore: store)
+        try await database.upsert(flow)
+    }
+
     func testProtectedDatabaseEncryptsPayloadsAndRequiresTheOriginalKey() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -97,11 +97,36 @@ public actor FlowDatabase {
         payloadKey: SymmetricKey? = nil,
         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) throws {
+        try self.init(fileURL: fileURL, maxBytes: maxBytes, retentionDays: retentionDays,
+                      payloadKey: payloadKey, keyStore: nil, securityPolicy: securityPolicy)
+    }
+
+    /// Requires a keychain access group authorized by the calling executable's signature.
+    public static func openWithManagedPayloadKey(
+        fileURL: URL,
+        accessGroup: String,
+        securityPolicy: SecurityPolicyEngine
+    ) throws -> FlowDatabase {
+        guard !accessGroup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw FlowDatabaseError.payloadProtection("A signed keychain access group is required.")
+        }
+        return try FlowDatabase(fileURL: fileURL, payloadKey: nil,
+                                keyStore: KeychainFlowPayloadKeyStore(accessGroup: accessGroup),
+                                securityPolicy: securityPolicy)
+    }
+
+    init(
+        fileURL: URL?,
+        maxBytes: Int64 = 512 * 1024 * 1024,
+        retentionDays: Int = 30,
+        payloadKey: SymmetricKey? = nil,
+        keyStore: (any FlowPayloadKeyStoring)?,
+        securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+    ) throws {
         self.fileURL = fileURL
         self.maxBytes = max(64 * 1024, maxBytes)
         self.retentionDays = max(1, retentionDays)
         self.securityPolicy = securityPolicy
-        self.payloadKey = payloadKey
         if let payloadKey, payloadKey.bitCount != 256 {
             throw FlowDatabaseError.payloadProtection("A 256-bit key is required.")
         }
@@ -136,7 +161,9 @@ public actor FlowDatabase {
         }
         let connection = ConnectionBox(opened)
         if fileURL != nil { try Self.protectSQLiteFiles(at: path) }
-        try Self.configureAndMigrate(db: opened, isFileBacked: fileURL != nil, payloadKey: payloadKey)
+        self.payloadKey = try Self.configureAndMigrate(
+            db: opened, isFileBacked: fileURL != nil, payloadKey: payloadKey, keyStore: keyStore
+        )
         self.connection = connection
     }
 
@@ -455,15 +482,28 @@ public actor FlowDatabase {
 
     private static let protectionVerifier = Data("NetworkISPR Flow Payload v1".utf8)
 
-    private static func configurePayloadProtection(db: OpaquePointer, key: SymmetricKey?) throws {
+    private static func configurePayloadProtection(
+        db: OpaquePointer, explicitKey: SymmetricKey?, keyStore: (any FlowPayloadKeyStoring)?
+    ) throws -> SymmetricKey? {
         let schemaSQL = """
         SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'flow_payload_protection'),
-               EXISTS(SELECT 1 FROM sqlite_master);
+               EXISTS(SELECT 1 FROM sqlite_master),
+               EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'flow_payload_key_reference');
         """
         guard let state = try protectionState(db: db, sql: schemaSQL) else {
             throw FlowDatabaseError.payloadProtection("Could not inspect the storage format.")
         }
+        if state.hasKeyReference && !state.hasVerifier {
+            throw FlowDatabaseError.payloadProtection("The key verifier is missing.")
+        }
+        var key = explicitKey
         if state.hasVerifier {
+            if state.hasKeyReference {
+                guard let keyStore else {
+                    throw FlowDatabaseError.payloadProtection("The managed database key is required.")
+                }
+                key = try keyStore.loadKey(id: readManagedKeyID(db: db))
+            }
             guard let key else { throw FlowDatabaseError.payloadProtection("The encryption key is required.") }
             var stmt: OpaquePointer?
             let sql = "SELECT verifier FROM flow_payload_protection WHERE id = 1;"
@@ -478,10 +518,24 @@ public actor FlowDatabase {
             guard (try? openPayload(verifier, key: key, domain: ["verifier"])) == protectionVerifier else {
                 throw FlowDatabaseError.payloadProtection("The encryption key or key verifier is invalid.")
             }
-        } else if let key {
-            guard !state.hasSchema else {
+            return key
+        }
+
+        if state.hasSchema {
+            guard explicitKey == nil else {
                 throw FlowDatabaseError.payloadProtection("Encryption can only be enabled for a new database.")
             }
+            return nil
+        }
+        if let keyStore {
+            let keyID = UUID()
+            key = try keyStore.createKey(id: keyID)
+            try exec(db: db, sql: """
+                CREATE TABLE flow_payload_key_reference (key_id TEXT NOT NULL);
+                INSERT INTO flow_payload_key_reference (key_id) VALUES ('\(keyID.uuidString)');
+                """)
+        }
+        if let key {
             try exec(db: db, sql: """
                 CREATE TABLE flow_payload_protection (
                     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -502,16 +556,31 @@ public actor FlowDatabase {
                 throw FlowDatabaseError.stepFailed(lastError(db))
             }
         }
+        return key
     }
 
-    private static func protectionState(db: OpaquePointer, sql: String) throws -> (hasVerifier: Bool, hasSchema: Bool)? {
+    private static func readManagedKeyID(db: OpaquePointer) throws -> UUID {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT key_id FROM flow_payload_key_reference;", -1, &stmt, nil) == SQLITE_OK,
+              let stmt else { throw FlowDatabaseError.prepareFailed(lastError(db)) }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW,
+              let text = sqlite3_column_text(stmt, 0),
+              let id = UUID(uuidString: String(cString: text)),
+              sqlite3_step(stmt) == SQLITE_DONE else {
+            throw FlowDatabaseError.payloadProtection("The database key identifier is invalid.")
+        }
+        return id
+    }
+
+    private static func protectionState(db: OpaquePointer, sql: String) throws -> (hasVerifier: Bool, hasSchema: Bool, hasKeyReference: Bool)? {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
             throw FlowDatabaseError.prepareFailed(lastError(db))
         }
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return (sqlite3_column_int(stmt, 0) != 0, sqlite3_column_int(stmt, 1) != 0)
+        return (sqlite3_column_int(stmt, 0) != 0, sqlite3_column_int(stmt, 1) != 0, sqlite3_column_int(stmt, 2) != 0)
     }
 
     private static func sealPayload(_ data: Data, key: SymmetricKey, domain: [String]) throws -> Data {
@@ -578,7 +647,9 @@ public actor FlowDatabase {
         }
     }
 
-    private static func configureAndMigrate(db: OpaquePointer, isFileBacked: Bool, payloadKey: SymmetricKey?) throws {
+    private static func configureAndMigrate(
+        db: OpaquePointer, isFileBacked: Bool, payloadKey: SymmetricKey?, keyStore: (any FlowPayloadKeyStoring)?
+    ) throws -> SymmetricKey? {
         try exec(db: db, sql: "PRAGMA foreign_keys = ON;")
         if isFileBacked {
             try exec(db: db, sql: "PRAGMA journal_mode = WAL;")
@@ -586,9 +657,10 @@ public actor FlowDatabase {
         }
         try exec(db: db, sql: "BEGIN IMMEDIATE;")
         do {
-            try configurePayloadProtection(db: db, key: payloadKey)
+            let key = try configurePayloadProtection(db: db, explicitKey: payloadKey, keyStore: keyStore)
             try migrateSchema(db: db)
             try exec(db: db, sql: "COMMIT;")
+            return key
         } catch {
             try? exec(db: db, sql: "ROLLBACK;")
             throw error

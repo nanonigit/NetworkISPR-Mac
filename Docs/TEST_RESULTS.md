@@ -218,3 +218,7 @@ AppModelとProxyサービスのTraffic Rules保存を共通`TrafficRuleStore`へ
 ## 2026-12-02 SQLite通信ペイロード暗号化
 
 `Phase2FlowAndProxyTests` と `Phase6MCPAndAgentTests` の計26件が成功。明示的な鍵で新規DBを初期化し、HTTPヘッダー・本文とWebSocketプレビューの試験値がSQLite本体・WALに平文で残らず、元の鍵で復元できることを確認。鍵なし・別の鍵・暗号文の項目間移し替えを拒否し、既存平文DBは変換要求を拒否した後も読み直せた。アプリビルド、plistとローカル署名検証に成功。製品入口での有効化、鍵管理と既存データの移行は未実装。
+
+## 2026-12-02 通信DBの管理鍵
+
+`Phase2FlowAndProxyTests` と `Phase6MCPAndAgentTests` の計27件が成功。テスト用鍵ストアで、新規DBの鍵生成、DB名変更後の再オープン、鍵欠落時の再生成なしの停止、既存平文DBを開いても鍵を生成しないことを確認した。アプリビルド、plist、ローカル署名検証に成功。データ保護キーチェーンを使う製品向けAPIはビルド済み。署名済みアプリとMCPの共有グループを使った実キーチェーン受入は未実施。
