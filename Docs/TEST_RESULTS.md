@@ -158,3 +158,9 @@ Codex Security差分スキャンは、事前の設定確認でHEADと作業ツ�
 FlowDatabaseの個別/一括削除、HAR書き出し、CA証明書書き出しに共通Policy Engineの判定を追加。既定Ask・Denyでは削除やファイル作成に進まず、各判定が監査に記録される。AppModelおよびMCP CLIから共有Engineを注入する。
 
 `swift test --filter Phase2FlowAndProxyTests`: **9件、失敗0**。`swift test`: **174件、失敗0**。`bash Scripts/build-app.sh` と梱包.appの `codesign --verify --strict --deep` に成功。承認UI、ネットワーク構成/共有、ヘルパー、隔離、保持期間は未接続で、G23〜G27の完了証拠には含めない。
+
+### 2026-12-02 Security Settings管理画面
+
+日英の「概要・ルール・承認・監査」画面を追加。Secure/Testing/Customの切替、プロファイルごとのAllow/Ask/Deny編集、対象・期限・単発/再利用を指定した承認の追加/編集/取消し、監査履歴の有効/無効・消去を管理できる。承認の編集はポリシーを一回で置き換え、監査に旧設定の取消し・新設定の追加を記録する。承認の期限と単発/再利用属性は管理画面の監査表示にも保存する。読み込み障害や保存失敗は固定の日英メッセージで示し、内部パスなどの生エラーを画面へ表示しない。画面上でmacOS権限境界、接続済み/一部/未接続のDecision Pointを示す。
+
+`SecurityPolicyTests`: **19件、失敗0**。日英カタログ照合を含む`swift test`: **176件、失敗0**。`bash Scripts/build-app.sh`、`.app`の`codesign --verify --strict --deep`、同梱Info.plistとlaunchd plist検証に成功。実画面操作、実際のmacOS管理者認証プロンプト、非管理者アカウントでの拒否、OS権限不足の実機表示は未検証。SEC-01の同一UID別プロセスからの設定改ざん防止とSEC-02の未接続Decision Pointも未完了。

@@ -46,6 +46,10 @@ Appleの[Authorization Services](https://developer.apple.com/documentation/secur
 
 共通Policy Engineは操作の判定、プロファイル、対象スコープ、承認IDを最大512件の履歴として設定ファイルに保持する。URLスコープはoriginだけに正規化し、認証情報、パス、クエリを保存しない。監査の停止・再開・消去はmacOS管理者認証を必要とし、監査無効中もその設定変更記録は残す。ポリシー保存先が読めない、または監査履歴を書けない場合でも、`automaticStopAndRecovery` の評価は許可する。
 
-HTTP Flowの個別/一括削除、HAR書き出し、CA証明書の書き出しは、各サービス境界で同じPolicy Engineへ判定を要求する。既定のAskまたはDenyではデータ変更やファイル作成に進まず、AppModelとMCP CLIは同じEngineを注入する。ポリシー管理画面が未実装のため、製品UIからの承認とプロファイル調整は未完了である。
+HTTP Flowの個別/一括削除、HAR書き出し、CA証明書の書き出しは、各サービス境界で同じPolicy Engineへ判定を要求する。既定のAskまたはDenyではデータ変更やファイル作成に進まず、AppModelとMCP CLIは同じEngineを注入する。製品UIには「概要・ルール・承認・監査」の4区分を追加し、プロファイル/ルールの編集、範囲・期限・単発/再利用承認の追加・編集・取消し、監査記録の有効/無効・消去を管理できる。ポリシー変更は各操作時にmacOS Authorization Servicesで管理者認証を要求する。実画面からの操作と実際のOS認証プロンプトは未検証であり、ネットワーク構成・ヘルパー・隔離・暗号化・保持期間など多数のDecision Pointも未接続である。
+
+### 管理画面の情報設計
+
+[Lazywebの設定画面調査](https://design.lazyweb.com/research/how-common-is-a-settings-screen-in-web-products)では、設定は複数画面に分かれる例が多く、ID管理製品ではアカウント・セキュリティ・チーム設定を別画面として扱うと報告されている。[開発者向け製品の画面調査](https://design.lazyweb.com/research/are-b2b-saas-products-dashboard-first-or-editor-first)では、調査対象のDeveloper ToolsはSettingsが主要な画面だった。この製品のMacネイティブUIに同じ情報設計を適用する判断として、セキュリティ領域を「概要・ルール・承認・監査」に分割する。調査対象はWeb画面が中心で、NetworkISPRと同じ機能を持つMacアプリの比較ではない。
 
 この監査履歴は現在、ポリシーJSONと同じApplication Support領域にある。同一UIDの別プロセスによる改ざん証明やOS保護サービスによる防御は未実装であり、SEC-01の完了証拠に含めない。

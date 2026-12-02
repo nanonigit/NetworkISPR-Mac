@@ -116,6 +116,77 @@ final class SecurityPolicyTests: XCTestCase {
         XCTAssertEqual(afterRevocation, .approvalRequired)
     }
 
+    func testAdminCanEditExistingApprovalWithoutAnUnapprovedGap() async throws {
+        let policy = SecurityPolicyEngine(
+            fileURL: nil,
+            administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true)
+        )
+        let now = Date(timeIntervalSince1970: 1_999_999_000)
+        try await policy.setDisposition(.ask, for: .activeScan, in: .secure)
+        let original = try await policy.grantApproval(
+            for: .activeScan,
+            scope: "camera.local",
+            expiresAt: now.addingTimeInterval(60),
+            now: now
+        )
+
+        let edited = try await policy.updateApproval(
+            id: original.id,
+            for: .cloudAITransmission,
+            scope: "sensor.local",
+            expiresAt: now.addingTimeInterval(120),
+            oneShot: true,
+            now: now
+        )
+
+        XCTAssertEqual(edited.id, original.id)
+        XCTAssertEqual(edited.createdAt, original.createdAt)
+        XCTAssertEqual(edited.operation, .cloudAITransmission)
+        XCTAssertEqual(edited.scope, "sensor.local")
+        XCTAssertEqual(edited.expiresAt, now.addingTimeInterval(120))
+        XCTAssertTrue(edited.oneShot)
+        let snapshot = await policy.snapshot()
+        let oldScopeDecision = try await policy.evaluate(.activeScan, scope: "camera.local", now: now)
+        let editedScopeDecision = try await policy.evaluate(.cloudAITransmission, scope: "sensor.local", now: now)
+        XCTAssertEqual(snapshot.approvals, [edited])
+        XCTAssertEqual(oldScopeDecision, .approvalRequired)
+        XCTAssertEqual(editedScopeDecision, .allowedByApproval(approvalID: edited.id))
+
+        let approvalRevocation = try XCTUnwrap(snapshot.auditEvents.first {
+            $0.kind == .approvalRevoked && $0.approvalID == original.id
+        })
+        let approvalGrant = try XCTUnwrap(snapshot.auditEvents.last {
+            $0.kind == .approvalGranted && $0.approvalID == edited.id
+        })
+        XCTAssertEqual(approvalRevocation.approvalExpiresAt, original.expiresAt)
+        XCTAssertEqual(approvalRevocation.approvalOneShot, original.oneShot)
+        XCTAssertEqual(approvalGrant.approvalExpiresAt, edited.expiresAt)
+        XCTAssertEqual(approvalGrant.approvalOneShot, edited.oneShot)
+
+        let editEvents = await policy.snapshot().auditEvents.filter {
+            $0.approvalID == edited.id && [.approvalGranted, .approvalRevoked].contains($0.kind)
+        }
+        XCTAssertEqual(Array(editEvents.suffix(2)).map(\.kind), [.approvalRevoked, .approvalGranted])
+    }
+
+    func testEditingApprovalRequiresAdministratorAuthorization() async throws {
+        let policy = SecurityPolicyEngine(
+            fileURL: nil,
+            administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: false)
+        )
+        do {
+            try await policy.updateApproval(
+                id: "existing-approval-id",
+                for: .activeScan,
+                scope: "sensor.local",
+                expiresAt: Date(timeIntervalSince1970: 2_000_000_100),
+                oneShot: true
+            )
+            XCTFail("An unauthorised caller must not edit an approval.")
+        } catch SecurityPolicyError.administratorAuthorizationRequired {
+        }
+    }
+
     func testOneShotApprovalCannotBeReplayed() async throws {
         let policy = SecurityPolicyEngine(
             fileURL: nil,
@@ -123,7 +194,7 @@ final class SecurityPolicyTests: XCTestCase {
         )
         let now = Date(timeIntervalSince1970: 1_999_999_000)
         try await policy.setDisposition(.ask, for: .externalMCPCall, in: .secure)
-        try await policy.grantApproval(
+        let approval = try await policy.grantApproval(
             for: .externalMCPCall,
             scope: "codex.read_file",
             expiresAt: now.addingTimeInterval(30),
@@ -134,6 +205,12 @@ final class SecurityPolicyTests: XCTestCase {
         let replay = try await policy.evaluate(.externalMCPCall, scope: "codex.read_file", now: now)
         XCTAssertTrue(isAllowedByApproval(firstUse))
         XCTAssertEqual(replay, .approvalRequired)
+        let snapshot = await policy.snapshot()
+        let approvalUseEvent = try XCTUnwrap(snapshot.auditEvents.first {
+            $0.kind == .operationEvaluated && $0.approvalID == approval.id
+        })
+        XCTAssertEqual(approvalUseEvent.approvalExpiresAt, now.addingTimeInterval(30))
+        XCTAssertEqual(approvalUseEvent.approvalOneShot, true)
     }
 
     func testOneShotApprovalCannotBeReplayedAcrossEngineInstances() async throws {

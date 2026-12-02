@@ -36,6 +36,7 @@ struct RootView: View {
                 case .flows: HTTPFlowsView(model: model)
                 case .rules: TrafficRulesView(model: model)
                 case .securityTools: SecurityToolsView(model: model)
+                case .security: SecuritySettingsView(model: model)
                 case .aiBaseline: AIBaselineView(model: model)
                 case .mcpAgent: MCPAgentView(model: model)
                 case .development: DevelopmentView()

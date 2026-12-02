@@ -115,6 +115,8 @@ public struct SecurityPolicyAuditEvent: Identifiable, Codable, Sendable, Equatab
     public let disposition: SecurityDisposition?
     public let outcome: SecurityPolicyAuditOutcome?
     public let approvalID: String?
+    public let approvalExpiresAt: Date?
+    public let approvalOneShot: Bool?
     public let auditLoggingEnabled: Bool?
 
     public init(
@@ -127,6 +129,8 @@ public struct SecurityPolicyAuditEvent: Identifiable, Codable, Sendable, Equatab
         disposition: SecurityDisposition? = nil,
         outcome: SecurityPolicyAuditOutcome? = nil,
         approvalID: String? = nil,
+        approvalExpiresAt: Date? = nil,
+        approvalOneShot: Bool? = nil,
         auditLoggingEnabled: Bool? = nil
     ) {
         self.id = id
@@ -138,6 +142,8 @@ public struct SecurityPolicyAuditEvent: Identifiable, Codable, Sendable, Equatab
         self.disposition = disposition
         self.outcome = outcome
         self.approvalID = approvalID
+        self.approvalExpiresAt = approvalExpiresAt
+        self.approvalOneShot = approvalOneShot
         self.auditLoggingEnabled = auditLoggingEnabled
     }
 }
@@ -310,6 +316,7 @@ public enum SecurityPolicyError: Error, LocalizedError, Sendable, Equatable {
     case invalidApprovalScope
     case invalidApprovalExpiry
     case approvalOnlyForAskPolicy
+    case approvalNotFound
     case configurationUnreadable
     case persistenceFailed(String)
 
@@ -327,6 +334,8 @@ public enum SecurityPolicyError: Error, LocalizedError, Sendable, Equatable {
             return "The approval expiry must be later than the current time."
         case .approvalOnlyForAskPolicy:
             return "An approval can only be created for an Ask policy."
+        case .approvalNotFound:
+            return "The approval no longer exists. Refresh the security settings and try again."
         case .configurationUnreadable:
             return "The security policy file is unreadable. The policy was not changed."
         case .persistenceFailed(let reason):
@@ -451,6 +460,8 @@ public actor SecurityPolicyEngine {
                 let disposition = state.disposition(for: operation)
                 var updated = state
                 let decision: SecurityPolicyDecision
+                var decisionApprovalExpiresAt: Date?
+                var decisionApprovalOneShot: Bool?
                 switch disposition {
                 case .allow:
                     decision = .allowedByPolicy
@@ -470,6 +481,8 @@ public actor SecurityPolicyEngine {
                         break
                     }
                     let approval = updated.approvals[approvalIndex]
+                    decisionApprovalExpiresAt = approval.expiresAt
+                    decisionApprovalOneShot = approval.oneShot
                     guard approval.oneShot else {
                         decision = .allowedByApproval(approvalID: approval.id)
                         break
@@ -504,7 +517,9 @@ public actor SecurityPolicyEngine {
                             profile: profile,
                             disposition: disposition,
                             outcome: outcome,
-                            approvalID: recordedApprovalID
+                            approvalID: recordedApprovalID,
+                            approvalExpiresAt: decisionApprovalExpiresAt,
+                            approvalOneShot: decisionApprovalOneShot
                         ),
                         to: &updated
                     )
@@ -650,7 +665,90 @@ public actor SecurityPolicyEngine {
                     scope: normalizedScope,
                     profile: updated.activeProfile,
                     disposition: .ask,
-                    approvalID: approval.id
+                    approvalID: approval.id,
+                    approvalExpiresAt: approval.expiresAt,
+                    approvalOneShot: approval.oneShot
+                ),
+                to: &updated
+            )
+            try persist(updated)
+            state = updated
+            return approval
+        }
+    }
+
+    @discardableResult
+    public func updateApproval(
+        id: String,
+        for operation: SecurityOperation,
+        scope: String,
+        expiresAt: Date,
+        oneShot: Bool,
+        now: Date = Date()
+    ) async throws -> SecurityPolicyApproval {
+        try await authorizePolicyChange()
+        let trimmedScope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedScope.isEmpty, trimmedScope.count <= 512 else {
+            throw SecurityPolicyError.invalidApprovalScope
+        }
+        let normalizedScope = SecurityPolicyScopeNormalizer.normalize(trimmedScope)
+        guard !normalizedScope.isEmpty else {
+            throw SecurityPolicyError.invalidApprovalScope
+        }
+        guard expiresAt > now else {
+            throw SecurityPolicyError.invalidApprovalExpiry
+        }
+        return try withLockedState {
+            try ensureConfigurationWritable()
+            guard let previous = state.approvals.first(where: { $0.id == id }) else {
+                throw SecurityPolicyError.approvalNotFound
+            }
+            guard state.disposition(for: operation) == .ask else {
+                throw SecurityPolicyError.approvalOnlyForAskPolicy
+            }
+            let approval = SecurityPolicyApproval(
+                id: previous.id,
+                operation: operation,
+                scope: normalizedScope,
+                createdAt: previous.createdAt,
+                expiresAt: expiresAt,
+                oneShot: oneShot
+            )
+            var updated = state
+            let replacedApprovals = updated.approvals.filter {
+                $0.id == id || ($0.operation == operation && $0.scope == normalizedScope)
+            }
+            updated.approvals.removeAll {
+                $0.id == id || ($0.operation == operation && $0.scope == normalizedScope)
+            }
+            updated.approvals.append(approval)
+            for replaced in replacedApprovals {
+                Self.appendAuditEvent(
+                    SecurityPolicyAuditEvent(
+                        timestamp: now,
+                        kind: .approvalRevoked,
+                        operation: replaced.operation,
+                        scope: replaced.scope,
+                        profile: updated.activeProfile,
+                        disposition: .ask,
+                        approvalID: replaced.id,
+                        approvalExpiresAt: replaced.expiresAt,
+                        approvalOneShot: replaced.oneShot
+                    ),
+                    to: &updated
+                )
+            }
+            Self.appendAuditEvent(
+                SecurityPolicyAuditEvent(
+                    timestamp: now,
+                    kind: .approvalGranted,
+                    operation: approval.operation,
+                    scope: approval.scope,
+                    profile: updated.activeProfile,
+                    disposition: .ask,
+                    approvalID: approval.id,
+                    approvalExpiresAt: approval.expiresAt,
+                    approvalOneShot: approval.oneShot
                 ),
                 to: &updated
             )
@@ -676,7 +774,9 @@ public actor SecurityPolicyEngine {
                         scope: revoked.scope,
                         profile: updated.activeProfile,
                         disposition: .ask,
-                        approvalID: revoked.id
+                        approvalID: revoked.id,
+                        approvalExpiresAt: revoked.expiresAt,
+                        approvalOneShot: revoked.oneShot
                     ),
                     to: &updated
                 )

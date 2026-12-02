@@ -13,6 +13,7 @@ enum Destination: String, CaseIterable, Identifiable {
     case flows = "HTTP Flows"
     case rules = "Traffic Rules"
     case securityTools = "Security Tools"
+    case security = "Security Settings"
     case aiBaseline = "AI & Baseline"
     case mcpAgent = "MCP & Agent"
     case development = "Development Status"
@@ -26,6 +27,7 @@ enum Destination: String, CaseIterable, Identifiable {
         case .flows: "globe"
         case .rules: "slider.horizontal.3"
         case .securityTools: "shield.lefthalf.filled"
+        case .security: "lock.shield"
         case .aiBaseline: "sparkles"
         case .mcpAgent: "cpu"
         case .development: "hammer"
@@ -74,7 +76,7 @@ final class AppModel {
     var visibleDestinations: [Destination] {
         switch uiMode {
         case .simple:
-            return [.dashboard, .setup, .flows, .aiBaseline, .packets]
+            return [.dashboard, .setup, .flows, .security, .aiBaseline, .packets]
         case .advanced:
             return Destination.allCases
         }
@@ -224,6 +226,22 @@ final class AppModel {
         oneShot: Bool
     ) async throws -> SecurityPolicyApproval {
         try await securityPolicy.grantApproval(
+            for: operation,
+            scope: scope,
+            expiresAt: expiresAt,
+            oneShot: oneShot
+        )
+    }
+
+    func updateSecurityApproval(
+        id: String,
+        for operation: SecurityOperation,
+        scope: String,
+        expiresAt: Date,
+        oneShot: Bool
+    ) async throws -> SecurityPolicyApproval {
+        try await securityPolicy.updateApproval(
+            id: id,
             for: operation,
             scope: scope,
             expiresAt: expiresAt,
