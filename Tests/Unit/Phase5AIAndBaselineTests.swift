@@ -220,14 +220,19 @@ final class Phase5AIAndBaselineTests: XCTestCase {
             flow("target", at: 1_801, device: "device-1", host: "new.test"),
             flow("boundary", at: 1_800, device: "device-1", host: "old.test")
         ])
-        let report = try await DeviceBaselineEngine.evaluateStoredFlows(database: database, against: baseline)
+        let policy = SecurityPolicyEngine(fileURL: nil)
+        let report = try await DeviceBaselineEngine.evaluateStoredFlows(
+            database: database, against: baseline, securityPolicy: policy
+        )
         XCTAssertEqual(report.evaluatedFlowCount, 1)
         XCTAssertFalse(report.evaluationTruncated)
         XCTAssertEqual(report.candidates.filter { $0.kind == .newDestinationHost }.map(\.flowID), ["target"])
 
         let targetTraffic = (0..<501).map { flow("later-\($0)", at: 2_000 + $0, device: "device-1") }
         try await database.upsertBatch(targetTraffic)
-        let limited = try await DeviceBaselineEngine.evaluateStoredFlows(database: database, against: baseline)
+        let limited = try await DeviceBaselineEngine.evaluateStoredFlows(
+            database: database, against: baseline, securityPolicy: policy
+        )
         XCTAssertEqual(limited.evaluatedFlowCount, 500)
         XCTAssertTrue(limited.evaluationTruncated)
         XCTAssertFalse(limited.candidates.contains { $0.kind == .higherTrafficFrequency })

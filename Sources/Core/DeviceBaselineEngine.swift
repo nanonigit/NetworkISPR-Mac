@@ -107,6 +107,7 @@ public struct BaselineEvaluationReport: Sendable, Equatable {
 
 public enum DeviceBaselineEngine {
     private static let storedFlowLimit = 500
+    static let evaluationScope = "device baseline evaluation"
 
     static func learnStoredFlows(
         database: FlowDatabase, deviceIdentifier: String, targetLearningSeconds: Double, conditionsNote: String
@@ -127,6 +128,14 @@ public enum DeviceBaselineEngine {
     }
 
     public static func evaluateStoredFlows(
+        database: FlowDatabase, against profile: DeviceBaselineProfile, securityPolicy: SecurityPolicyEngine
+    ) async throws -> BaselineEvaluationReport {
+        try await securityPolicy.require(.trafficAnalysis, scope: evaluationScope)
+        return try await evaluateAuthorizedStoredFlows(database: database, against: profile)
+    }
+
+    /// Used by the MCP entry point after its combined policy check.
+    static func evaluateAuthorizedStoredFlows(
         database: FlowDatabase, against profile: DeviceBaselineProfile
     ) async throws -> BaselineEvaluationReport {
         let limit = storedFlowLimit

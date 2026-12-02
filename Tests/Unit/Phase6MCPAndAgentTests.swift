@@ -30,6 +30,33 @@ private final class LockedStringBuffer: @unchecked Sendable {
 }
 
 final class Phase6MCPAndAgentTests: XCTestCase {
+    func testBaselineMCPRequiresBothApprovalsWithoutConsumingOnlyOne() async throws {
+        let db = try FlowDatabase(fileURL: nil)
+        let policy = makeSecurityPolicy()
+        try await policy.setDisposition(.ask, for: .mcpServerAccess, in: .secure)
+        try await policy.setDisposition(.ask, for: .trafficAnalysis, in: .secure)
+        let expiry = Date().addingTimeInterval(60)
+        let mcp = try await policy.grantApproval(
+            for: .mcpServerAccess, scope: "check_device_baseline:device-A", expiresAt: expiry, oneShot: true
+        )
+        let baseline = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "device-A", flows: [])
+        let server = MCPServer(database: db, governance: MCPGovernanceStore(securityPolicy: policy),
+                               baselineProvider: { [baseline] }, securityPolicy: policy)
+        let request = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_device_baseline","arguments":{"device_id":"device-A","flow_id":"unused"}}}"#
+        let blocked = await server.handleJSONRPCLine(request)
+        XCTAssertTrue(blocked?.contains(DeviceBaselineEngine.evaluationScope) == true)
+        let blockedState = await policy.snapshot()
+        XCTAssertTrue(blockedState.approvals.contains { $0.id == mcp.id })
+
+        let analysis = try await policy.grantApproval(
+            for: .trafficAnalysis, scope: DeviceBaselineEngine.evaluationScope, expiresAt: expiry, oneShot: true
+        )
+        let allowed = await server.handleJSONRPCLine(request)
+        XCTAssertTrue(allowed?.contains("evaluated_flow_count") == true)
+        let allowedState = await policy.snapshot()
+        XCTAssertFalse(allowedState.approvals.contains { $0.id == mcp.id || $0.id == analysis.id })
+    }
+
     func testBaselineToolDoesNotSubstituteAnotherDevicesProfile() async throws {
         let db = try FlowDatabase(fileURL: nil)
         let policy = makeSecurityPolicy()

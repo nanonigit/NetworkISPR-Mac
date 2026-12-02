@@ -145,11 +145,26 @@ public actor MCPServer {
         let policy = await governance.currentPolicy()
 
         if name != "request_active_action" {
-            let target = (arguments["flow_id"] as? String)
-                ?? (arguments["device_id"] as? String)
-                ?? "*"
+            let target: String
+            if name == "check_device_baseline" {
+                guard policy.allowReadOnlyTools else {
+                    return await deny(sessionID: sessionID, tool: name, category: .readOnlyMetadata,
+                                      reason: "Read-only tools disabled by policy.")
+                }
+                target = (arguments["device_id"] as? String) ?? "*"
+            } else {
+                target = (arguments["flow_id"] as? String) ?? (arguments["device_id"] as? String) ?? "*"
+            }
             do {
-                try await securityPolicy.require(.mcpServerAccess, scope: "\(name):\(target)", now: now)
+                let scope = "\(name):\(target)"
+                if name == "check_device_baseline" {
+                    try await securityPolicy.requireAll([
+                        SecurityPolicyRequirement(.mcpServerAccess, scope: scope),
+                        SecurityPolicyRequirement(.trafficAnalysis, scope: DeviceBaselineEngine.evaluationScope)
+                    ], now: now)
+                } else {
+                    try await securityPolicy.require(.mcpServerAccess, scope: scope, now: now)
+                }
             } catch {
                 return await deny(
                     sessionID: sessionID,
@@ -332,16 +347,13 @@ public actor MCPServer {
             }
 
         case "check_device_baseline":
-            guard policy.allowReadOnlyTools else {
-                return await deny(sessionID: sessionID, tool: name, category: .readOnlyMetadata, reason: "Read-only tools disabled by policy.")
-            }
             let deviceID = arguments["device_id"] as? String ?? "ALL"
             do {
                 let profiles = await baselineProvider()
                 guard let profile = profiles.first(where: { $0.deviceIdentifier == deviceID }) else {
                     return wrapErrorContent("No baseline profile found for device '\(deviceID)'.")
                 }
-                let report = try await DeviceBaselineEngine.evaluateStoredFlows(database: database, against: profile)
+                let report = try await DeviceBaselineEngine.evaluateAuthorizedStoredFlows(database: database, against: profile)
                 let items: [[String: Any]] = report.candidates.map { c in
                     [
                         "flow_id": c.flowID,

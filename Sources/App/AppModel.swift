@@ -279,9 +279,10 @@ final class AppModel {
 
     func evaluateStoredBaseline(_ profile: DeviceBaselineProfile) async -> BaselineEvaluationReport? {
         do {
-            try await securityPolicy.require(.trafficAnalysis, scope: "device baseline evaluation")
             let (database, _) = try await ensureFlowServices()
-            return try await DeviceBaselineEngine.evaluateStoredFlows(database: database, against: profile)
+            return try await DeviceBaselineEngine.evaluateStoredFlows(
+                database: database, against: profile, securityPolicy: securityPolicy
+            )
         } catch let error as SecurityPolicyError {
             errorMessage = error.localizedErrorDescription(using: localization)
         } catch {
