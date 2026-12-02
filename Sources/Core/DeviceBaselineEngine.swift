@@ -105,6 +105,25 @@ public struct BaselineEvaluationReport: Sendable, Equatable {
     public let evaluationTruncated: Bool
 }
 
+struct DeviceTrafficSample: Sendable {
+    let id: String
+    let startedAt: Date
+    let method: String
+    let scheme: String
+    let host: String
+    let httpVersion: String
+    let clientAddress: String?
+    let payloadBytes: Int
+}
+
+extension DeviceTrafficSample {
+    init(flow: HTTPFlow) {
+        self.init(id: flow.id, startedAt: flow.startedAt, method: flow.method, scheme: flow.scheme,
+                  host: flow.host, httpVersion: flow.httpVersion, clientAddress: flow.clientAddress,
+                  payloadBytes: flow.requestBody.count + flow.responseBody.count)
+    }
+}
+
 public enum DeviceBaselineEngine {
     private static let storedFlowLimit = 500
     static let evaluationScope = "device baseline evaluation"
@@ -113,16 +132,16 @@ public enum DeviceBaselineEngine {
         database: FlowDatabase, deviceIdentifier: String, targetLearningSeconds: Double, conditionsNote: String
     ) async throws -> DeviceBaselineProfile {
         let duration = targetLearningSeconds.isFinite && targetLearningSeconds > 0 ? targetLearningSeconds : 1800
-        let flows = try await database.fetchFlows(query: FlowQuery(
+        let flows = try await database.fetchBaselineSamples(
             deviceIdentifier: deviceIdentifier, limit: storedFlowLimit + 1
-        ))
+        )
         let truncated: Bool
         if let latest = flows.first, let excluded = flows.dropFirst(storedFlowLimit).first {
             truncated = latest.startedAt.timeIntervalSince(excluded.startedAt) <= duration
         } else {
             truncated = false
         }
-        return learnBaseline(deviceIdentifier: deviceIdentifier, flows: Array(flows.prefix(storedFlowLimit)),
+        return learnSamples(deviceIdentifier: deviceIdentifier, flows: Array(flows.prefix(storedFlowLimit)),
                              targetLearningSeconds: duration, conditionsNote: conditionsNote,
                              learningTruncated: truncated)
     }
@@ -139,12 +158,12 @@ public enum DeviceBaselineEngine {
         database: FlowDatabase, against profile: DeviceBaselineProfile
     ) async throws -> BaselineEvaluationReport {
         let limit = storedFlowLimit
-        let flows = try await database.fetchFlows(query: FlowQuery(
+        let flows = try await database.fetchBaselineSamples(
             deviceIdentifier: profile.deviceIdentifier,
             startedAfter: profile.trainingEndedAt ?? profile.createdAt,
             limit: limit + 1
-        ))
-        return detectAnomalies(flows: Array(flows.prefix(limit)), against: profile,
+        )
+        return evaluateSamples(flows: Array(flows.prefix(limit)), against: profile,
                                evaluationTruncated: flows.count > limit)
     }
 
@@ -156,6 +175,21 @@ public enum DeviceBaselineEngine {
         minObservedSpanSeconds: Double = 300,
         conditionsNote: String = "",
         learningTruncated: Bool = false
+    ) -> DeviceBaselineProfile {
+        learnSamples(deviceIdentifier: deviceIdentifier, flows: flows.map(DeviceTrafficSample.init(flow:)),
+                     targetLearningSeconds: targetLearningSeconds, minSampleFlows: minSampleFlows,
+                     minObservedSpanSeconds: minObservedSpanSeconds, conditionsNote: conditionsNote,
+                     learningTruncated: learningTruncated)
+    }
+
+    private static func learnSamples(
+        deviceIdentifier: String,
+        flows: [DeviceTrafficSample],
+        targetLearningSeconds: Double,
+        minSampleFlows: Int = 5,
+        minObservedSpanSeconds: Double = 300,
+        conditionsNote: String,
+        learningTruncated: Bool
     ) -> DeviceBaselineProfile {
         let learningDuration = targetLearningSeconds.isFinite && targetLearningSeconds > 0
             ? targetLearningSeconds : 1800
@@ -174,7 +208,7 @@ public enum DeviceBaselineEngine {
         let hosts = Array(Set(deviceFlows.map(\.host))).sorted()
         let protocols = Array(Set(deviceFlows.map { "\($0.scheme)/\($0.httpVersion)" })).sorted()
         let methods = Array(Set(deviceFlows.map { $0.method.uppercased() })).sorted()
-        let sizes = deviceFlows.map { $0.requestBody.count + $0.responseBody.count }
+        let sizes = deviceFlows.map(\.payloadBytes)
         let totalBytes = sizes.reduce(0, +)
         let avgBytes = deviceFlows.isEmpty ? 0 : Double(totalBytes) / Double(deviceFlows.count)
         let maxBytes = sizes.max() ?? 0
@@ -216,6 +250,14 @@ public enum DeviceBaselineEngine {
         against profile: DeviceBaselineProfile,
         volumeSpikeMultiplier: Double = 5.0,
         evaluationTruncated: Bool = false
+    ) -> BaselineEvaluationReport {
+        evaluateSamples(flows: flows.map(DeviceTrafficSample.init(flow:)), against: profile,
+                        volumeSpikeMultiplier: volumeSpikeMultiplier, evaluationTruncated: evaluationTruncated)
+    }
+
+    private static func evaluateSamples(
+        flows: [DeviceTrafficSample], against profile: DeviceBaselineProfile,
+        volumeSpikeMultiplier: Double = 5.0, evaluationTruncated: Bool
     ) -> BaselineEvaluationReport {
         // Older profiles lack capture bounds. Creation time is their conservative cutoff.
         let cutoff = profile.trainingEndedAt ?? profile.createdAt
@@ -264,7 +306,7 @@ public enum DeviceBaselineEngine {
                 ))
             }
 
-            let totalSize = flow.requestBody.count + flow.responseBody.count
+            let totalSize = flow.payloadBytes
             if profile.sampleFlowCount > 0 && totalSize > volumeThreshold {
                 candidates.append(AnomalyCandidate(
                     flowID: flow.id,
@@ -326,7 +368,7 @@ public enum DeviceBaselineEngine {
         return decoded
     }
 
-    private static func filterFlows(_ flows: [HTTPFlow], for deviceIdentifier: String) -> [HTTPFlow] {
+    private static func filterFlows(_ flows: [DeviceTrafficSample], for deviceIdentifier: String) -> [DeviceTrafficSample] {
         if deviceIdentifier.isEmpty || deviceIdentifier == "ALL" {
             return flows
         }

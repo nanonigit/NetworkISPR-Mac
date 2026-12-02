@@ -32,8 +32,6 @@ public struct FlowQuery: Sendable, Equatable {
     public var statusClass: Int?
     public var webSocketOnly: Bool
     public var decryptedOnly: Bool
-    public var deviceIdentifier: String?
-    public var startedAfter: Date?
     public var limit: Int
     public var offset: Int
 
@@ -44,8 +42,6 @@ public struct FlowQuery: Sendable, Equatable {
         statusClass: Int? = nil,
         webSocketOnly: Bool = false,
         decryptedOnly: Bool = false,
-        deviceIdentifier: String? = nil,
-        startedAfter: Date? = nil,
         limit: Int = 500,
         offset: Int = 0
     ) {
@@ -55,8 +51,6 @@ public struct FlowQuery: Sendable, Equatable {
         self.statusClass = statusClass
         self.webSocketOnly = webSocketOnly
         self.decryptedOnly = decryptedOnly
-        self.deviceIdentifier = deviceIdentifier
-        self.startedAfter = startedAfter
         self.limit = max(1, min(limit, 5_000))
         self.offset = max(0, offset)
     }
@@ -501,15 +495,6 @@ public actor FlowDatabase {
         if query.decryptedOnly {
             clauses.append("is_decrypted = 1")
         }
-        if let device = query.deviceIdentifier, !device.isEmpty, device != "ALL" {
-            clauses.append(device == "unknown" ? "(client_address = ? OR client_address IS NULL)" : "client_address = ?")
-            textBindings.append(device)
-            bindOrder.append(true)
-        }
-        if query.startedAfter != nil {
-            clauses.append("started_at > ?")
-        }
-
         let whereClause = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
         let sql = """
         SELECT id, started_at, duration_ms, method, scheme, host, port, path, http_version,
@@ -541,10 +526,6 @@ public actor FlowDatabase {
             }
             paramIndex += 1
         }
-        if let startedAfter = query.startedAfter {
-            sqlite3_bind_double(stmt, paramIndex, startedAfter.timeIntervalSince1970)
-            paramIndex += 1
-        }
         sqlite3_bind_int(stmt, paramIndex, Int32(query.limit))
         sqlite3_bind_int(stmt, paramIndex + 1, Int32(query.offset))
 
@@ -555,6 +536,68 @@ public actor FlowDatabase {
             guard result == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(db)) }
             let flow = try readFlowRow(stmt: stmt, db: db)
             flows.append(flow)
+        }
+    }
+
+    /// Reads only features used for behavior comparison, without opening payloads or frame previews.
+    func fetchBaselineSamples(
+        deviceIdentifier: String, startedAfter: Date? = nil, limit: Int
+    ) throws -> [DeviceTrafficSample] {
+        let db = connection.pointer
+        let filtersDevice = !deviceIdentifier.isEmpty && deviceIdentifier != "ALL"
+        var clauses: [String] = []
+        if filtersDevice {
+            clauses.append(deviceIdentifier == "unknown"
+                ? "(client_address = ? OR client_address IS NULL)" : "client_address = ?")
+        }
+        if startedAfter != nil { clauses.append("started_at > ?") }
+        let whereClause = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
+        let sql = """
+        SELECT id, started_at, method, scheme, host, http_version, client_address,
+               CASE WHEN typeof(request_body) = 'blob' THEN length(request_body) END,
+               CASE WHEN typeof(response_body) = 'blob' THEN length(response_body) END
+        FROM http_flows
+        \(whereClause)
+        ORDER BY started_at DESC, id ASC
+        LIMIT ?;
+        """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(statement) }
+        var index: Int32 = 1
+        if filtersDevice {
+            bindText(statement, index, deviceIdentifier)
+            index += 1
+        }
+        if let startedAfter {
+            sqlite3_bind_double(statement, index, startedAfter.timeIntervalSince1970)
+            index += 1
+        }
+        sqlite3_bind_int(statement, index, Int32(max(1, min(limit, 5_000))))
+        // AES-GCM v1 storage uses a 12-byte nonce and a 16-byte tag per body.
+        let overhead: Int64 = payloadKey == nil ? 0 : 12 + 16
+        var samples: [DeviceTrafficSample] = []
+        while true {
+            let result = sqlite3_step(statement)
+            if result == SQLITE_DONE { return samples }
+            guard result == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(db)) }
+            let requestSize = sqlite3_column_int64(statement, 7)
+            let responseSize = sqlite3_column_int64(statement, 8)
+            guard sqlite3_column_type(statement, 7) == SQLITE_INTEGER,
+                  sqlite3_column_type(statement, 8) == SQLITE_INTEGER,
+                  requestSize >= overhead, responseSize >= overhead else {
+                throw FlowDatabaseError.corruptRecord("Invalid payload length for baseline analysis.")
+            }
+            samples.append(DeviceTrafficSample(
+                id: columnText(statement, 0),
+                startedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 1)),
+                method: columnText(statement, 2), scheme: columnText(statement, 3),
+                host: columnText(statement, 4), httpVersion: columnText(statement, 5),
+                clientAddress: columnOptionalText(statement, 6),
+                payloadBytes: Int(requestSize + responseSize - 2 * overhead)
+            ))
         }
     }
 

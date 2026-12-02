@@ -274,6 +274,8 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let byQuery = try await reopened.fetchFlows(query: FlowQuery(searchText: "query-private-sample"))
         XCTAssertTrue(byQuery.isEmpty)
         try await reopened.upsert(flow)
+        let samples = try await reopened.fetchBaselineSamples(deviceIdentifier: "ALL", limit: 10)
+        XCTAssertEqual(samples.map(\.payloadBytes), [flow.requestBody.count + flow.responseBody.count])
 
         // Swapping authenticated fields must fail even though both fields use the same key.
         var connection: OpaquePointer?
@@ -287,6 +289,8 @@ final class Phase2FlowAndProxyTests: XCTestCase {
             XCTFail("A payload from another field must fail authentication.")
         } catch FlowDatabaseError.payloadProtection {
         }
+        let metadataAfterSwap = try await reopened.fetchBaselineSamples(deviceIdentifier: "ALL", limit: 10)
+        XCTAssertEqual(metadataAfterSwap.map(\.payloadBytes), [2 * flow.responseBody.count])
         withExtendedLifetime(writer) {}
     }
 
