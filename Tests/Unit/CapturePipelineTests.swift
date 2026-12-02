@@ -2,6 +2,10 @@ import XCTest
 import os
 @testable import NetworkISPRCore
 
+private struct CaptureDataPolicyAuthorizer: SecurityPolicyAdminAuthorizing {
+    func authorizePolicyChange() async -> Bool { true }
+}
+
 @MainActor
 final class CapturePipelineTests: XCTestCase {
     private func frame(_ count: Int = 42) -> CaptureFrame {
@@ -68,6 +72,67 @@ final class CapturePipelineTests: XCTestCase {
             XCTAssertEqual(try PCAPReader.read(url: file).packets.count, 1)
             XCTAssertEqual(try Data(contentsOf: file).count, 82)
         }
+    }
+
+    func testRingBufferPolicyAskPreservesPCAPFilesAndStopsBeforeDeletion() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var limits = CaptureLimits(fileBytes: 100, sessionBytes: 180)
+        limits.limitMode = .ringBufferOverwrite
+        let frames = [frame(), frame(), frame()]
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: CaptureDataPolicyAuthorizer())
+        let engine = CaptureEngine(
+            sourceFactory: { _ in ScriptedSource(frames: frames) },
+            limits: limits,
+            automaticPolling: false,
+            securityPolicy: policy
+        )
+
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        let processed = await engine.processAvailablePackets()
+        let status = await engine.status()
+        let events = await policy.snapshot().auditEvents
+
+        XCTAssertFalse(processed)
+        XCTAssertFalse(status.isRunning)
+        XCTAssertEqual(status.packetCount, 2)
+        XCTAssertEqual(status.evictedFileCount, 0)
+        XCTAssertEqual(status.files.count, 2)
+        XCTAssertTrue(status.files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        XCTAssertTrue(status.failure?.contains("deleteTrafficData") == true)
+        XCTAssertEqual(events.last(where: { $0.operation == .deleteTrafficData })?.outcome, .approvalRequired)
+    }
+
+    func testRingBufferPolicyAllowEvictsOldestCompletedPCAPFile() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var limits = CaptureLimits(fileBytes: 100, sessionBytes: 180)
+        limits.limitMode = .ringBufferOverwrite
+        let frames = [frame(), frame(), frame()]
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: CaptureDataPolicyAuthorizer())
+        try await policy.setDisposition(.allow, for: .deleteTrafficData, in: .secure)
+        let engine = CaptureEngine(
+            sourceFactory: { _ in ScriptedSource(frames: frames) },
+            limits: limits,
+            automaticPolling: false,
+            securityPolicy: policy
+        )
+
+        try await engine.start(interface: "lo0", directory: directory, authorized: true)
+        let processed = await engine.processAvailablePackets()
+        let status = await engine.status()
+        let events = await policy.snapshot().auditEvents
+
+        XCTAssertTrue(processed)
+        XCTAssertEqual(status.packetCount, 3)
+        XCTAssertEqual(status.evictedFileCount, 1)
+        XCTAssertEqual(status.files.count, 2)
+        let firstFileURL: URL = try XCTUnwrap(status.files.first)
+        let sessionDirectory = firstFileURL.deletingLastPathComponent()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sessionDirectory.appendingPathComponent("capture-0001.pcap").path))
+        XCTAssertTrue(status.files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        XCTAssertEqual(events.last(where: { $0.operation == .deleteTrafficData })?.outcome, .allowed)
+        try await engine.stop()
     }
 
     func testStatisticsFailureDoesNotClaimZeroDrops() async throws {
