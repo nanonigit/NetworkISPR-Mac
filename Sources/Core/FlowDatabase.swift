@@ -374,7 +374,8 @@ public actor FlowDatabase {
     }
 
     @discardableResult
-    public func pruneExpired(now: Date = Date()) throws -> Int {
+    public func pruneExpired(now: Date = Date()) async throws -> Int {
+        try await securityPolicy.require(.deleteTrafficData, scope: "expired HTTP flow retention")
         guard let db else { return 0 }
         let cutoff = now.timeIntervalSince1970 - Double(retentionDays * 86_400)
         var stmt: OpaquePointer?

@@ -78,6 +78,7 @@ public actor CaptureService {
         try Task.checkCancellation()
         guard authorized else { throw HelperCaptureError.permissionRequired }
         try await securityPolicy.requireAll([
+            SecurityPolicyRequirement(.selectNetworkInterface, scope: interface),
             SecurityPolicyRequirement(.packetCapture, scope: interface),
             SecurityPolicyRequirement(.trafficAnalysis, scope: interface)
         ])

@@ -67,9 +67,11 @@ UI操作、Capture/Proxy/Network API、MCP Server/Client、AI Agentは、実行�
 
 CaptureServiceは同じPolicy Engineを通常取得とヘルパー取得の保存エンジンへ注入する。PCAPリングバッファが古い完了ファイルを削除するたびに`deleteTrafficData`を対象インターフェースの範囲で評価し、Ask/Denyまたは監査保存失敗時はファイルを削除せず取得を停止する。許可後のファイル削除にも失敗を握りつぶさず、取得を止めてエラーを表示する。
 
-CaptureServiceはバックエンドを選ぶ前に`packetCapture`と`trafficAnalysis`を同じ対象インターフェースで評価する。PCAP読込はAppModelのファイル選択・macOSのファイルオープン両方が通る`PCAPAnalysisService`で`trafficAnalysis`を評価し、許可後だけバックグラウンドでファイルを開く。オフライン解析の監査スコープは固定値とし、ユーザーのファイル名やパスを残さない。
+CaptureServiceはバックエンドを選ぶ前に`selectNetworkInterface`、`packetCapture`、`trafficAnalysis`を同じ対象インターフェースで評価する。PCAP読込はAppModelのファイル選択・macOSのファイルオープン両方が通る`PCAPAnalysisService`で`trafficAnalysis`を評価し、許可後だけバックグラウンドでファイルを開く。オフライン解析の監査スコープは固定値とし、ユーザーのファイル名やパスを残さない。
 
 複数の開始前提は`requireAll`で同じポリシー状態から評価し、いずれかがAsk/Denyなら開始せず単発承認も消費しない。同一操作が異なるスコープで重複する要求も拒否する。Proxyは通常/透過の両モードで`tlsDecryption`、透過モードでは加えて`networkSharing`を確認する。mitmproxyの秘密鍵付きCAバンドルがない初回生成では`manageCertificates`も同時評価し、許可より先に設定ディレクトリやmitmproxy設定を作成しない。USB HTTPS疎通試験は固定スコープの`generateTestEvidence`をcurl起動・インターフェース探索より前に評価する。
+
+期限切れFlowを削除する`FlowDatabase.pruneExpired`も`deleteTrafficData`を評価し、Ask/Denyで行を保持する。ポリシーは削除メソッドの境界で適用するが、保持期間の管理UIと定期実行は未接続。
 
 ### Security Policy Foundationの実装範囲と制約
 

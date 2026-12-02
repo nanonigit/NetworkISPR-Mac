@@ -125,6 +125,27 @@ final class CaptureServiceTests: XCTestCase {
             XCTAssertEqual(decision?.outcome, expectedOutcome)
         }
     }
+    func testDeniedInterfaceSelectionPreventsCaptureBackendStart() async throws {
+        let local = RoutingBackend(), helper = RoutingBackend()
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: CaptureServicePolicyAuthorizer())
+        try await policy.setDisposition(.deny, for: .selectNetworkInterface, in: .secure)
+        let service = CaptureService(
+            local: local,
+            helper: helper,
+            registration: { .notRegistered },
+            securityPolicy: policy
+        )
+
+        do {
+            try await service.start(interface: "en7", directory: directory, authorized: true)
+            XCTFail("A denied interface selection must not start packet capture.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .selectNetworkInterface, scope: "en7"))
+        }
+        let localStarts = await local.starts, helperStarts = await helper.starts
+        XCTAssertEqual(localStarts, 0)
+        XCTAssertEqual(helperStarts, 0)
+    }
     func testStorageLimitModeIsSentToBothCaptureBackends() async {
         let local = RoutingBackend(), helper = RoutingBackend()
         let service = CaptureService(local: local, helper: helper, registration: { .notRegistered })

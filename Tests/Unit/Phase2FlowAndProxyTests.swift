@@ -84,7 +84,8 @@ final class Phase2FlowAndProxyTests: XCTestCase {
     }
 
     func testSQLiteRetentionPruningDeletesOldFlows() async throws {
-        let db = try FlowDatabase(fileURL: nil, retentionDays: 7)
+        let policy = try await policyAllowing(.deleteTrafficData)
+        let db = try FlowDatabase(fileURL: nil, retentionDays: 7, securityPolicy: policy)
         let now = Date(timeIntervalSince1970: 1_750_000_000)
         let oldFlow = HTTPFlow(
             id: "old",
@@ -109,6 +110,38 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(deleted, 1)
         let remaining = try await db.fetchFlows()
         XCTAssertEqual(remaining.map(\.id), ["fresh"])
+    }
+
+    func testRetentionPruningAskAndDenyPreserveExpiredFlows() async throws {
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+        let oldFlow = HTTPFlow(
+            id: "retention-policy-old",
+            startedAt: now.addingTimeInterval(-10 * 86_400),
+            method: "GET",
+            scheme: "http",
+            host: "old.example.test",
+            port: 80,
+            path: "/"
+        )
+
+        for (disposition, expectedError) in [
+            (SecurityDisposition.ask, SecurityPolicyError.approvalRequired(operation: .deleteTrafficData, scope: "expired HTTP flow retention")),
+            (SecurityDisposition.deny, SecurityPolicyError.operationDenied(operation: .deleteTrafficData, scope: "expired HTTP flow retention"))
+        ] {
+            let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+            try await policy.setDisposition(disposition, for: .deleteTrafficData, in: .secure)
+            let db = try FlowDatabase(fileURL: nil, retentionDays: 7, securityPolicy: policy)
+            try await db.upsert(oldFlow)
+
+            do {
+                _ = try await db.pruneExpired(now: now)
+                XCTFail("Retention deletion must stop for Ask and Deny policies.")
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, expectedError)
+            }
+            let flows = try await db.fetchFlows()
+            XCTAssertEqual(flows.map(\.id), [oldFlow.id])
+        }
     }
 
     func testHARExportMasksSecretsAndRoundTrips() async throws {

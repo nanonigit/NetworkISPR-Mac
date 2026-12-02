@@ -16,7 +16,9 @@ Security Policyはアプリ内設定変更とmacOS権限を別々に検証する
 
 複数の開始前提を持つ操作では、同じポリシー状態で一括判定され、いずれかがAsk/Denyなら実行されず、前提の一部に使える単発承認が残ることを確認する。同一操作の異なるスコープが重複する要求も拒否する。Proxyは通常/透過の両モードでTLS復号を判定し、透過モードの共有と、秘密鍵付きCAバンドルの有無に基づく初回CA生成の証明書管理も合わせて評価する。USB HTTPS疎通試験は`generateTestEvidence`のAllow/Ask/Denyをcurl起動前に評価する。
 
-ライブ取得開始は通常取得・ヘルパー取得のバックエンド選択前に`packetCapture`と`trafficAnalysis`を評価し、Ask/Denyでは両経路が開始しないことを確認する。オフラインPCAP読込はAsk/Denyでファイルを開かず、Allowまたは有効な承認で解析し、監査スコープにファイル名・パスを含めないことを確認する。
+HTTP Flowの保持期限削除も`deleteTrafficData`でAsk/Denyを判定し、拒否・承認要求時は期限超過行を保持する。保持期間の変更UIと定期実行は別途受入する。
+
+ライブ取得開始は通常取得・ヘルパー取得のバックエンド選択前に`selectNetworkInterface`、`packetCapture`、`trafficAnalysis`を評価し、Ask/Denyでは両経路が開始しないことを確認する。オフラインPCAP読込はAsk/Denyでファイルを開かず、Allowまたは有効な承認で解析し、監査スコープにファイル名・パスを含めないことを確認する。
 
 PCAPリングバッファは最古ファイルの削除ごとに`deleteTrafficData`を評価する。Ask/Denyまたは監査保存失敗では削除前に取得が停止し、元ファイルが残ること、Allowまたは適用可能な承認では監査記録を残して削除することを通常取得・ヘルパー取得の両経路で確認する。
 

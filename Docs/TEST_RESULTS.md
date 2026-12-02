@@ -179,6 +179,6 @@ CaptureServiceは通常取得/ヘルパー取得の開始前に`trafficAnalysis`
 
 ## 2026-12-02 Proxy/TLSと疎通検証のPolicy Decision Point
 
-複数の開始前提をSecurity Policy Engineで一括評価し、Ask/Deny時に一部の単発承認を消費しないようにした。同一操作の異なるスコープが重複する要求も拒否する。通常/透過ProxyのTLS復号、透過Proxyのネットワーク共有、秘密鍵付きmitmproxy CAバンドルがない場合の証明書管理を起動前に確認する。公開CA証明書だけが残る部分状態も試験した。USB HTTPS疎通試験は`generateTestEvidence`で制御し、Secure ModeのDenyをインターフェース探索・curl起動より先に返す。
+複数の開始前提をSecurity Policy Engineで一括評価し、Ask/Deny時に一部の単発承認を消費しないようにした。同一操作の異なるスコープが重複する要求も拒否する。通常/透過ProxyのTLS復号、透過Proxyのネットワーク共有、秘密鍵付きmitmproxy CAバンドルがない場合の証明書管理を起動前に確認する。公開CA証明書だけが残る部分状態も試験した。USB HTTPS疎通試験は`generateTestEvidence`で制御し、Secure ModeのDenyをインターフェース探索・curl起動より先に返す。期限切れHTTP Flowの削除にも`deleteTrafficData`を追加し、Ask/Denyでは保存行を維持する。ライブ取得では選択インターフェースの`selectNetworkInterface`も実処理前に評価する。
 
-関連テスト: **54件、失敗0**。全`swift test`: **193件、失敗0**。`bash Scripts/build-app.sh`、梱包`.app`の`codesign --verify --strict --deep`、Info.plistとlaunchd plistの`plutil -lint`に成功。TLS実端末の復号、OS管理者認証、管理画面の接続状況表示は未検証。SEC-02に表示文言の更新を記録した。
+関連テスト: **56件、失敗0**。全`swift test`: **195件、失敗0**。`bash Scripts/build-app.sh`、梱包`.app`の`codesign --verify --strict --deep`、Info.plistとlaunchd plistの`plutil -lint`に成功。期限切れFlowのAsk/Deny保持と選択インターフェースのDenyを確認した。保持期間の設定・定期実行、TLS実端末の復号、OS管理者認証、管理画面の接続状況表示は未検証。SEC-02に表示文言の更新を記録した。
