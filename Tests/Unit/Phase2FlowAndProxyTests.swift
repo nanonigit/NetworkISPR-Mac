@@ -167,7 +167,8 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let url = directory.appendingPathComponent("protected.sqlite")
         let key = SymmetricKey(size: .bits256)
         let flow = HTTPFlow(
-            id: "protected-flow", method: "POST", scheme: "https", host: "iot.test", port: 443, path: "/",
+            id: "protected-flow", method: "POST", scheme: "https", host: "iot.test", port: 443,
+            path: "/device/status?token=query-private-sample#fragment-private-sample",
             requestHeaders: [.init(name: "Authorization", value: "header-private-sample")],
             requestBody: Data("request-private-sample".utf8),
             responseHeaders: [.init(name: "Set-Cookie", value: "cookie-private-sample")],
@@ -179,7 +180,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         try await writer.upsert(flow)
         let walURL = URL(fileURLWithPath: url.path + "-wal")
         let diskData = try Data(contentsOf: url) + Data(contentsOf: walURL)
-        for secret in ["header", "request", "cookie", "response", "websocket"] {
+        for secret in ["header", "request", "cookie", "response", "websocket", "query", "fragment"] {
             XCTAssertNil(diskData.range(of: Data("\(secret)-private-sample".utf8)))
         }
         XCTAssertThrowsError(try FlowDatabase(fileURL: url))
@@ -190,18 +191,59 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(row?.requestBody, flow.requestBody)
         XCTAssertEqual(row?.responseHeaders, flow.responseHeaders)
         XCTAssertEqual(row?.responseBody, flow.responseBody)
+        XCTAssertEqual(row?.path, flow.path)
         XCTAssertEqual(row?.webSocketFrames.first?.payloadPreview, flow.webSocketFrames.first?.payloadPreview)
+        let byPath = try await reopened.fetchFlows(query: FlowQuery(searchText: "/device/status"))
+        XCTAssertEqual(byPath.map(\.id), [flow.id])
+        let byQuery = try await reopened.fetchFlows(query: FlowQuery(searchText: "query-private-sample"))
+        XCTAssertTrue(byQuery.isEmpty)
+        try await reopened.upsert(flow)
 
         // Swapping authenticated fields must fail even though both fields use the same key.
         var connection: OpaquePointer?
         XCTAssertEqual(sqlite3_open_v2(url.path, &connection, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
         defer { sqlite3_close(connection) }
+        XCTAssertEqual(sqlite3_exec(connection, "UPDATE http_flows SET path = '/old-writer';", nil, nil, nil),
+                       SQLITE_CONSTRAINT)
         XCTAssertEqual(sqlite3_exec(connection, "UPDATE http_flows SET request_body = response_body;", nil, nil, nil), SQLITE_OK)
         do {
             _ = try await reopened.fetchFlow(id: flow.id)
             XCTFail("A payload from another field must fail authentication.")
         } catch FlowDatabaseError.payloadProtection {
         }
+        withExtendedLifetime(writer) {}
+    }
+
+    func testVersionOneProtectedDatabaseKeepsLegacyTargetAndProtectsNewWrites() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("schema-v1.sqlite")
+        let key = SymmetricKey(size: .bits256)
+        let writer = try FlowDatabase(fileURL: url, payloadKey: key)
+        let legacy = HTTPFlow(id: "legacy", method: "GET", scheme: "https", host: "iot.test", port: 443,
+                              path: "/legacy?query=old")
+        try await writer.upsert(legacy)
+        var connection: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(url.path, &connection, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        defer { sqlite3_close(connection) }
+        let fixtureSQL = """
+        DROP TRIGGER require_protected_request_target_insert;
+        DROP TRIGGER require_protected_request_target_update;
+        ALTER TABLE http_flows DROP COLUMN protected_request_target;
+        UPDATE http_flows SET path = '/legacy?query=old' WHERE id = 'legacy';
+        PRAGMA user_version = 1;
+        """
+        XCTAssertEqual(sqlite3_exec(connection, fixtureSQL, nil, nil, nil), SQLITE_OK)
+        let upgraded = try FlowDatabase(fileURL: url, payloadKey: key)
+        let old = try await upgraded.fetchFlow(id: legacy.id)
+        XCTAssertEqual(old?.path, legacy.path)
+        let fresh = HTTPFlow(id: "fresh", method: "GET", scheme: "https", host: "iot.test", port: 443,
+                             path: "/fresh?query=new-private-value")
+        try await upgraded.upsert(fresh)
+        let new = try await upgraded.fetchFlow(id: fresh.id)
+        XCTAssertEqual(new?.path, fresh.path)
+        let querySearch = try await upgraded.fetchFlows(query: FlowQuery(searchText: "new-private-value"))
+        XCTAssertTrue(querySearch.isEmpty)
         withExtendedLifetime(writer) {}
     }
 

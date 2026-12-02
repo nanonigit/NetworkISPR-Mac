@@ -71,7 +71,7 @@ public struct FlowDatabaseStats: Sendable, Equatable {
 }
 
 public actor FlowDatabase {
-    private static let currentSchemaVersion: Int32 = 1
+    private static let currentSchemaVersion: Int32 = 2
     private static let transientDestructor = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     private final class ConnectionBox: @unchecked Sendable {
@@ -246,7 +246,7 @@ public actor FlowDatabase {
         SELECT id, started_at, duration_ms, method, scheme, host, port, path, http_version,
                client_address, server_address, request_headers_json, request_body,
                status_code, reason_phrase, response_headers_json, response_body,
-               tls_state_json, tags_json, note
+               tls_state_json, tags_json, note, protected_request_target
         FROM http_flows ORDER BY id;
         """
         var statement: OpaquePointer?
@@ -295,8 +295,8 @@ public actor FlowDatabase {
                 id, started_at, duration_ms, method, scheme, host, port, path, http_version,
                 client_address, server_address, request_headers_json, request_body,
                 status_code, reason_phrase, response_headers_json, response_body,
-                tls_state_json, is_websocket, is_decrypted, tags_json, note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                tls_state_json, is_websocket, is_decrypted, tags_json, note, protected_request_target
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 started_at = excluded.started_at,
                 duration_ms = excluded.duration_ms,
@@ -318,7 +318,8 @@ public actor FlowDatabase {
                 is_websocket = excluded.is_websocket,
                 is_decrypted = excluded.is_decrypted,
                 tags_json = excluded.tags_json,
-                note = excluded.note;
+                note = excluded.note,
+                protected_request_target = excluded.protected_request_target;
             """
             var flowStmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, flowSQL, -1, &flowStmt, nil) == SQLITE_OK, let flowStmt else {
@@ -359,7 +360,14 @@ public actor FlowDatabase {
                 bindText(flowStmt, 5, flow.scheme)
                 bindText(flowStmt, 6, flow.host)
                 sqlite3_bind_int(flowStmt, 7, Int32(flow.port))
-                bindText(flowStmt, 8, flow.path)
+                if payloadKey != nil {
+                    let searchablePath = flow.path.unicodeScalars.prefix { $0 != "?" && $0 != "#" }
+                    bindText(flowStmt, 8, String(searchablePath))
+                    try bindProtectedText(flowStmt, 23, flow.path, domain: ["flow", flow.id, "requestTarget"])
+                } else {
+                    bindText(flowStmt, 8, flow.path)
+                    sqlite3_bind_null(flowStmt, 23)
+                }
                 bindText(flowStmt, 9, flow.httpVersion)
                 bindOptionalText(flowStmt, 10, flow.clientAddress)
                 bindOptionalText(flowStmt, 11, flow.serverAddress)
@@ -456,7 +464,7 @@ public actor FlowDatabase {
         SELECT id, started_at, duration_ms, method, scheme, host, port, path, http_version,
                client_address, server_address, request_headers_json, request_body,
                status_code, reason_phrase, response_headers_json, response_body,
-               tls_state_json, tags_json, note
+               tls_state_json, tags_json, note, protected_request_target
         FROM http_flows
         \(whereClause)
         ORDER BY started_at DESC
@@ -499,7 +507,7 @@ public actor FlowDatabase {
         SELECT id, started_at, duration_ms, method, scheme, host, port, path, http_version,
                client_address, server_address, request_headers_json, request_body,
                status_code, reason_phrase, response_headers_json, response_body,
-               tls_state_json, tags_json, note
+               tls_state_json, tags_json, note, protected_request_target
         FROM http_flows WHERE id = ? LIMIT 1;
         """
         var stmt: OpaquePointer?
@@ -780,7 +788,7 @@ public actor FlowDatabase {
             let key = try configurePayloadProtection(
                 db: db, explicitKey: payloadKey, keyStore: keyStore, requireManagedProtection: requireManagedProtection
             )
-            try migrateSchema(db: db)
+            try migrateSchema(db: db, protectsPayloads: key != nil)
             try exec(db: db, sql: "COMMIT;")
             return key
         } catch {
@@ -789,7 +797,7 @@ public actor FlowDatabase {
         }
     }
 
-    private static func migrateSchema(db: OpaquePointer) throws {
+    private static func migrateSchema(db: OpaquePointer, protectsPayloads: Bool) throws {
         var stmt: OpaquePointer?
         var version: Int32 = 0
         if sqlite3_prepare_v2(db, "PRAGMA user_version;", -1, &stmt, nil) == SQLITE_OK, let stmt {
@@ -837,9 +845,31 @@ public actor FlowDatabase {
                 timestamp REAL NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_ws_frames_flow_id ON websocket_frames(flow_id, timestamp ASC);
-            PRAGMA user_version = \(currentSchemaVersion);
             """
             try exec(db: db, sql: schema)
+        }
+        if version < 2 {
+            try exec(db: db, sql: "ALTER TABLE http_flows ADD COLUMN protected_request_target BLOB;")
+            if protectsPayloads {
+                try exec(db: db, sql: """
+                    CREATE TRIGGER require_protected_request_target_insert
+                    BEFORE INSERT ON http_flows
+                    WHEN typeof(NEW.protected_request_target) != 'blob'
+                         OR instr(NEW.path, '?') != 0 OR instr(NEW.path, '#') != 0
+                    BEGIN
+                        SELECT RAISE(ABORT, 'Encrypted request target required');
+                    END;
+                    CREATE TRIGGER require_protected_request_target_update
+                    BEFORE UPDATE OF path, protected_request_target ON http_flows
+                    WHEN typeof(NEW.protected_request_target) != 'blob'
+                         OR NEW.protected_request_target IS OLD.protected_request_target
+                         OR instr(NEW.path, '?') != 0 OR instr(NEW.path, '#') != 0
+                    BEGIN
+                        SELECT RAISE(ABORT, 'Encrypted request target required');
+                    END;
+                    """)
+            }
+            try exec(db: db, sql: "PRAGMA user_version = \(currentSchemaVersion);")
         }
     }
 
@@ -851,7 +881,15 @@ public actor FlowDatabase {
         let scheme = columnText(stmt, 4)
         let host = columnText(stmt, 5)
         let port = Int(sqlite3_column_int(stmt, 6))
-        let path = columnText(stmt, 7)
+        let path: String
+        if sqlite3_column_type(stmt, 20) != SQLITE_NULL {
+            guard payloadKey != nil else {
+                throw FlowDatabaseError.payloadProtection("The request target requires the database key.")
+            }
+            path = try readProtectedText(stmt, 20, domain: ["flow", id, "requestTarget"])
+        } else {
+            path = columnText(stmt, 7)
+        }
         let httpVersion = columnText(stmt, 8)
         let clientAddress = columnOptionalText(stmt, 9)
         let serverAddress = columnOptionalText(stmt, 10)
