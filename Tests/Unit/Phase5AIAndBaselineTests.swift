@@ -178,6 +178,33 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertEqual(reloaded.knownHosts, ["iot.test"])
     }
 
+    func testBaselineUsesRecentTrainingWindowAndOnlyLaterTrafficForFrequency() {
+        let start = Date(timeIntervalSince1970: 1_750_000_000)
+        func flow(_ id: String, at seconds: Double, host: String = "known.test") -> HTTPFlow {
+            HTTPFlow(id: id, startedAt: start.addingTimeInterval(seconds), method: "GET",
+                     scheme: "https", host: host, port: 443, path: "/?token=private-query",
+                     clientAddress: "device-1")
+        }
+        let outsideWindow = flow("outside", at: -1, host: "old.test")
+        let training = (0..<7).map { flow("training-\($0)", at: Double($0 * 300)) }
+        let baseline = DeviceBaselineEngine.learnBaseline(
+            deviceIdentifier: "device-1", flows: training + [outsideWindow]
+        )
+        XCTAssertEqual(baseline.sampleFlowCount, 7)
+        XCTAssertEqual(baseline.trainingStartedAt, start)
+        XCTAssertEqual(baseline.trainingEndedAt, start.addingTimeInterval(1800))
+        XCTAssertEqual(baseline.knownHosts, ["known.test"])
+        let later = (0..<6).map { flow("later-\($0)", at: Double(1860 + $0 * 60), host: "new.test") }
+        let report = DeviceBaselineEngine.detectAnomalies(flows: later + training + [outsideWindow], against: baseline)
+        XCTAssertEqual(report.evaluatedFlowCount, later.count)
+        XCTAssertTrue(report.candidates.contains { $0.kind == .higherTrafficFrequency && $0.flowID == "later-5" })
+        XCTAssertTrue(report.candidates.allSatisfy { $0.flowID.hasPrefix("later-") })
+        XCTAssertFalse(report.candidates.contains { $0.observedFact.contains("private-query") })
+        let burst = DeviceBaselineEngine.detectAnomalies(flows: Array(later.prefix(5)), against: baseline)
+        XCTAssertFalse(burst.candidates.contains { $0.kind == .higherTrafficFrequency })
+    }
+
+
     func testDeviceBaselineStoreRequiresPolicyAndScopedApprovalBeforeSaving() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

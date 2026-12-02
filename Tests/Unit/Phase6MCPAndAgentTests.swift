@@ -30,6 +30,20 @@ private final class LockedStringBuffer: @unchecked Sendable {
 }
 
 final class Phase6MCPAndAgentTests: XCTestCase {
+    func testBaselineToolDoesNotSubstituteAnotherDevicesProfile() async throws {
+        let db = try FlowDatabase(fileURL: nil)
+        let policy = makeSecurityPolicy()
+        let governance = MCPGovernanceStore(securityPolicy: policy)
+        let baseline = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "private-device", flows: [])
+        let server = MCPServer(database: db, governance: governance,
+                               baselineProvider: { [baseline] }, securityPolicy: policy)
+        let request = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_device_baseline","arguments":{"device_id":"other-device"}}}"#
+        let output = await server.handleJSONRPCLine(request)
+        let response = try XCTUnwrap(output)
+        XCTAssertTrue(response.contains("No baseline profile found"))
+        XCTAssertFalse(response.contains("private-device"))
+    }
+
     func testAuditRecordingFollowsSharedPolicyAcrossInstancesAndReportsWriteFailure() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

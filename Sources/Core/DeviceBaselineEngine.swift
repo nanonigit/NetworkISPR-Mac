@@ -4,6 +4,8 @@ public struct DeviceBaselineProfile: Identifiable, Codable, Sendable, Equatable 
     public let id: String
     public let deviceIdentifier: String
     public let createdAt: Date
+    public let trainingStartedAt: Date?
+    public let trainingEndedAt: Date?
     public let targetLearningSeconds: Double
     public let observedSpanSeconds: Double
     public let conditionsNote: String
@@ -21,6 +23,8 @@ public struct DeviceBaselineProfile: Identifiable, Codable, Sendable, Equatable 
         id: String = UUID().uuidString,
         deviceIdentifier: String,
         createdAt: Date = Date(),
+        trainingStartedAt: Date? = nil,
+        trainingEndedAt: Date? = nil,
         targetLearningSeconds: Double = 1800,
         observedSpanSeconds: Double,
         conditionsNote: String = "",
@@ -37,6 +41,8 @@ public struct DeviceBaselineProfile: Identifiable, Codable, Sendable, Equatable 
         self.id = id
         self.deviceIdentifier = deviceIdentifier
         self.createdAt = createdAt
+        self.trainingStartedAt = trainingStartedAt
+        self.trainingEndedAt = trainingEndedAt
         self.targetLearningSeconds = targetLearningSeconds
         self.observedSpanSeconds = observedSpanSeconds
         self.conditionsNote = conditionsNote
@@ -57,6 +63,7 @@ public enum AnomalyCandidateKind: String, Codable, Sendable {
     case newProtocol = "new_protocol"
     case unexpectedMethod = "unexpected_method"
     case dataVolumeSpike = "data_volume_spike"
+    case higherTrafficFrequency = "higher_traffic_frequency"
 }
 
 public struct AnomalyCandidate: Identifiable, Codable, Sendable, Equatable {
@@ -106,10 +113,15 @@ public enum DeviceBaselineEngine {
         minObservedSpanSeconds: Double = 300,
         conditionsNote: String = ""
     ) -> DeviceBaselineProfile {
-        let deviceFlows = filterFlows(flows, for: deviceIdentifier)
-        let sortedTimes = deviceFlows.map(\.startedAt).sorted()
+        let learningDuration = targetLearningSeconds.isFinite && targetLearningSeconds > 0
+            ? targetLearningSeconds : 1800
+        let allDeviceFlows = filterFlows(flows, for: deviceIdentifier)
+        let end = allDeviceFlows.map(\.startedAt).max()
+        let start = end?.addingTimeInterval(-learningDuration)
+        let deviceFlows = start.map { start in allDeviceFlows.filter { $0.startedAt >= start } } ?? []
+        let first = deviceFlows.map(\.startedAt).min()
         let span: Double
-        if let first = sortedTimes.first, let last = sortedTimes.last {
+        if let first, let last = end {
             span = max(0, last.timeIntervalSince(first))
         } else {
             span = 0
@@ -134,7 +146,9 @@ public enum DeviceBaselineEngine {
 
         return DeviceBaselineProfile(
             deviceIdentifier: deviceIdentifier,
-            targetLearningSeconds: targetLearningSeconds,
+            trainingStartedAt: first,
+            trainingEndedAt: end,
+            targetLearningSeconds: learningDuration,
             observedSpanSeconds: span,
             conditionsNote: conditionsNote,
             sampleFlowCount: deviceFlows.count,
@@ -155,7 +169,9 @@ public enum DeviceBaselineEngine {
         against profile: DeviceBaselineProfile,
         volumeSpikeMultiplier: Double = 5.0
     ) -> BaselineEvaluationReport {
-        let deviceFlows = filterFlows(flows, for: profile.deviceIdentifier)
+        // Older profiles lack capture bounds. Creation time is their conservative cutoff.
+        let cutoff = profile.trainingEndedAt ?? profile.createdAt
+        let deviceFlows = filterFlows(flows, for: profile.deviceIdentifier).filter { $0.startedAt > cutoff }
         let knownHostSet = Set(profile.knownHosts)
         let knownProtoSet = Set(profile.knownProtocols)
         let knownMethodSet = Set(profile.knownMethods)
@@ -169,7 +185,7 @@ public enum DeviceBaselineEngine {
                     deviceIdentifier: profile.deviceIdentifier,
                     kind: .newDestinationHost,
                     severity: .medium,
-                    observedFact: "学習基準に含まれない通信先ホスト '\(flow.host)' への通信を観測（\(flow.method) \(flow.path)）",
+                    observedFact: "学習基準に含まれない通信先ホスト '\(flow.host)' への通信を観測（\(flow.method)）",
                     baselineReference: "学習済みホスト数: \(profile.knownHosts.count)",
                     hypothesisNote: "ファームウェア更新・新機能利用・または未確認の外部送信候補（攻撃と断定せず要確認）"
                 ))
@@ -194,7 +210,7 @@ public enum DeviceBaselineEngine {
                     deviceIdentifier: profile.deviceIdentifier,
                     kind: .unexpectedMethod,
                     severity: .low,
-                    observedFact: "基準外HTTPメソッド '\(flow.method)' を観測（\(flow.host)\(flow.path)）",
+                    observedFact: "基準外HTTPメソッド '\(flow.method)' を観測（\(flow.host)）",
                     baselineReference: "学習済みメソッド: \(profile.knownMethods.joined(separator: ", "))",
                     hypothesisNote: "未学習の操作フローまたは異常リクエスト候補"
                 ))
@@ -211,6 +227,26 @@ public enum DeviceBaselineEngine {
                     baselineReference: "基準平均: \(Int(profile.averageBytesPerFlow)) B / 最大: \(profile.maxObservedBytes) B",
                     hypothesisNote: "大容量アップロード・ダウンロード・ログ送信またはデータ持ち出し候補（要確認）"
                 ))
+            }
+        }
+
+        if !profile.isInsufficientData, profile.flowsPerMinute > 0, deviceFlows.count >= 5,
+           let first = deviceFlows.min(by: { $0.startedAt < $1.startedAt }),
+           let last = deviceFlows.max(by: { $0.startedAt < $1.startedAt }) {
+            let observedMinutes = last.startedAt.timeIntervalSince(first.startedAt) / 60
+            if observedMinutes >= 5 {
+                let rate = Double(deviceFlows.count) / observedMinutes
+                if rate > 3 * profile.flowsPerMinute {
+                    candidates.append(AnomalyCandidate(
+                        flowID: last.id,
+                        deviceIdentifier: profile.deviceIdentifier,
+                        kind: .higherTrafficFrequency,
+                        severity: .low,
+                        observedFact: "評価範囲で \(deviceFlows.count) 件、約 \(Int(observedMinutes)) 分間、毎分 \(rate.formatted(.number.precision(.fractionLength(2)))) 件を観測",
+                        baselineReference: "学習時は毎分 \(profile.flowsPerMinute.formatted(.number.precision(.fractionLength(2)))) 件",
+                        hypothesisNote: "利用状況や更新による通信増加の可能性。観測範囲と機器の状態を確認してください。"
+                    ))
+                }
             }
         }
 

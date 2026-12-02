@@ -1,6 +1,6 @@
 # Device behavior learning and anomaly candidates
 
-Status: accepted product requirement; not implemented. Goal G20, primarily Phase 5 with Phase 7 evaluation. Japanese translation: BEHAVIOR_BASELINE.ja.md.
+Status: initial HTTP flow comparison is implemented for G20. Learning takes the configured window (30 minutes by default) ending at the latest supplied device flow. Evaluation uses only flows later than the recorded training end. Older profiles use creation time as a conservative cutoff. A frequency increase candidate needs a sufficient baseline, at least five later flows covering at least five minutes, and a rate greater than three times the baseline. Capture coverage, device identity, and field validation remain open. Japanese translation: BEHAVIOR_BASELINE.ja.md.
 
 ## Purpose
 

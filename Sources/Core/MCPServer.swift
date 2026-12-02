@@ -338,7 +338,7 @@ public actor MCPServer {
             let deviceID = arguments["device_id"] as? String ?? "ALL"
             do {
                 let profiles = await baselineProvider()
-                guard let profile = profiles.first(where: { $0.deviceIdentifier == deviceID }) ?? profiles.first else {
+                guard let profile = profiles.first(where: { $0.deviceIdentifier == deviceID }) else {
                     return wrapErrorContent("No baseline profile found for device '\(deviceID)'.")
                 }
                 let flows = try await database.fetchFlows(query: FlowQuery(limit: 500))
