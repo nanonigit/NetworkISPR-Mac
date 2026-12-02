@@ -138,7 +138,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         )
 
         let exportPolicy = try await policyAllowing(.exportTrafficData)
-        let maskedHAR = try HARCodec.exportHAR(
+        let maskedHAR = try await HARCodec.exportHAR(
             flows: [flow],
             securityPolicy: exportPolicy,
             maskSensitive: true
@@ -165,7 +165,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
     func testHARExportRequiresPolicyApprovalBeforeProducingData() async throws {
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
         do {
-            _ = try HARCodec.exportHAR(flows: [], securityPolicy: policy)
+            _ = try await HARCodec.exportHAR(flows: [], securityPolicy: policy)
             XCTFail("HAR export should require policy approval by default.")
         } catch SecurityPolicyError.approvalRequired(let operation, _) {
             XCTAssertEqual(operation, .exportTrafficData)
@@ -197,7 +197,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
 
         let policy = try await policyAllowing(.manageCertificates)
         let exportedURL = dir.appendingPathComponent("exported-ca.pem")
-        try manager.exportCertificate(to: exportedURL, securityPolicy: policy)
+        try await manager.exportCertificate(to: exportedURL, securityPolicy: policy)
         XCTAssertEqual(try Data(contentsOf: exportedURL), Data(fakePEM.utf8))
     }
 
@@ -211,7 +211,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
 
         do {
-            try manager.exportCertificate(to: exportedURL, securityPolicy: policy)
+            try await manager.exportCertificate(to: exportedURL, securityPolicy: policy)
             XCTFail("Certificate export should require policy approval by default.")
         } catch SecurityPolicyError.approvalRequired(let operation, _) {
             XCTAssertEqual(operation, .manageCertificates)

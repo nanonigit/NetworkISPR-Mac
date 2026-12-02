@@ -69,7 +69,11 @@ public struct ProxyCAManager: Sendable {
         )
     }
 
-    public func exportCertificate(to destinationURL: URL) throws {
+    public func exportCertificate(
+        to destinationURL: URL,
+        securityPolicy: SecurityPolicyEngine
+    ) async throws {
+        try await securityPolicy.require(.manageCertificates, scope: "CA certificate export")
         guard FileManager.default.fileExists(atPath: certificatePEMURL.path) else {
             throw CocoaError(.fileNoSuchFile)
         }

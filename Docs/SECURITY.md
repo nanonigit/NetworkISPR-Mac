@@ -46,4 +46,6 @@ Appleの[Authorization Services](https://developer.apple.com/documentation/secur
 
 共通Policy Engineは操作の判定、プロファイル、対象スコープ、承認IDを最大512件の履歴として設定ファイルに保持する。URLスコープはoriginだけに正規化し、認証情報、パス、クエリを保存しない。監査の停止・再開・消去はmacOS管理者認証を必要とし、監査無効中もその設定変更記録は残す。ポリシー保存先が読めない、または監査履歴を書けない場合でも、`automaticStopAndRecovery` の評価は許可する。
 
+HTTP Flowの個別/一括削除、HAR書き出し、CA証明書の書き出しは、各サービス境界で同じPolicy Engineへ判定を要求する。既定のAskまたはDenyではデータ変更やファイル作成に進まず、AppModelとMCP CLIは同じEngineを注入する。ポリシー管理画面が未実装のため、製品UIからの承認とプロファイル調整は未完了である。
+
 この監査履歴は現在、ポリシーJSONと同じApplication Support領域にある。同一UIDの別プロセスによる改ざん証明やOS保護サービスによる防御は未実装であり、SEC-01の完了証拠に含めない。

@@ -316,7 +316,7 @@ final class AppModel {
         }
         let dbURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("NetworkISPR Mac/flows.sqlite")
-        let db = try FlowDatabase(fileURL: dbURL)
+        let db = try FlowDatabase(fileURL: dbURL, securityPolicy: securityPolicy)
         let service = MitmproxyService(database: db, securityPolicy: securityPolicy)
         self.flowDatabase = db
         self.mitmproxyService = service
@@ -418,7 +418,11 @@ final class AppModel {
             defer { isChoosingFile = false }
             guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
             do {
-                let data = try HARCodec.exportHAR(flows: flows, maskSensitive: maskSensitiveOnExport)
+                let data = try await HARCodec.exportHAR(
+                    flows: flows,
+                    securityPolicy: securityPolicy,
+                    maskSensitive: maskSensitiveOnExport
+                )
                 try data.write(to: url, options: .atomic)
             } catch {
                 errorMessage = error.localizedDescription
@@ -436,7 +440,7 @@ final class AppModel {
             defer { isChoosingFile = false }
             guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
             do {
-                try ProxyCAManager().exportCertificate(to: url)
+                try await ProxyCAManager().exportCertificate(to: url, securityPolicy: securityPolicy)
             } catch {
                 errorMessage = error.localizedDescription
             }

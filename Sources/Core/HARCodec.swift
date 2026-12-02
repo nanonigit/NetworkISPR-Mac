@@ -92,9 +92,11 @@ public enum HARCodec {
 
     public static func exportHAR(
         flows: [HTTPFlow],
+        securityPolicy: SecurityPolicyEngine,
         maskSensitive: Bool = true,
         appVersion: String = "0.2.0"
-    ) throws -> Data {
+    ) async throws -> Data {
+        try await securityPolicy.require(.exportTrafficData, scope: "HAR export")
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 

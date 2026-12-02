@@ -152,3 +152,9 @@ G25/G26の完了を妨げる同一macOSユーザー権限の別プロセスに�
 `swift test`: **171件、失敗0**。`SecurityPolicyTests`: 17件、失敗0。`bash Scripts/build-app.sh` と `codesign --verify --strict --deep 'build/NetworkISPR Mac.app'` に成功。Info.plistと同梱launchd plistの検証も成功。
 
 Codex Security差分スキャンは、事前の設定確認でHEADと作業ツリーを正常に確認した後も「Review changes requires a non-bare Git worktree with a resolvable HEAD」と拒否され、完了できなかった。合格扱いにせず、手動差分レビューとテスト結果を分けて記録する。管理画面、署名済みポリシーサービス、同一UID別プロセスからの改ざん防止は引き続き未達。
+
+### 2026-12-02 破壊/出力操作のPolicy Decision Point
+
+FlowDatabaseの個別/一括削除、HAR書き出し、CA証明書書き出しに共通Policy Engineの判定を追加。既定Ask・Denyでは削除やファイル作成に進まず、各判定が監査に記録される。AppModelおよびMCP CLIから共有Engineを注入する。
+
+`swift test --filter Phase2FlowAndProxyTests`: **9件、失敗0**。`swift test`: **174件、失敗0**。`bash Scripts/build-app.sh` と梱包.appの `codesign --verify --strict --deep` に成功。承認UI、ネットワーク構成/共有、ヘルパー、隔離、保持期間は未接続で、G23〜G27の完了証拠には含めない。

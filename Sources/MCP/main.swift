@@ -21,13 +21,14 @@ struct NetworkISPRMCPMain {
         }
 
         do {
-            let db = try FlowDatabase(fileURL: URL(fileURLWithPath: dbPath))
+            let securityPolicy = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+            let db = try FlowDatabase(fileURL: URL(fileURLWithPath: dbPath), securityPolicy: securityPolicy)
             let gov = MCPGovernanceStore(auditLogURL: URL(fileURLWithPath: auditPath))
             let server = MCPServer(
                 database: db,
                 governance: gov,
                 baselineProvider: { DeviceBaselineEngine.loadProfiles(from: baselinesPath) },
-                securityPolicy: SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+                securityPolicy: securityPolicy
             )
 
             stderrWrite("[NetworkISPRMCP] ready (db=\(dbPath), session=\(sessionID))\n")

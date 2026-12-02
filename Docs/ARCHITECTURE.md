@@ -67,6 +67,6 @@ UI操作、Capture/Proxy/Network API、MCP Server/Client、AI Agentは、実行�
 
 ### Security Policy Foundationの実装範囲と制約
 
-`SecurityPolicyEngine`はSecure / Testing / Custom、Allow / Ask / Deny、スコープ・期限付き事前承認、単発承認、取消しを保持する。更新時の管理者確認はmacOS Authorization Servicesを要求し、変更先はCoreの内部認証依存に限定する。JSONは専用0700ディレクトリ・0600ファイルへ保存し、flockでプロセス間の再読込・更新・単発消費を直列化する。監査履歴は同じファイルに最大512件のメタデータを保存し、URL対象はoriginへ正規化する。監査の停止・再開・消去にも管理者認証が必要。アプリ内のCapture、Proxy、Repeater/Intruder、Active Scanner、AI、MCP Server/Client入口は同じEngineを共有し、別プロセスのMCP実行対象は同じファイルを評価する。
+`SecurityPolicyEngine`はSecure / Testing / Custom、Allow / Ask / Deny、スコープ・期限付き事前承認、単発承認、取消しを保持する。更新時の管理者確認はmacOS Authorization Servicesを要求し、変更先はCoreの内部認証依存に限定する。JSONは専用0700ディレクトリ・0600ファイルへ保存し、flockでプロセス間の再読込・更新・単発消費を直列化する。監査履歴は同じファイルに最大512件のメタデータを保存し、URL対象はoriginへ正規化する。監査の停止・再開・消去にも管理者認証が必要。アプリ内のCapture、Proxy、Repeater/Intruder、Active Scanner、AI、MCP Server/Clientに加え、Flow削除、HAR出力、CA証明書出力は同じEngineを評価する。別プロセスのMCP CLIもFlowDatabaseとMCP Serverへ単一Engineを注入する。
 
 この保存方式は同一ログインユーザー権限の別プロセスによる直接編集を防止しない。特にローカルMCPプロセスを敵対的・侵害済みコードとして扱う完全な耐改ざん境界ではない。G25/G26の完了前に、署名検証付きXPCで接続する特権管理サービスまたは同等のOS保護されたポリシー保管先へ移行し、非管理クライアントによる直接変更を試験する。現行の署名証明書が未準備のため、この境界は設計・実機検証が残っている。

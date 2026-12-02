@@ -81,17 +81,20 @@ public actor FlowDatabase {
     public let fileURL: URL?
     public let maxBytes: Int64
     public let retentionDays: Int
+    private let securityPolicy: SecurityPolicyEngine
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
     public init(
         fileURL: URL?,
         maxBytes: Int64 = 512 * 1024 * 1024,
-        retentionDays: Int = 30
+        retentionDays: Int = 30,
+        securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) throws {
         self.fileURL = fileURL
         self.maxBytes = max(64 * 1024, maxBytes)
         self.retentionDays = max(1, retentionDays)
+        self.securityPolicy = securityPolicy
 
         let path: String
         if let fileURL {
@@ -346,7 +349,8 @@ public actor FlowDatabase {
         return try readFlowRow(stmt: stmt, db: db)
     }
 
-    public func deleteFlow(id: String) throws {
+    public func deleteFlow(id: String) async throws {
+        try await securityPolicy.require(.deleteTrafficData, scope: "single HTTP flow")
         guard let db else { return }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "DELETE FROM http_flows WHERE id = ?;", -1, &stmt, nil) == SQLITE_OK, let stmt else {
@@ -359,7 +363,8 @@ public actor FlowDatabase {
         }
     }
 
-    public func deleteAllFlows() throws {
+    public func deleteAllFlows() async throws {
+        try await securityPolicy.require(.deleteTrafficData, scope: "all HTTP flows")
         guard let db else { return }
         try Self.exec(db: db, sql: "DELETE FROM http_flows;")
         if fileURL != nil {
