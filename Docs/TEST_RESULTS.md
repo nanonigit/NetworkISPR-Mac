@@ -336,3 +336,7 @@ mitmdump 12.3.1を使ったループバック試験を含む関連39件が成功
 ## 2026-12-12 ローカルWSSとHAR 1.2の独立読込
 
 実mitmdump 12.3.1を使用したループバック試験を含む関連39件が成功。隔離したTLS WebSocketで、HTTP 101、TLS復号、クライアントとサーバーのテキスト記録、停止後のSQLite保持を確認した。WebSocketのハンドシェイクと短いテストフレームは [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html) に沿った固定のテスト実装を使用。アプリが出力した [HAR 1.2](https://www.softwareishard.com/blog/har-12-spec/) はPythonの標準JSON処理で別途読み込み、バージョン、URL、200/101応答、タイムスタンプ、時間の整合性と認証ヘッダー・WebSocketプレビューのマスク、通信方向の保持を照合した。HTTP/2と対象機器を含むAP経由の受入は未実施。
+
+## 2026-12-12 ローカルHTTP/2とALPNの保存
+
+mitmdump 12.3.1とNode.js 26.14.0を使ったループバック試験を含む関連39件が成功。Node.jsの[HTTP/2 TLSサーバー](https://nodejs.org/api/http2.html)をHTTP/1接続なしで起動し、curlの実接続がHTTP/2、フローデータベースがHTTP/2と上流ALPN `h2`、独立読込したHARがHTTP/2の要求・応答とALPN `h2` を記録することを確認した。Node.jsの追加指定なしでも従来のHTTP・HTTPS・WSS・HAR試験が通過。アプリビルドとローカル署名検証も成功。Wi-Fi AP・iPhone USB・外部の許可端末を経由する実機試験は未実施。

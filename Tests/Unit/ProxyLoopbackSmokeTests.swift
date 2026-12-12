@@ -53,6 +53,30 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         }
         let ports = try JSONDecoder().decode(Ports.self, from: stdout.fileHandleForReading.availableData)
 
+        let h2Origin = Process()
+        defer {
+            if h2Origin.isRunning {
+                h2Origin.terminate()
+                h2Origin.waitUntilExit()
+            }
+        }
+        let h2Port: Int?
+        if let node = ProcessInfo.processInfo.environment["NETWORKISPR_SMOKE_NODE"] {
+            let output = Pipe()
+            h2Origin.executableURL = URL(fileURLWithPath: node)
+            h2Origin.arguments = ["--eval", Self.http2OriginSource, "--", ca.path, key.path]
+            h2Origin.environment = ["PATH": "/usr/bin:/bin"]
+            h2Origin.standardOutput = output
+            try h2Origin.run()
+            let announcement = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+            h2Port = try XCTUnwrap(Int(announcement.trimmingCharacters(in: .whitespacesAndNewlines)),
+                                  "The HTTP/2-only origin did not publish its port.")
+        } else {
+            h2Port = nil
+        }
+        var expectedPaths: Set<String> = ["/verify-http", "/verify-tls", "/verify-wss"]
+        if h2Port != nil { expectedPaths.insert("/verify-h2") }
+
         let configDirectory = directory.appendingPathComponent("proxy", isDirectory: true)
         try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: false)
         try "ssl_verify_upstream_trusted_ca: \"\(ca.path)\"\n"
@@ -90,10 +114,20 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             XCTAssertEqual(websocket.status, 0, websocket.output)
             XCTAssertEqual(websocket.output, "WebSocket echo verified\n")
 
+            if let h2Port {
+                let h2Response = try curl(proxy + [
+                    "--cacert", proxyCA.path, "--http2", "--write-out", "\n%{http_version}",
+                    "https://127.0.0.1:\(h2Port)/verify-h2"
+                ])
+                XCTAssertEqual(h2Response.status, 0, h2Response.output)
+                XCTAssertEqual(h2Response.output, "NetworkISPR HTTP/2 fixture\n2")
+            }
+
             var flows: [HTTPFlow] = []
             for _ in 0..<50 {
                 flows = try await database.fetchFlows(query: FlowQuery())
-                if flows.contains(where: { $0.path == "/verify-wss" && $0.webSocketFrames.count == 2 }) { break }
+                if expectedPaths.isSubset(of: Set(flows.map(\.path))),
+                   flows.contains(where: { $0.path == "/verify-wss" && $0.webSocketFrames.count == 2 }) { break }
                 try await Task.sleep(for: .milliseconds(50))
             }
             XCTAssertTrue(flows.contains { $0.path == "/verify-http" && $0.statusCode == 200 })
@@ -109,6 +143,15 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             XCTAssertTrue(wsFlow.tlsState.isDecrypted)
             XCTAssertEqual(wsFlow.webSocketFrames.map(\.direction), [.clientToServer, .serverToClient])
             XCTAssertEqual(wsFlow.webSocketFrames.map(\.payloadPreview), ["loopback websocket", "loopback websocket"])
+            if h2Port != nil {
+                let h2Flow = try XCTUnwrap(flows.first { $0.path == "/verify-h2" })
+                XCTAssertEqual(h2Flow.statusCode, 200)
+                XCTAssertTrue(h2Flow.httpVersion.hasPrefix("HTTP/2"))
+                switch h2Flow.tlsState {
+                case .decrypted(let alpn, _): XCTAssertEqual(alpn, "h2")
+                default: XCTFail("The HTTP/2 response must be recorded as decrypted.")
+                }
+            }
         } catch {
             await service.stop()
             throw error
@@ -118,7 +161,7 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         XCTAssertFalse(stopped.isRunning)
         XCTAssertNil(stopped.lastError)
         let persisted = try await database.fetchFlows(query: FlowQuery())
-        XCTAssertEqual(Set(persisted.map(\.path)), ["/verify-http", "/verify-tls", "/verify-wss"])
+        XCTAssertEqual(Set(persisted.map(\.path)), expectedPaths)
         XCTAssertEqual(persisted.first { $0.path == "/verify-wss" }?.webSocketFrames.count, 2)
         XCTAssertEqual(try curl(proxy + [http]).status, 7)
         XCTAssertEqual(try curl(["--proxy", "", "--noproxy", "*", http]).output, "NetworkISPR loopback fixture")
@@ -126,7 +169,9 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         let exportedHAR = try await HARCodec.exportHAR(flows: persisted, securityPolicy: policy)
         let harURL = directory.appendingPathComponent("loopback.har")
         try exportedHAR.write(to: harURL)
-        let validation = try run("/usr/bin/python3", ["-I", "-c", Self.verifyHARSource, harURL.path])
+        let validation = try run("/usr/bin/python3", [
+            "-I", "-c", Self.verifyHARSource, harURL.path, h2Port == nil ? "http1" : "http2"
+        ])
         XCTAssertEqual(validation.status, 0, validation.output)
     }
 
@@ -266,6 +311,22 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
     print("WebSocket echo verified")
     """#
 
+    private static let http2OriginSource = """
+    const { createSecureServer } = require("node:http2");
+    const { readFileSync } = require("node:fs");
+    const [, certificate, key] = process.argv;
+    const server = createSecureServer({
+        cert: readFileSync(certificate),
+        key: readFileSync(key),
+        allowHTTP1: false
+    });
+    server.on("stream", (stream) => {
+        stream.respond({ ":status": 200, "content-type": "text/plain" });
+        stream.end("NetworkISPR HTTP/2 fixture");
+    });
+    server.listen(0, "127.0.0.1", () => console.log(server.address().port));
+    """
+
     private static let verifyHARSource = #"""
     import json, math, sys
     from datetime import datetime
@@ -277,6 +338,8 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
     assert log["version"] == "1.2"
     assert log["creator"]["name"] and log["creator"]["version"]
     expected = {"/verify-http": 200, "/verify-tls": 200, "/verify-wss": 101}
+    if sys.argv[2] == "http2":
+        expected["/verify-h2"] = 200
     for entry in log["entries"]:
         url = urlsplit(entry["request"]["url"])
         assert url.hostname == "127.0.0.1" and url.port > 1023
@@ -286,6 +349,10 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         assert isinstance(entry["cache"], dict)
         assert datetime.fromisoformat(entry["startedDateTime"].replace("Z", "+00:00")).tzinfo
         assert math.isclose(entry["time"], sum(entry["timings"][field] for field in ("send", "wait", "receive")))
+        if url.path == "/verify-h2":
+            assert entry["request"]["httpVersion"].startswith("HTTP/2")
+            assert entry["response"]["httpVersion"].startswith("HTTP/2")
+            assert entry["_networkisprTLS"]["decrypted"]["alpn"] == "h2"
         if url.path == "/verify-wss":
             headers = {item["name"].lower(): item["value"] for item in entry["request"]["headers"]}
             assert headers["authorization"] == "[REDACTED]"

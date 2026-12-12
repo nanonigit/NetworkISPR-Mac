@@ -33,7 +33,7 @@ Phase0〜7を完成させ、MacBook Air M2/16GB・macOS14以降で使える署�
 
 「セキュリティ設定 → 監査」から、MCPの保持日数の設定、期限切れのMCP監査記録の削除、MCP履歴の消去を操作できます。MCP監査履歴を更新すると、同梱stdioサーバーが追記した記録も共有ログから読み込みます。読込対象は末尾4 MiBです。同梱CLIの `--clear-mcp-audit --confirm` で既定のMCP監査履歴を削除できます。macOSの管理者認証と、`manageAuditLog` の `MCP audit history` スコープでの許可が必要です。`--prune-mcp-audit DAYS --confirm`（1〜3650日）では、指定日数より古い記録だけを削除します。期限切れ削除にも管理者認証が必要で、承認範囲は `MCP audit retention` です。自動整理は初期設定でオフです。`--mcp-audit-retention DAYS --confirm` で有効化し、`--mcp-audit-retention off --confirm` で無効化できます。自動整理の設定変更には管理者認証と `MCP audit retention configuration` スコープの許可が必要です。ポリシーがAllowの場合、既定ログへの追記時に24時間に一度まで整理します。
 
-ダッシュボードの「HTTP/HTTPS解析」と「HTTPフロー」で、同じプロキシを開始・停止できます。通常モードでは許可済みの検証機器にプロキシを指定します。透過モードには別途設定した転送経路が必要です。ローカルのHTTP/HTTPS/WebSocketとマスク付きHARの試験は、`NETWORKISPR_SMOKE_MITMDUMP` にmitmdumpのパスを設定し、`swift test --filter ProxyLoopbackSmokeTests` で再現できます。試験には一時CAと一時SQLite DBを使います。
+ダッシュボードの「HTTP/HTTPS解析」と「HTTPフロー」で、同じプロキシを開始・停止できます。通常モードでは許可済みの検証機器にプロキシを指定します。透過モードには別途設定した転送経路が必要です。ローカルのHTTP/HTTPS/WebSocketとマスク付きHARの試験は、`NETWORKISPR_SMOKE_MITMDUMP` にmitmdumpのパスを設定し、`swift test --filter ProxyLoopbackSmokeTests` で再現できます。`NETWORKISPR_SMOKE_NODE` にNode.jsの実行ファイルを設定すると、HTTP/2専用TLSサーバーでの検証も実行します。試験には一時CAと一時SQLite DBを使います。
 
 ### 現状の未検証事項（Batch B8 残件）
 
