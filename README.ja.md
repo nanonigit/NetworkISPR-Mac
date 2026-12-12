@@ -31,7 +31,7 @@ Phase0〜7を完成させ、MacBook Air M2/16GB・macOS14以降で使える署�
 - **Traffic Rules保存のポリシー制御（B8の一部）**: アプリとProxyサービスの保存経路で共通の`trafficAnalysis`ポリシーを評価し、Ask/Denyでは既存ファイルを保持します。ルールの保存先は0700ディレクトリ・0600ファイルで保護します。Fault Simulationの緊急解除は通常の解析設定とは別に`automaticStopAndRecovery`で判定します。破損データを上書きせず、安全に解除を保存できない場合は稼働中Proxyを停止します。
 - 機器別ベースラインの保存・削除にも同じ`trafficAnalysis`ポリシーを適用し、Ask/Denyや破損時は既存データを保持します。保存先は共通の0700/0600権限で保護します。
 
-MCP監査履歴を更新すると、同梱stdioサーバーが追記した記録も共有ログから読み込みます。読込対象は末尾4 MiBです。同梱CLIの `--clear-mcp-audit --confirm` で既定のMCP監査履歴を削除できます。macOSの管理者認証と、`manageAuditLog` の `MCP audit history` スコープでの許可が必要です。
+MCP監査履歴を更新すると、同梱stdioサーバーが追記した記録も共有ログから読み込みます。読込対象は末尾4 MiBです。同梱CLIの `--clear-mcp-audit --confirm` で既定のMCP監査履歴を削除できます。macOSの管理者認証と、`manageAuditLog` の `MCP audit history` スコープでの許可が必要です。`--prune-mcp-audit DAYS --confirm`（1〜3650日）では、指定日数より古い記録だけを削除します。期限切れ削除にも管理者認証が必要で、承認範囲は `MCP audit retention` です。
 
 ### 現状の未検証事項（Batch B8 残件）
 

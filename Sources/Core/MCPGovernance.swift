@@ -270,13 +270,14 @@ public actor MCPGovernanceStore {
               flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             throw CocoaError(.fileWriteNoPermission)
         }
+        try ensureAuditFileIsCurrent(descriptor, at: url)
         try file.write(contentsOf: data)
         try file.close()
     }
 
     public func clearPersistedAuditHistory() async throws {
         guard let auditLogURL else { throw CocoaError(.fileNoSuchFile) }
-        try await securityPolicy.clearMCPAuditLog {
+        try await securityPolicy.manageMCPAuditLog(scope: "MCP audit history") {
             try Self.truncateAuditFile(at: auditLogURL)
         }
     }
@@ -290,7 +291,90 @@ public actor MCPGovernanceStore {
         defer { close(descriptor) }
         _ = try auditFileAttributes(descriptor)
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+        try ensureAuditFileIsCurrent(descriptor, at: url)
         guard ftruncate(descriptor, 0) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+
+    public func pruneExpiredAuditHistory(retentionDays: Int, now: Date = Date()) async throws -> Int {
+        guard (1...3650).contains(retentionDays) else { throw POSIXError(.EINVAL) }
+        guard let auditLogURL else { throw CocoaError(.fileNoSuchFile) }
+        let cutoff = now.addingTimeInterval(-Double(retentionDays) * 86_400)
+        return try await securityPolicy.manageMCPAuditLog(scope: "MCP audit retention") {
+            try Self.pruneAuditFile(at: auditLogURL, before: cutoff)
+        }
+    }
+
+    private static func pruneAuditFile(at url: URL, before cutoff: Date) throws -> Int {
+        let descriptor = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else {
+            if errno == ENOENT { return 0 }
+            throw CocoaError(.fileReadUnknown)
+        }
+        let source = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? source.close() }
+        _ = try auditFileAttributes(descriptor)
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+        try ensureAuditFileIsCurrent(descriptor, at: url)
+
+        let templateURL = url.deletingLastPathComponent().appendingPathComponent(".mcp-audit-retention.XXXXXX")
+        var template = Array(templateURL.path.utf8CString)
+        let replacementDescriptor = mkstemp(&template)
+        guard replacementDescriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        let replacement = FileHandle(fileDescriptor: replacementDescriptor, closeOnDealloc: true)
+        let replacementPath = String(decoding: template.dropLast().map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        var published = false
+        defer {
+            try? replacement.close()
+            if !published { unlink(replacementPath) }
+        }
+
+        guard fchmod(replacementDescriptor, 0o600) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+        let removed = try copyRetainedAuditRecords(from: source, to: replacement, before: cutoff)
+        guard removed > 0 else { return 0 }
+        try replacement.synchronize()
+        try ensureAuditFileIsCurrent(descriptor, at: url)
+        guard rename(replacementPath, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        published = true
+        return removed
+    }
+
+    private static func copyRetainedAuditRecords(
+        from source: FileHandle, to destination: FileHandle, before cutoff: Date
+    ) throws -> Int {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var pending = Data()
+        var removed = 0
+        while let chunk = try source.read(upToCount: 64 * 1024), !chunk.isEmpty {
+            var start = chunk.startIndex
+            var retained = Data()
+            for end in chunk.indices where chunk[end] == 0x0A {
+                pending.append(chunk[start..<end])
+                guard pending.count <= maxAuditReadBytes else { throw CocoaError(.fileReadCorruptFile) }
+                if let entry = try? decoder.decode(MCPAuditEntry.self, from: pending), entry.timestamp < cutoff {
+                    removed += 1
+                } else {
+                    retained.append(pending)
+                    retained.append(0x0A)
+                }
+                pending.removeAll(keepingCapacity: true)
+                start = chunk.index(after: end)
+            }
+            pending.append(chunk[start...])
+            guard pending.count <= maxAuditReadBytes else { throw CocoaError(.fileReadCorruptFile) }
+            try destination.write(contentsOf: retained)
+        }
+        // An unterminated record may be an interrupted append. Preserve it verbatim.
+        try destination.write(contentsOf: pending)
+        return removed
+    }
+
+    private static func ensureAuditFileIsCurrent(_ descriptor: Int32, at url: URL) throws {
+        let opened = try auditFileAttributes(descriptor)
+        var current = stat()
+        guard lstat(url.path, &current) == 0, opened.st_dev == current.st_dev, opened.st_ino == current.st_ino else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
     }
 
     private static func auditFileAttributes(_ descriptor: Int32) throws -> stat {

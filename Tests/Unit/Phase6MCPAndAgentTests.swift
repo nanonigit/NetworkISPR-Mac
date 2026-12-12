@@ -324,6 +324,105 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: otherURL), original)
     }
 
+    func testMCPAuditRetentionUsesItsOwnScopeAndKeepsTheCutoffAndNewerEntries() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let auditURL = directory.appendingPathComponent("mcp_audit.jsonl")
+        let policy = makeSecurityPolicy()
+        let store = MCPGovernanceStore(auditLogURL: auditURL, securityPolicy: policy)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let cutoff = now.addingTimeInterval(-86_400)
+        let entries = [cutoff.addingTimeInterval(-1), now, cutoff].map {
+            MCPAuditEntry(timestamp: $0, sessionID: "retention-test", direction: .inboundServer,
+                          toolName: "list_flows", category: .readOnlyMetadata, decision: .allowed, detail: "metadata")
+        }
+        for entry in entries { await store.recordAudit(entry) }
+        let file = try FileHandle(forWritingTo: auditURL)
+        try file.seekToEnd()
+        let unrecognized = Data("unrecognized record\npartial record".utf8)
+        try file.write(contentsOf: unrecognized)
+        try file.close()
+        let original = try Data(contentsOf: auditURL)
+
+        try await policy.setDisposition(.ask, for: .manageAuditLog, in: .secure)
+        let clearApproval = try await policy.grantApproval(
+            for: .manageAuditLog, scope: "MCP audit history", expiresAt: Date().addingTimeInterval(60), oneShot: true
+        )
+        do {
+            _ = try await store.pruneExpiredAuditHistory(retentionDays: 1, now: now)
+            XCTFail("Whole-history approval must not be used for retention pruning.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .manageAuditLog, scope: "MCP audit retention"))
+        }
+        XCTAssertEqual(try Data(contentsOf: auditURL), original)
+
+        _ = try await policy.grantApproval(
+            for: .manageAuditLog, scope: "MCP audit retention", expiresAt: Date().addingTimeInterval(60), oneShot: true
+        )
+        let removed = try await store.pruneExpiredAuditHistory(retentionDays: 1, now: now)
+        XCTAssertEqual(removed, 1)
+        let remaining = await store.recentAuditEntries()
+        XCTAssertEqual(remaining.map(\.id), [entries[2].id, entries[1].id])
+        XCTAssertTrue(try Data(contentsOf: auditURL).suffix(unrecognized.count).elementsEqual(unrecognized))
+        let attributes = try FileManager.default.attributesOfItem(atPath: auditURL.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        let snapshot = await policy.snapshot()
+        XCTAssertTrue(snapshot.approvals.contains { $0.id == clearApproval.id })
+    }
+
+    func testMCPAuditRetentionPreservesEntriesFromAnIndependentWriter() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let auditURL = directory.appendingPathComponent("mcp_audit.jsonl")
+        let policyURL = directory.appendingPathComponent("security-policy.json")
+        let prunerPolicy = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: SecurityPolicyTestAuthorizer())
+        let pruner = MCPGovernanceStore(auditLogURL: auditURL, securityPolicy: prunerPolicy)
+        let writer = MCPGovernanceStore(auditLogURL: auditURL, securityPolicy: SecurityPolicyEngine(fileURL: policyURL))
+        let expired = MCPAuditEntry(timestamp: Date().addingTimeInterval(-172_800), sessionID: "expired",
+                                    direction: .inboundServer, toolName: "list_flows",
+                                    category: .readOnlyMetadata, decision: .allowed, detail: "metadata")
+        await writer.recordAudit(expired)
+        let entries = (0..<25).map {
+            MCPAuditEntry(sessionID: "writer-\($0)", direction: .inboundServer, toolName: "list_flows",
+                          category: .readOnlyMetadata, decision: .allowed, detail: "metadata")
+        }
+
+        async let removed = pruner.pruneExpiredAuditHistory(retentionDays: 1)
+        for entry in entries { await writer.recordAudit(entry) }
+        let removedCount = try await removed
+        XCTAssertEqual(removedCount, 1)
+        let history = await writer.recentAuditEntries()
+        XCTAssertEqual(history.map(\.id), entries.reversed().map(\.id))
+    }
+
+    func testMCPAuditRetentionPreservesOriginalWhenARecordExceedsReadLimit() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let auditURL = directory.appendingPathComponent("mcp_audit.jsonl")
+        let policy = makeSecurityPolicy()
+        let store = MCPGovernanceStore(auditLogURL: auditURL, securityPolicy: policy)
+        let expired = MCPAuditEntry(
+            timestamp: .distantPast, sessionID: "retention-test", direction: .inboundServer,
+            toolName: "list_flows", category: .readOnlyMetadata, decision: .allowed, detail: "metadata"
+        )
+        await store.recordAudit(expired)
+        let file = try FileHandle(forWritingTo: auditURL)
+        let end = try file.seekToEnd()
+        try file.seek(toOffset: end + 5 * 1024 * 1024)
+        try file.write(contentsOf: Data([0x0A]))
+        try file.close()
+        let original = try Data(contentsOf: auditURL)
+
+        do {
+            _ = try await store.pruneExpiredAuditHistory(retentionDays: 1)
+            XCTFail("An oversized line must stop pruning before replacing the original.")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileReadCorruptFile)
+        }
+        XCTAssertEqual(try Data(contentsOf: auditURL), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["mcp_audit.jsonl"])
+    }
+
     func testMCPReadToolIsBlockedByCommonPolicyEvenWhenLegacyPolicyAllowsIt() async throws {
         let db = try FlowDatabase(fileURL: nil)
         try await db.upsert(HTTPFlow(

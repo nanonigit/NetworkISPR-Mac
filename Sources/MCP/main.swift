@@ -20,7 +20,7 @@ struct NetworkISPRMCPMain {
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
             if arguments == ["--help"] {
-                stdoutWrite("Usage: NetworkISPRMCP [--retention-preview | --prune-expired | --copy-to-encrypted /absolute/destination.sqlite | --clear-mcp-audit --confirm]\n")
+                stdoutWrite("Usage: NetworkISPRMCP [--retention-preview | --prune-expired | --copy-to-encrypted /absolute/destination.sqlite | --clear-mcp-audit --confirm | --prune-mcp-audit DAYS --confirm]\n")
                 return
             }
             let securityPolicy = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
@@ -32,6 +32,17 @@ struct NetworkISPRMCPMain {
                 let governance = MCPGovernanceStore(auditLogURL: defaultAuditURL, securityPolicy: securityPolicy)
                 try await governance.clearPersistedAuditHistory()
                 stdoutWrite("MCP audit history cleared.\n")
+                return
+            }
+            if arguments.first == "--prune-mcp-audit" {
+                guard arguments.count == 3, let days = Int(arguments[1]), (1...3650).contains(days),
+                      arguments[2] == "--confirm", auditPath == defaultAuditURL.path else {
+                    stderrWrite("[NetworkISPRMCP] Use --prune-mcp-audit DAYS --confirm with the default log and DAYS from 1 to 3650.\n")
+                    Foundation.exit(2)
+                }
+                let governance = MCPGovernanceStore(auditLogURL: defaultAuditURL, securityPolicy: securityPolicy)
+                let removed = try await governance.pruneExpiredAuditHistory(retentionDays: days)
+                stdoutWrite("Removed \(removed) expired MCP audit entries (retention: \(days) days).\n")
                 return
             }
             let storage = try FlowStorageConfiguration(environment: env)

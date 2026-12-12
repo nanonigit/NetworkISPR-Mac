@@ -1019,10 +1019,15 @@ public actor SecurityPolicyEngine {
         }
     }
 
-    func clearMCPAuditLog(_ clear: @Sendable () throws -> Void) async throws {
+    func manageMCPAuditLog<T: Sendable>(scope: String, _ update: @Sendable () throws -> T) async throws -> T {
         try await authorizePolicyChange()
-        try require(.manageAuditLog, scope: "MCP audit history")
-        try clear()
+        try Task.checkCancellation()
+        try require(.manageAuditLog, scope: scope)
+        let result: Result<T, any Error> = try withLockedState {
+            try ensureConfigurationWritable()
+            return Result { try update() }
+        }
+        return try result.get()
     }
 
     private func authorizePolicyChange() async throws {
