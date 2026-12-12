@@ -12,7 +12,7 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         let proxy: Int
     }
 
-    func testLocalHTTPAndHTTPSFlowsSurviveProxyStop() async throws {
+    func testLocalHTTPHTTPSAndWebSocketFlowsSurviveProxyStop() async throws {
         guard let executable = ProcessInfo.processInfo.environment["NETWORKISPR_SMOKE_MITMDUMP"] else {
             throw XCTSkip("Set NETWORKISPR_SMOKE_MITMDUMP to run the opt-in loopback test.")
         }
@@ -44,7 +44,7 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         let origin = Process()
         let stdout = Pipe()
         origin.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        origin.arguments = ["-u", "-c", Self.originSource, ca.path, key.path]
+        origin.arguments = ["-I", "-u", "-c", Self.webSocketFixture + Self.originSource, ca.path, key.path]
         origin.standardOutput = stdout
         try origin.run()
         defer {
@@ -84,10 +84,16 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             let tlsResponse = try curl(proxy + ["--cacert", proxyCA.path, https])
             XCTAssertEqual(tlsResponse.status, 0, tlsResponse.output)
             XCTAssertEqual(tlsResponse.output, "NetworkISPR loopback fixture")
+            let websocket = try run("/usr/bin/python3", [
+                "-I", "-c", Self.webSocketFixture + Self.clientSource, String(ports.proxy), String(ports.https), proxyCA.path
+            ])
+            XCTAssertEqual(websocket.status, 0, websocket.output)
+            XCTAssertEqual(websocket.output, "WebSocket echo verified\n")
+
             var flows: [HTTPFlow] = []
             for _ in 0..<50 {
                 flows = try await database.fetchFlows(query: FlowQuery())
-                if flows.contains(where: { $0.path == "/verify-tls" }) { break }
+                if flows.contains(where: { $0.path == "/verify-wss" && $0.webSocketFrames.count == 2 }) { break }
                 try await Task.sleep(for: .milliseconds(50))
             }
             XCTAssertTrue(flows.contains { $0.path == "/verify-http" && $0.statusCode == 200 })
@@ -97,6 +103,12 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             case .decrypted: break
             default: XCTFail("The HTTPS response must be recorded as decrypted.")
             }
+            let wsFlow = try XCTUnwrap(flows.first { $0.path == "/verify-wss" })
+            XCTAssertEqual(wsFlow.statusCode, 101)
+            XCTAssertTrue(wsFlow.isWebSocket)
+            XCTAssertTrue(wsFlow.tlsState.isDecrypted)
+            XCTAssertEqual(wsFlow.webSocketFrames.map(\.direction), [.clientToServer, .serverToClient])
+            XCTAssertEqual(wsFlow.webSocketFrames.map(\.payloadPreview), ["loopback websocket", "loopback websocket"])
         } catch {
             await service.stop()
             throw error
@@ -106,9 +118,16 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         XCTAssertFalse(stopped.isRunning)
         XCTAssertNil(stopped.lastError)
         let persisted = try await database.fetchFlows(query: FlowQuery())
-        XCTAssertEqual(Set(persisted.map(\.path)), ["/verify-http", "/verify-tls"])
+        XCTAssertEqual(Set(persisted.map(\.path)), ["/verify-http", "/verify-tls", "/verify-wss"])
+        XCTAssertEqual(persisted.first { $0.path == "/verify-wss" }?.webSocketFrames.count, 2)
         XCTAssertEqual(try curl(proxy + [http]).status, 7)
         XCTAssertEqual(try curl(["--proxy", "", "--noproxy", "*", http]).output, "NetworkISPR loopback fixture")
+
+        let exportedHAR = try await HARCodec.exportHAR(flows: persisted, securityPolicy: policy)
+        let harURL = directory.appendingPathComponent("loopback.har")
+        try exportedHAR.write(to: harURL)
+        let validation = try run("/usr/bin/python3", ["-I", "-c", Self.verifyHARSource, harURL.path])
+        XCTAssertEqual(validation.status, 0, validation.output)
     }
 
     private func curl(_ arguments: [String]) throws -> (status: Int32, output: String) {
@@ -128,17 +147,68 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         return (process.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 
+    private static let webSocketFixture = #"""
+
+    import base64, hashlib, os, socket, ssl, sys
+
+    def accept_token(key):
+        guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        return base64.b64encode(hashlib.sha1((key + guid).encode("ascii")).digest()).decode("ascii")
+
+    def read_exact(stream, length):
+        data = stream.read(length)
+        assert len(data) == length, "Incomplete fixture frame"
+        return data
+
+    def transform(payload, key):
+        return bytes(byte ^ key[index % 4] for index, byte in enumerate(payload))
+
+    def read_frame(stream, masked):
+        opcode, length = read_exact(stream, 2)
+        assert bool(length & 128) == masked and length & 127 < 126, "Invalid fixture frame"
+        key = read_exact(stream, 4) if masked else b""
+        payload = read_exact(stream, length & 127)
+        return opcode, transform(payload, key) if masked else payload
+
+    def frame(opcode, payload, masked):
+        assert len(payload) < 126
+        if not masked:
+            return bytes((opcode, len(payload))) + payload
+        key = os.urandom(4)
+        return bytes((opcode, 128 | len(payload))) + key + transform(payload, key)
+
+    """# + "\n"
+
     private static let originSource = """
     import http.server as http_server
-    import json, signal, socket, ssl, sys, threading
+    import json, signal, threading
 
     class Handler(http_server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def do_GET(self):
+            if self.path == "/verify-wss":
+                self.echo_websocket()
+                return
             body = b"NetworkISPR loopback fixture"
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def echo_websocket(self):
+            self.connection.settimeout(4)
+            self.close_connection = True
+            assert self.headers["Upgrade"].lower() == "websocket"
+            self.send_response(101)
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", accept_token(self.headers["Sec-WebSocket-Key"]))
+            self.end_headers()
+            for expected in (0x81, 0x88):
+                opcode, payload = read_frame(self.rfile, masked=True)
+                assert opcode == expected
+                self.wfile.write(frame(opcode, payload, masked=False))
 
         def log_message(self, *args):
             pass
@@ -156,4 +226,74 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
     print(json.dumps(dict(http=http.server_port, https=https.server_port, proxy=proxy_port)), flush=True)
     signal.pause()
     """
+    private static let clientSource = #"""
+    def read_headers(stream, status):
+        assert stream.readline().split()[1] == status, "Unexpected WebSocket fixture status"
+        headers = {}
+        for line in stream:
+            if line == b"\r\n":
+                return headers
+            name, value = line.decode("ascii").split(":", 1)
+            headers[name.lower()] = value.strip()
+        raise AssertionError("Incomplete fixture response")
+
+    proxy_port, origin_port = int(sys.argv[1]), int(sys.argv[2])
+    host = f"127.0.0.1:{origin_port}"
+    payload = b"loopback websocket"
+    with socket.create_connection(("127.0.0.1", proxy_port), timeout=4) as connection:
+        tunnel = f"CONNECT {host} HTTP/1.1\r\nHost: {host}\r\n\r\n"
+        connection.sendall(tunnel.encode("ascii"))
+        with connection.makefile("rb") as stream:
+            read_headers(stream, b"200")
+        context = ssl.create_default_context(cafile=sys.argv[3])
+        with context.wrap_socket(connection, server_hostname="127.0.0.1") as tls:
+            key = base64.b64encode(os.urandom(16)).decode("ascii")
+            upgrade = (
+                f"GET /verify-wss HTTP/1.1\r\nHost: {host}\r\n"
+                "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                "Authorization: Bearer fixture-authorization-token\r\n"
+                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            )
+            tls.sendall(upgrade.encode("ascii"))
+            with tls.makefile("rb") as stream:
+                headers = read_headers(stream, b"101")
+                assert headers["sec-websocket-accept"] == accept_token(key)
+                tls.sendall(frame(0x81, payload, masked=True))
+                assert read_frame(stream, masked=False) == (0x81, payload)
+                close = b"\x03\xe8"
+                tls.sendall(frame(0x88, close, masked=True))
+                assert read_frame(stream, masked=False) == (0x88, close)
+    print("WebSocket echo verified")
+    """#
+
+    private static let verifyHARSource = #"""
+    import json, math, sys
+    from datetime import datetime
+    from urllib.parse import urlsplit
+
+    with open(sys.argv[1], encoding="utf-8") as file:
+        raw = file.read()
+    log = json.loads(raw)["log"]
+    assert log["version"] == "1.2"
+    assert log["creator"]["name"] and log["creator"]["version"]
+    expected = {"/verify-http": 200, "/verify-tls": 200, "/verify-wss": 101}
+    for entry in log["entries"]:
+        url = urlsplit(entry["request"]["url"])
+        assert url.hostname == "127.0.0.1" and url.port > 1023
+        assert entry["request"]["method"] == "GET"
+        assert entry["response"]["status"] == expected.pop(url.path)
+        assert entry["request"]["headersSize"] >= -1 and entry["response"]["bodySize"] >= 0
+        assert isinstance(entry["cache"], dict)
+        assert datetime.fromisoformat(entry["startedDateTime"].replace("Z", "+00:00")).tzinfo
+        assert math.isclose(entry["time"], sum(entry["timings"][field] for field in ("send", "wait", "receive")))
+        if url.path == "/verify-wss":
+            headers = {item["name"].lower(): item["value"] for item in entry["request"]["headers"]}
+            assert headers["authorization"] == "[REDACTED]"
+            frames = entry["_networkisprWebSocketFrames"]
+            assert [f["direction"] for f in frames] == ["client_to_server", "server_to_client"]
+            assert [f["payloadPreview"] for f in frames] == ["[REDACTED]", "[REDACTED]"]
+    assert not expected, "Missing expected HAR entries"
+    assert "fixture-authorization-token" not in raw and "loopback websocket" not in raw
+    """#
+
 }

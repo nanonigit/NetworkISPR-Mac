@@ -332,3 +332,7 @@ Flow・プロキシ・ローカライズの関連37件、アプリビルド、pl
 ## 2026-12-12 実mitmdumpによるローカルHTTP/HTTPSと停止確認
 
 mitmdump 12.3.1を使ったループバック試験を含む関連39件が成功。一時SQLiteにHTTP 200とHTTPS 200を保存し、HTTPSはTLS復号済みとして記録された。プロキシ停止後、両記録がDBに残り、プロキシ経由は接続拒否、同じローカルサーバーへの直接接続はHTTP 200を返した。CAの信頼範囲はテスト用mitmdump設定とcurlの個別実行に限定した（[mitmproxy options](https://docs.mitmproxy.org/stable/concepts/options/)）。独立した子プロセス試験で異常終了コードが通知され、通常停止が異常終了として表示されないことも確認。Wi-Fi AP・iPhone USB経由の停止後疎通はBLK-02に残る。
+
+## 2026-12-12 ローカルWSSとHAR 1.2の独立読込
+
+実mitmdump 12.3.1を使用したループバック試験を含む関連39件が成功。隔離したTLS WebSocketで、HTTP 101、TLS復号、クライアントとサーバーのテキスト記録、停止後のSQLite保持を確認した。WebSocketのハンドシェイクと短いテストフレームは [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html) に沿った固定のテスト実装を使用。アプリが出力した [HAR 1.2](https://www.softwareishard.com/blog/har-12-spec/) はPythonの標準JSON処理で別途読み込み、バージョン、URL、200/101応答、タイムスタンプ、時間の整合性と認証ヘッダー・WebSocketプレビューのマスク、通信方向の保持を照合した。HTTP/2と対象機器を含むAP経由の受入は未実施。
