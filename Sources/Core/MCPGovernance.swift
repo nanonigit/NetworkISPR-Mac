@@ -119,6 +119,8 @@ public actor MCPGovernanceStore {
     public var policy: MCPPolicyConfig
     private var unmaskApprovals: [ScopedUnmaskApproval] = []
     private var activeApprovals: [ActiveActionApproval] = []
+    private static let maxAuditEntries = 2_000
+    private static let maxAuditReadBytes = 4 * 1024 * 1024
     private var auditEntries: [MCPAuditEntry] = []
     private let auditLogURL: URL?
     private let securityPolicy: SecurityPolicyEngine
@@ -140,14 +142,6 @@ public actor MCPGovernanceStore {
         self.auditLogURL = auditLogURL
         self.securityPolicy = securityPolicy
         self.reportAuditFailure = reportAuditFailure
-        if let auditLogURL, let raw = try? String(contentsOf: auditLogURL, encoding: .utf8) {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            self.auditEntries = raw.components(separatedBy: .newlines).compactMap { line in
-                guard !line.isEmpty, let data = line.data(using: .utf8) else { return nil }
-                return try? decoder.decode(MCPAuditEntry.self, from: data)
-            }.reversed()
-        }
     }
 
     public func updatePolicy(_ newPolicy: MCPPolicyConfig) {
@@ -255,9 +249,10 @@ public actor MCPGovernanceStore {
         }
         guard didRecord else { return }
         auditWriteFailed = false
+        guard auditLogURL == nil else { return }
         auditEntries.insert(entry, at: 0)
-        if auditEntries.count > 2_000 {
-            auditEntries.removeLast(auditEntries.count - 2_000)
+        if auditEntries.count > Self.maxAuditEntries {
+            auditEntries.removeLast(auditEntries.count - Self.maxAuditEntries)
         }
     }
 
@@ -270,11 +265,8 @@ public actor MCPGovernanceStore {
         let descriptor = open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0o600)
         guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
         let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        var attributes = stat()
-        guard fstat(descriptor, &attributes) == 0,
-              attributes.st_mode & S_IFMT == S_IFREG,
-              attributes.st_uid == geteuid(), attributes.st_nlink == 1,
-              fchmod(descriptor, 0o600) == 0,
+        _ = try auditFileAttributes(descriptor)
+        guard fchmod(descriptor, 0o600) == 0,
               flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             throw CocoaError(.fileWriteNoPermission)
         }
@@ -282,7 +274,44 @@ public actor MCPGovernanceStore {
         try file.close()
     }
 
+    private static func auditFileAttributes(_ descriptor: Int32) throws -> stat {
+        var attributes = stat()
+        guard fstat(descriptor, &attributes) == 0,
+              attributes.st_mode & S_IFMT == S_IFREG,
+              attributes.st_uid == geteuid(), attributes.st_nlink == 1 else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        return attributes
+    }
+
+    private static func readAuditTail(from url: URL, limit: Int) throws -> [MCPAuditEntry] {
+        let descriptor = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else {
+            if errno == ENOENT { return [] }
+            throw CocoaError(.fileReadUnknown)
+        }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? file.close() }
+        let attributes = try auditFileAttributes(descriptor)
+        // Snapshot the size of the append-only log so reading cannot contend with audit writers.
+        // Include the preceding byte to distinguish a full record from a truncated first line.
+        let byteCount = min(attributes.st_size, Int64(maxAuditReadBytes + 1))
+        guard byteCount > 0 else { return [] }
+        try file.seek(toOffset: UInt64(attributes.st_size - byteCount))
+        let tail = try file.read(upToCount: Int(byteCount)) ?? Data()
+        let lines = tail.split(separator: 0x0A, omittingEmptySubsequences: false)
+        let completeLines = attributes.st_size > Int64(maxAuditReadBytes) ? lines.dropFirst() : lines[...]
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let entries = completeLines.reversed().lazy.compactMap { line in
+            try? decoder.decode(MCPAuditEntry.self, from: Data(line))
+        }
+        return Array(entries.prefix(limit))
+    }
+
     public func recentAuditEntries(limit: Int = 200) -> [MCPAuditEntry] {
-        Array(auditEntries.prefix(max(1, limit)))
+        let count = min(Self.maxAuditEntries, max(1, limit))
+        guard let auditLogURL else { return Array(auditEntries.prefix(count)) }
+        return (try? Self.readAuditTail(from: auditLogURL, limit: count)) ?? []
     }
 }

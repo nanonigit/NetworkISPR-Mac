@@ -177,6 +177,61 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: preservedURL), original)
     }
 
+    func testAuditRefreshReadsOtherWritersAndRejectsLinkedFiles() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("audit.jsonl")
+        let policy = makeSecurityPolicy()
+        let writer = MCPGovernanceStore(auditLogURL: url, securityPolicy: policy)
+        let reader = MCPGovernanceStore(auditLogURL: url, securityPolicy: policy)
+        let empty = await reader.recentAuditEntries()
+        XCTAssertTrue(empty.isEmpty)
+
+        let entry = MCPAuditEntry(
+            sessionID: "other-process", direction: .inboundServer, toolName: "list_flows",
+            category: .readOnlyMetadata, decision: .allowed, detail: "metadata"
+        )
+        await writer.recordAudit(entry)
+        let refreshed = await reader.recentAuditEntries()
+        XCTAssertEqual(refreshed.map(\.id), [entry.id])
+
+        let alias = directory.appendingPathComponent("linked.jsonl")
+        try FileManager.default.linkItem(at: url, to: alias)
+        let hardLinked = await reader.recentAuditEntries()
+        XCTAssertTrue(hardLinked.isEmpty)
+        try FileManager.default.removeItem(at: alias)
+        try FileManager.default.moveItem(at: url, to: alias)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: alias)
+        let symlink = await reader.recentAuditEntries()
+        XCTAssertTrue(symlink.isEmpty)
+    }
+
+    func testAuditRefreshReadsOnlyTheTailOfAnOversizedLog() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("audit.jsonl")
+        let policy = makeSecurityPolicy()
+        let store = MCPGovernanceStore(auditLogURL: url, securityPolicy: policy)
+        let older = MCPAuditEntry(
+            sessionID: "old", direction: .inboundServer, toolName: "list_flows",
+            category: .readOnlyMetadata, decision: .allowed, detail: "metadata"
+        )
+        let recent = MCPAuditEntry(
+            sessionID: "new", direction: .inboundServer, toolName: "list_flows",
+            category: .readOnlyMetadata, decision: .allowed, detail: "metadata"
+        )
+        await store.recordAudit(older)
+        let file = try FileHandle(forWritingTo: url)
+        let end = try file.seekToEnd()
+        try file.seek(toOffset: end + 5 * 1024 * 1024)
+        try file.write(contentsOf: Data([0x0A]))
+        try file.close()
+        await store.recordAudit(recent)
+
+        let entries = await store.recentAuditEntries()
+        XCTAssertEqual(entries.map(\.id), [recent.id])
+    }
+
     func testMCPReadToolIsBlockedByCommonPolicyEvenWhenLegacyPolicyAllowsIt() async throws {
         let db = try FlowDatabase(fileURL: nil)
         try await db.upsert(HTTPFlow(
