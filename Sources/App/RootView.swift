@@ -137,7 +137,7 @@ struct DashboardView: View {
                     Text(warning).font(.callout).foregroundStyle(.orange)
                 }
 
-                GroupBox("パケットキャプチャ") {
+                GroupBox("動作モード") {
                     VStack(alignment: .leading, spacing: 14) {
                         Picker("動作モード", selection: $model.mode) {
                             ForEach(OperatingMode.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
@@ -165,10 +165,10 @@ struct DashboardView: View {
                             }
                             Text("OS登録が有効なヘルパーは署名を検証して使用し、それ以外は現在の利用者の取得権限で動作します。共有の構築は別途確認が必要です。")
                                 .font(.caption).foregroundStyle(.secondary)
+                        } else if model.mode == .gateway {
+                            gatewayControls
                         } else {
-                            Text(LocalizedStringKey(model.mode == .gateway
-                                 ? "Gateway Onlyの開始判定は実装中です。ウィザードで共有設定の手順を確認できます。"
-                                 : "InterceptはPhase 2で追加します。HTTP/HTTPS透過解析とpf設定はまだ実行しません。"))
+                            Text("InterceptはPhase 2で追加します。HTTP/HTTPS透過解析とpf設定はまだ実行しません。")
                                 .foregroundStyle(.secondary)
                         }
                     }.padding(8)
@@ -179,6 +179,24 @@ struct DashboardView: View {
                 Text("開発版です。USB共有の自動検証・特権ヘルパー・透過プロキシ・AI・MCPは実装中です。")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(28)
+        }
+    }
+
+    private var gatewayControls: some View {
+        let readiness = model.gatewayReadiness
+        return VStack(alignment: .leading, spacing: 12) {
+            UplinkProbeControls(model: model, actionTitle: "ゲートウェイを確認") {
+                Task { await model.start() }
+            }
+            Divider()
+            StatusRow(title: "Wi-Fi共有の確認", value: readiness.sharingConfirmedByOperator ? "利用者が確認済み" : "利用者の確認が必要",
+                      symbol: "wifi")
+            StatusRow(title: "対象機器からの疎通", value: readiness.clientConfirmedByOperator ? "利用者が確認済み" : "利用者の確認が必要",
+                      symbol: "sensor")
+            Button("共有・対象機器の確認手順を開く") {
+                model.wizardStep = readiness.sharingConfirmedByOperator ? 3 : 1
+                model.destination = .setup
+            }
         }
     }
 

@@ -318,3 +318,7 @@ MCP・共通ポリシー・ローカライズの関連48件が成功。合成ロ
 Lazywebのデスクトップ検索「audit log retention settings」で、Zapier（screens:fd0c4efbbcd0f942d1a6e380）、WorkOS（screens:f1b26057c0cf365e752236c7）、PlanetScale（screens:224abae223bf7348787eec6b）の監査画面を参照した。監査操作を設定画面内の専用領域にまとめる構成を採用し、既存SwiftUIの監査タブにポリシー履歴とMCP履歴それぞれのセクションを配置した。
 
 MCP・共通ポリシー・ローカライズの関連48件、アプリビルド、plist、ローカル署名検証が成功。梱包アプリの日本語画面でMCP専用セクションと未入力時の無効表示、30日入力時の有効化、全履歴削除と期限切れ削除の確認内容を確認した。確認はキャンセルし、設定保存・実ログ削除は実施していない。英語の実画面とmacOS管理者認証は未検証。
+
+## 2026-12-12 Gateway Onlyの事前確認
+
+Lazywebの「network connection troubleshooting status」検索でPandoraの診断画面（screens:e846ebaef43c44412d399e1e）を参照し、開始ボタンと個別の確認結果を既存Dashboardに配置した。ネットワーク準備・USB疎通・ローカライズの関連30件、梱包アプリのビルド、plistとローカル署名検証が成功。合成データで、USB選択なし・IPv6のみ・結果失効、および回線の実測と利用者による共有・端末確認の区別を確認した。実画面でiPhone USB候補がない場合の開始無効化、二つの確認項目、共有手順への遷移を確認した。試験用HTTPS通信、共有設定変更、接続端末を含む実機疎通は未実施。

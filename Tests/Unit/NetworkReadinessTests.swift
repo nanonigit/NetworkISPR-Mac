@@ -32,6 +32,44 @@ final class NetworkReadinessTests: XCTestCase {
         XCTAssertFalse(snapshot.gatewayVerified)
     }
 
+    func testGatewayReadinessDistinguishesFreshUSBEvidenceFromOperatorConfirmations() {
+        let usb = InterfaceObservation(name: "en17", displayName: "iPhone USB", kind: .ethernet,
+                                       addresses: ["192.0.2.4"], isUp: true)
+        let wifi = InterfaceObservation(name: "en9", displayName: "Wi-Fi", kind: .wifi,
+                                        addresses: [], isUp: true)
+        let now = Date(timeIntervalSince1970: 100)
+        let evidence = UplinkProbeEvidence(interface: usb, checkedAt: now)
+        let snapshot = NetworkSnapshot(interfaces: [usb, wifi])
+        let ready = GatewayReadiness(snapshot: snapshot, selectedUplink: usb.name, evidence: evidence,
+                                     sharingConfirmed: true, clientConfirmed: true, now: now)
+        XCTAssertEqual(ready.uplink, .verified)
+        XCTAssertTrue(ready.sharingConfirmedByOperator)
+        XCTAssertTrue(ready.clientConfirmedByOperator)
+        XCTAssertFalse(snapshot.gatewayVerified)
+
+        let expired = GatewayReadiness(snapshot: snapshot, selectedUplink: usb.name, evidence: evidence,
+                                       sharingConfirmed: false, clientConfirmed: true, now: now.addingTimeInterval(60))
+        XCTAssertEqual(expired.uplink, .readyForTest)
+        XCTAssertFalse(expired.sharingConfirmedByOperator)
+        XCTAssertFalse(expired.clientConfirmedByOperator)
+    }
+
+    func testGatewayReadinessRejectsUnselectedAndIPv6OnlyUplinks() {
+        let usb = InterfaceObservation(name: "en17", displayName: "iPhone USB", kind: .ethernet,
+                                       addresses: ["2001:db8::4"], isUp: true)
+        let snapshot = NetworkSnapshot(interfaces: [usb])
+        let unselected = GatewayReadiness(snapshot: snapshot, selectedUplink: "", evidence: nil,
+                                          sharingConfirmed: true, clientConfirmed: true)
+        XCTAssertEqual(unselected.uplink, .noSelection)
+        XCTAssertFalse(unselected.clientConfirmedByOperator)
+
+        let unavailable = GatewayReadiness(snapshot: snapshot, selectedUplink: usb.name, evidence: nil,
+                                           sharingConfirmed: true, clientConfirmed: true)
+        XCTAssertEqual(unavailable.uplink, .unavailable)
+        XCTAssertFalse(unavailable.sharingConfirmedByOperator)
+        XCTAssertFalse(unavailable.clientConfirmedByOperator)
+    }
+
     func testDownAndUnaddressedUSBIsNotReady() {
         let usb = InterfaceObservation(name: "en31", displayName: "iPhone USB", kind: .ethernet,
                                        addresses: [], isUp: false)

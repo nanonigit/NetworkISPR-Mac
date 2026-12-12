@@ -20,7 +20,7 @@ The three use cases are IoT black-box investigation, AI-assisted development/sec
 
 ## Current development build
 
-- **Phase 1 (Gateway/Capture foundation)**: Read-only interface discovery, four-step setup guidance, explicit USB candidate selection, IPv4 HTTPS test with results tied to the selected USB uplink, classic PCAP import/export/rotation (32 MiB files, 256 MiB session cap), packaged privileged helper binary & XPC/signature verification, and live JP/EN/system-language switching.
+- **Phase 1 (Gateway/Capture foundation)**: Read-only interface discovery, four-step setup guidance, explicit USB candidate selection, IPv4 HTTPS test with results tied to the selected USB uplink, accessible directly from Dashboard → Gateway Only, classic PCAP import/export/rotation (32 MiB files, 256 MiB session cap), packaged privileged helper binary & XPC/signature verification, and live JP/EN/system-language switching.
 - **Phase 2 (SQLite + mitmproxy + HAR/CA)**: Thread-safe SQLite flow store (WAL, search/filter, retention pruning, size cap), HAR 1.2 import/export with default secret masking, isolated CA certificate inspection/export, `mitmdump` bridge addon & **HTTP Flows** view (verified live against local HTTP server with `mitmproxy 12.3.1`).
 - **Phase 3 (Traffic Manipulation)**: **Sequence / Structure** tree switcher, priority-ordered **Rewrite**, **Map Local**, **Map Remote** (with self-loop & max-hop prevention), **Breakpoints**, and **Throttling** presets in **Traffic Rules**.
 - **Phase 4 (Security Tools)**: **Repeater** (with history), **Intruder** (approved host scope, request cap, RPS limit, emergency stop), **Decoder** (URL/Base64/Hex/HTML/SHA-256/JWT), **Comparer** (line diff), **Site Map**, and **Passive Scanner** (evidence Flow IDs).

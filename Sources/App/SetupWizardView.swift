@@ -39,29 +39,9 @@ struct SetupWizardView: View {
                             .foregroundStyle(.secondary)
                         Button("接続を再検出") { Task { await model.refresh() } }.disabled(model.isRefreshing)
                         Divider()
-                        Picker("試験するUSB回線", selection: $model.selectedUplink) {
-                            Text("回線を選択").tag("")
-                            ForEach(candidates) { Text(verbatim: $0.name + " · " + $0.displayName).tag($0.name) }
-                        }.disabled(model.isProbingUplink)
-                        Text("AppleのHTTPSページに1回接続します。モバイル通信を使用します。ネットワーク設定は変更しません。")
-                            .font(.callout).foregroundStyle(.secondary)
-                        HStack {
-                            Button("USBの疎通を確認") { model.verifyUplink() }
-                                .disabled(model.selectedUplink.isEmpty || model.isProbingUplink)
-                            if model.isProbingUplink {
-                                ProgressView().controlSize(.small)
-                                Button("キャンセル") { model.cancelUplinkProbe() }
-                            }
+                        UplinkProbeControls(model: model, actionTitle: "USBの疎通を確認") {
+                            model.verifyUplink()
                         }
-                        if let evidence = model.currentUplinkEvidence {
-                            Label(model.localization.format("%@: IPv4 HTTPSを確認（%@）", evidence.interface.name,
-                                evidence.checkedAt.formatted(.dateTime.locale(model.localization.locale))), systemImage: "checkmark.circle")
-                                .foregroundStyle(.green)
-                        } else if model.uplinkEvidence != nil {
-                            Text("前回のUSB試験結果は期限切れ、または回線の状態が変わりました。再試験してください。")
-                                .foregroundStyle(.secondary)
-                        }
-                        if let error = model.uplinkError { Text(verbatim: error).foregroundStyle(.orange) }
                         Text("この試験はMacからのIPv4 HTTPSのみを確認します。USB経由のDNS、Wi-Fi共有、対象機器の通信は別途検証が必要です。")
                             .font(.caption).foregroundStyle(.secondary)
                     case 1:
@@ -84,6 +64,7 @@ struct SetupWizardView: View {
                         Text("検証機器をMacのWi-Fiへ接続します").font(.headline)
                         Text("前の手順でシステム設定に指定したネットワーク名を、対象機器で選択してください。対象機器からWebページが開けることを確認します。")
                         Toggle("対象機器でWi-Fi接続とインターネット疎通を確認しました", isOn: $model.clientUserConfirmed)
+                            .disabled(!model.sharingUserConfirmed)
                         Text("接続機器の自動検出とDNS・HTTP疎通の自動検証は開発中です。チェックによって接続機器数やGateway状態を成功表示にはしません。")
                             .foregroundStyle(.secondary)
                         Button("ダッシュボードで取得回線を選ぶ") { model.destination = .dashboard }
@@ -102,5 +83,46 @@ struct SetupWizardView: View {
                 }.keyboardShortcut(.defaultAction)
             }
         }.padding(28)
+    }
+}
+
+struct UplinkProbeControls: View {
+    @Bindable var model: AppModel
+    let actionTitle: String
+    let verify: () -> Void
+
+    var body: some View {
+        let candidates = model.snapshot?.iPhoneCandidates ?? []
+        let uplink = model.gatewayReadiness.uplink
+        Picker("試験するUSB回線", selection: $model.selectedUplink) {
+            Text("回線を選択").tag("")
+            ForEach(candidates) { Text(verbatim: $0.name + " · " + $0.displayName).tag($0.name) }
+        }
+        .disabled(candidates.isEmpty || model.isProbingUplink)
+
+        Text("AppleのHTTPSページに1回接続します。モバイル通信を使用します。ネットワーク設定は変更しません。")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        HStack {
+            Button(LocalizedStringKey(actionTitle), action: verify)
+                .buttonStyle(.borderedProminent)
+                .disabled((uplink != .readyForTest && uplink != .verified) || model.isProbingUplink)
+            if model.isProbingUplink {
+                ProgressView().controlSize(.small)
+                Button("キャンセル") { model.cancelUplinkProbe() }
+            }
+        }
+        if let evidence = model.currentUplinkEvidence {
+            Label(model.localization.format("%@: IPv4 HTTPSを確認（%@）", evidence.interface.name,
+                evidence.checkedAt.formatted(.dateTime.locale(model.localization.locale))), systemImage: "checkmark.circle")
+                .foregroundStyle(.green)
+        } else if uplink == .unavailable {
+            Text("選択したUSB回線に利用可能なIPv4アドレスがありません。")
+                .foregroundStyle(.secondary)
+        } else if model.uplinkEvidence != nil {
+            Text("前回のUSB試験結果は期限切れ、または回線の状態が変わりました。再試験してください。")
+                .foregroundStyle(.secondary)
+        }
+        if let error = model.uplinkError { Text(verbatim: error).foregroundStyle(.orange) }
     }
 }

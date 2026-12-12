@@ -97,3 +97,34 @@ public struct NetworkSnapshot: Codable, Sendable {
     /// Discovery alone cannot establish end-to-end Internet Sharing. Live verification is a separate milestone.
     public var gatewayVerified: Bool { false }
 }
+
+
+/// Separates observations made by the Mac from setup steps confirmed by the operator.
+public struct GatewayReadiness: Sendable {
+    public enum UplinkStatus: Sendable, Equatable {
+        case noSelection
+        case unavailable
+        case readyForTest
+        case verified
+    }
+
+    public let uplink: UplinkStatus
+    public let sharingConfirmedByOperator: Bool
+    public let clientConfirmedByOperator: Bool
+
+    public init(snapshot: NetworkSnapshot?, selectedUplink: String, evidence: UplinkProbeEvidence?,
+                sharingConfirmed: Bool, clientConfirmed: Bool, now: Date = Date()) {
+        if selectedUplink.isEmpty {
+            uplink = .noSelection
+        } else if let snapshot,
+                  let interface = snapshot.iPhoneCandidates.first(where: { $0.name == selectedUplink }),
+                  (try? UplinkProbeRequest(interface: interface)) != nil {
+            uplink = evidence?.isCurrent(for: selectedUplink, in: snapshot, at: now) == true ? .verified : .readyForTest
+        } else {
+            uplink = .unavailable
+        }
+        let isUplinkAvailable = uplink == .readyForTest || uplink == .verified
+        sharingConfirmedByOperator = isUplinkAvailable && snapshot?.wifiInterfaces.isEmpty == false && sharingConfirmed
+        clientConfirmedByOperator = sharingConfirmedByOperator && clientConfirmed
+    }
+}

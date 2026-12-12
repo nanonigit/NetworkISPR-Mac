@@ -102,12 +102,17 @@ final class AppModel {
     var importedFile: URL?
     var revision = 0
     var wizardStep = 0
-    var sharingUserConfirmed = false
+    var sharingUserConfirmed = false {
+        didSet {
+            if !sharingUserConfirmed { clientUserConfirmed = false }
+        }
+    }
     var clientUserConfirmed = false
     var filter = ""
     var selectedUplink = "" {
         didSet {
             guard selectedUplink != oldValue else { return }
+            sharingUserConfirmed = false
             uplinkEvidence = nil
             uplinkError = nil
             uplinkTask?.cancel()
@@ -645,6 +650,11 @@ final class AppModel {
         return evidence
     }
 
+    var gatewayReadiness: GatewayReadiness {
+        GatewayReadiness(snapshot: snapshot, selectedUplink: selectedUplink, evidence: uplinkEvidence,
+                         sharingConfirmed: sharingUserConfirmed, clientConfirmed: clientUserConfirmed, now: observationTime)
+    }
+
     func verifyUplink() {
         guard !isProbingUplink, !selectedUplink.isEmpty else { return }
         isProbingUplink = true
@@ -692,8 +702,15 @@ final class AppModel {
         defer { isRefreshing = false }
         helperRegistrationStatus = HelperRegistrationStatus.read()
         do {
-            snapshot = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
-            if !(snapshot?.iPhoneCandidates.contains { $0.name == selectedUplink } ?? false) {
+            let previousUplink = snapshot?.iPhoneCandidates.first { $0.name == selectedUplink }
+            let previousWiFi = snapshot?.wifiInterfaces.map(\.name)
+            let observed = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
+            let observedUplink = observed.iPhoneCandidates.first { $0.name == selectedUplink }
+            if previousUplink != observedUplink || previousWiFi != observed.wifiInterfaces.map(\.name) {
+                sharingUserConfirmed = false
+            }
+            snapshot = observed
+            if observedUplink == nil {
                 selectedUplink = ""
             }
             if !capture.isRunning, !((snapshot?.interfaces ?? []).contains { $0.name == selectedInterface }) {
@@ -701,6 +718,7 @@ final class AppModel {
                 authorized = false
             }
         } catch {
+            sharingUserConfirmed = false
             uplinkEvidence = nil
             uplinkTask?.cancel()
             errorMessage = error.localizedDescription
@@ -734,10 +752,14 @@ final class AppModel {
 
     func start() async {
         guard !isBusy, !capture.isRunning else { return }
+        if mode == .gateway {
+            let uplink = gatewayReadiness.uplink
+            guard uplink == .readyForTest || uplink == .verified else { return }
+            verifyUplink()
+            return
+        }
         guard mode == .capture else {
-            errorMessage = localization.text(mode == .gateway
-                ? "共有の自動検証は実装中です。Setup Wizardから設定手順を確認してください。"
-                : "透過プロキシとpfの適用はPhase 2で実装します。現在はCaptureのみ利用できます。")
+            errorMessage = localization.text("透過プロキシとpfの適用はPhase 2で実装します。現在はCaptureのみ利用できます。")
             return
         }
         isBusy = true

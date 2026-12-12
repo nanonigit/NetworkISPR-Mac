@@ -367,3 +367,11 @@
 "MCP audit entries older than %@ days will be removed." = "MCP audit entries older than %@ days will be removed.";
 "MCP audit history cleared." = "MCP audit history cleared.";
 "MCP audit entries removed: %@" = "MCP audit entries removed: %@";
+
+"ゲートウェイを確認" = "Check gateway";
+"Wi-Fi共有の確認" = "Wi-Fi Sharing confirmation";
+"対象機器からの疎通" = "Test device connectivity";
+"利用者が確認済み" = "Confirmed by operator";
+"利用者の確認が必要" = "Operator confirmation needed";
+"共有・対象機器の確認手順を開く" = "Open sharing and test device instructions";
+"選択したUSB回線に利用可能なIPv4アドレスがありません。" = "The selected USB uplink has no usable IPv4 address.";

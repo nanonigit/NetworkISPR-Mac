@@ -17,9 +17,9 @@
 | ID | 必須機能 | 重要度 | 状態 | 確認済みの証拠 / 残る作業 |
 | --- | --- | ---: | --- | --- |
 | G01 | ネイティブアプリ・配布 | 2 | ブロック中 | SwiftUIアプリのローカルビルド・起動記録あり。Developer ID署名・公証とmacOS 14以降の対象環境試験が残る（BLK-03）。 |
-| G02 | 初回セットアップとUSB/AP経路 | 2 | 実装中 | ウィザードとUSB指定IPv4 HTTPS試験あり。別のUSB回線の試験結果を使わないことを合成テストで確認。Startによる共有の確認、対象端末からのDHCP・DNS・HTTP/HTTPS疎通が残る（BLK-02）。 |
+| G02 | 初回セットアップとUSB/AP経路 | 2 | 実装中 | ウィザードとUSB指定IPv4 HTTPS試験あり。DashboardのGateway Onlyから同じ回線指定HTTPS試験を実行し、Wi-Fi共有と対象端末疎通は利用者の確認として表示する。共有の構築と対象端末からのDHCP・DNS・HTTP/HTTPS実機検証が残る（BLK-02）。 |
 | G03 | 動的検出とUSB再接続 | 1 | 実装済み未検証 | NetworkDiscovery、USBHardwareEvidence、UplinkProbeの単体試験あり。異なる構成での切断・再接続と復旧の統合試験が残る。 |
-| G04 | 3モードと共有を維持する停止 | 2 | 実装中 | DashboardのStartはCaptureのみ。HTTP Flowsに別のプロキシ操作がある。Gateway Only・InterceptのStartと停止後の端末疎通が残る。 |
+| G04 | 3モードと共有を維持する停止 | 2 | 実装中 | DashboardはCapture開始に対応し、Gateway Onlyでは回線の事前確認を実行できる。HTTP Flowsに別のプロキシ操作がある。共有構築、InterceptのStart、停止後の端末疎通が残る。 |
 | G05 | パケット取得・解析・PCAP | 2 | ブロック中 | ファイル読込UI、保存・ローテーション試験、tcpdump照合あり。リングバッファは各PCAP削除前にポリシーを評価し、Askではファイルを保持して取得を停止、Allowでは最古ファイルを削除する試験あり。対象端末のライブ取得・保存照合には権限または署名済みヘルパーが必要（BLK-01/02）。 |
 | G06 | HTTP/HTTPS/HTTP/2/WS・CA・HAR | 2 | 実装中 | Flow保存、HAR、CA機能とローカルプロキシ試験の記録あり。Dashboardからの透過経路、許可端末によるHTTPS/HTTP/2/WSと独立HAR検証が残る（BLK-04）。 |
 | G07 | トラフィックルール | 1 | 実装中 | コア単体試験とローカルRewrite試験の記録あり。ルール保存は`trafficAnalysis`ポリシーを通し、Ask/Denyで既存ファイルを維持。設定領域0700・ファイル0600とFault Simulation緊急解除も実装・単体試験済み。Breakpointの実フロー中断・編集・再開と、残るルールの実通信検証が必要。 |
