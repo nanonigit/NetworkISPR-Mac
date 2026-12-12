@@ -168,8 +168,7 @@ struct DashboardView: View {
                         } else if model.mode == .gateway {
                             gatewayControls
                         } else {
-                            Text("InterceptはPhase 2で追加します。HTTP/HTTPS透過解析とpf設定はまだ実行しません。")
-                                .foregroundStyle(.secondary)
+                            interceptControls
                         }
                     }.padding(8)
                 }
@@ -179,6 +178,30 @@ struct DashboardView: View {
                 Text("開発版です。USB共有の自動検証・特権ヘルパー・透過プロキシ・AI・MCPは実装中です。")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(28)
+        }
+    }
+
+    private var interceptControls: some View {
+        let mode = model.proxyStatus.isRunning ? model.proxyStatus.mode : model.proxyMode
+        let configuredPort = max(1024, min(model.proxyListenPort, 65535))
+        let address = model.proxyStatus.isRunning ? model.proxyStatus.listenAddress : "\(model.proxyListenHost):\(configuredPort)"
+        return VStack(alignment: .leading, spacing: 12) {
+            StatusRow(title: "HTTP/HTTPSプロキシ", value: model.proxyStatusTitle,
+                      symbol: "dot.radiowaves.left.and.right")
+            StatusRow(title: "待受アドレス", value: address, symbol: "network")
+            Text(LocalizedStringKey(mode == .transparent
+                ? "透過モードには構成済みの転送経路が必要です。"
+                : "通常モードでは、許可した検証機器にプロキシを設定します。"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            HStack {
+                ProxyLifecycleButton(model: model) { Task { await model.start() } }
+                Button("HTTPフローとプロキシ設定を開く") { model.destination = .flows }
+            }
+            if model.proxyStatus.binaryPath == nil {
+                Text("mitmdumpが見つかりません。")
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

@@ -137,7 +137,7 @@ final class AppModel {
     // MARK: - Phase 2: HTTP Flows, SQLite & mitmproxy
     var flows: [HTTPFlow] = []
     var flowDBStats: FlowDatabaseStats?
-    var proxyStatus = ProxyStatus()
+    var proxyStatus = ProxyStatus(binaryPath: MitmproxyBinaryLocator.locate())
     var proxyMode: ProxyMode = .regular
     var proxyListenHost = "127.0.0.1"
     var proxyListenPort = 8080
@@ -152,6 +152,13 @@ final class AppModel {
     private var flowDatabaseOpening: Task<FlowDatabase, Error>?
     private var mitmproxyService: MitmproxyService?
     private var proxyStartRequest: UUID?
+    private(set) var isStoppingProxy = false
+    var isStartingProxy: Bool { proxyStartRequest != nil }
+    var proxyStatusTitle: String {
+        if isStoppingProxy { return "プロキシ停止処理中" }
+        if isStartingProxy { return "プロキシ起動処理中" }
+        return proxyStatus.isRunning ? "HTTPプロキシ稼働中" : "HTTPプロキシ停止中"
+    }
 
     // MARK: - Phase 4 & 7: Repeater, Intruder & Active Scanner
     var repeaterHistory: [RepeaterHistoryEntry] = []
@@ -529,26 +536,29 @@ final class AppModel {
     }
 
     func startProxy() async {
-        guard proxyStartRequest == nil else { return }
+        guard proxyStartRequest == nil, !isStoppingProxy, !proxyStatus.isRunning else { return }
+        let config = MitmproxyConfig(mode: proxyMode, listenHost: proxyListenHost, listenPort: proxyListenPort)
         let request = UUID()
         proxyStartRequest = request
         defer { if proxyStartRequest == request { proxyStartRequest = nil } }
         do {
             let (_, service) = try await ensureFlowServices()
             guard proxyStartRequest == request, !Task.isCancelled else { return }
-            let config = MitmproxyConfig(
-                mode: proxyMode,
-                listenHost: proxyListenHost,
-                listenPort: proxyListenPort
-            )
             try await service.start(config: config)
+            guard proxyStartRequest == request else { return }
             await refreshFlows()
+        } catch is CancellationError {
+            return
         } catch {
+            guard proxyStartRequest == request else { return }
             errorMessage = error.localizedDescription
         }
     }
 
     func stopProxy() async {
+        guard !isStoppingProxy else { return }
+        isStoppingProxy = true
+        defer { isStoppingProxy = false }
         proxyStartRequest = nil
         if let service = mitmproxyService {
             await service.stop()
@@ -751,15 +761,15 @@ final class AppModel {
     }
 
     func start() async {
+        if mode == .intercept {
+            await startProxy()
+            return
+        }
         guard !isBusy, !capture.isRunning else { return }
         if mode == .gateway {
             let uplink = gatewayReadiness.uplink
             guard uplink == .readyForTest || uplink == .verified else { return }
             verifyUplink()
-            return
-        }
-        guard mode == .capture else {
-            errorMessage = localization.text("透過プロキシとpfの適用はPhase 2で実装します。現在はCaptureのみ利用できます。")
             return
         }
         isBusy = true

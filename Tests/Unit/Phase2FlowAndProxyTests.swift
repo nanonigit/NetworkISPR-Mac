@@ -827,6 +827,73 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         }
     }
 
+    func testStoppingPendingProxyStartPreventsLaunchAfterPolicyEvaluation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        try await policy.setActiveProfile(.testing)
+        try await policy.setDisposition(.allow, for: .manageCertificates, in: .testing)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        let config = MitmproxyConfig(configDirectory: directory, binaryPathOverride: "/usr/bin/true")
+
+        let blocked = expectation(description: "Policy actor is occupied")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let policyWork = Task.detached {
+            _ = try await policy.recordSupplementalAudit(now: Date(), pruneBefore: nil) {
+                blocked.fulfill()
+                _ = release.wait(timeout: .now() + 5)
+            }
+        }
+        await fulfillment(of: [blocked], timeout: 2)
+        let start = Task { try await service.start(config: config) }
+        for _ in 0..<100 {
+            if await service.status().isStarting { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let pending = await service.status()
+        XCTAssertTrue(pending.isStarting)
+
+        do {
+            try await service.start(config: config)
+            XCTFail("A second start must not enter policy evaluation.")
+        } catch MitmproxyError.alreadyRunning {}
+
+        await service.stop()
+        release.signal()
+        try await policyWork.value
+        do {
+            try await start.value
+            XCTFail("A stopped start must not launch a process.")
+        } catch is CancellationError {}
+
+        let stopped = await service.status()
+        XCTAssertFalse(stopped.isStarting)
+        XCTAssertFalse(stopped.isRunning)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    func testMitmproxyStartsAndStopsOnlyItsOwnedProcess() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = directory.appendingPathComponent("proxy-test")
+        try Data("#!/bin/sh\nexec /bin/sleep 30\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        try await policy.setActiveProfile(.testing)
+        try await policy.setDisposition(.allow, for: .manageCertificates, in: .testing)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        try await service.start(config: MitmproxyConfig(configDirectory: directory, binaryPathOverride: executable.path))
+        let running = await service.status()
+        XCTAssertTrue(running.isRunning)
+        XCTAssertEqual(running.listenAddress, "127.0.0.1:8080")
+
+        await service.stop()
+        let stopped = await service.status()
+        XCTAssertFalse(stopped.isRunning)
+    }
+
     func testTransparentProxyRequiresTLSDecryptionPolicyBeforeCreatingConfig() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

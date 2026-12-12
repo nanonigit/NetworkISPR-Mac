@@ -375,3 +375,13 @@
 "利用者の確認が必要" = "Operator confirmation needed";
 "共有・対象機器の確認手順を開く" = "Open sharing and test device instructions";
 "選択したUSB回線に利用可能なIPv4アドレスがありません。" = "The selected USB uplink has no usable IPv4 address.";
+
+"プロキシ停止処理中" = "Stopping proxy";
+"プロキシ起動をキャンセル" = "Cancel proxy startup";
+"HTTP/HTTPSプロキシ" = "HTTP/HTTPS proxy";
+"待受アドレス" = "Listen address";
+"透過モードには構成済みの転送経路が必要です。" = "Transparent mode requires a configured forwarding route.";
+"通常モードでは、許可した検証機器にプロキシを設定します。" = "In regular mode, configure the proxy on authorized test devices.";
+"HTTPフローとプロキシ設定を開く" = "Open HTTP flows and proxy settings";
+"mitmdumpが見つかりません。" = "mitmdump was not found.";
+"プロキシ起動処理中" = "Starting proxy";

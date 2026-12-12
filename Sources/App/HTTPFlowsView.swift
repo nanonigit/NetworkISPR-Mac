@@ -57,7 +57,7 @@ struct HTTPFlowsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Label(
-                    LocalizedStringKey(model.proxyStatus.isRunning ? "HTTPプロキシ稼働中" : "HTTPプロキシ停止中"),
+                    LocalizedStringKey(model.proxyStatusTitle),
                     systemImage: model.proxyStatus.isRunning ? "dot.radiowaves.left.and.right" : "pause.circle"
                 )
                 .foregroundStyle(model.proxyStatus.isRunning ? .green : .secondary)
@@ -70,32 +70,20 @@ struct HTTPFlowsView: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .frame(width: 190)
-                .disabled(model.proxyStatus.isRunning)
+                .disabled(model.proxyStatus.isRunning || model.isStartingProxy || model.isStoppingProxy)
 
                 TextField("Host", text: $model.proxyListenHost)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 110)
-                    .disabled(model.proxyStatus.isRunning)
+                    .disabled(model.proxyStatus.isRunning || model.isStartingProxy || model.isStoppingProxy)
 
                 TextField("Port", value: $model.proxyListenPort, format: .number)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 72)
-                    .disabled(model.proxyStatus.isRunning)
+                    .disabled(model.proxyStatus.isRunning || model.isStartingProxy || model.isStoppingProxy)
 
-                if model.proxyStatus.isRunning {
-                    Button(role: .destructive) {
-                        Task { await model.stopProxy() }
-                    } label: {
-                        Label("プロキシ停止", systemImage: "stop.fill")
-                    }
-                } else {
-                    Button {
-                        Task { await model.startProxy() }
-                    } label: {
-                        Label("プロキシ開始", systemImage: "play.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.proxyStatus.binaryPath == nil)
+                ProxyLifecycleButton(model: model) {
+                    Task { await model.startProxy() }
                 }
 
                 Spacer()
@@ -510,6 +498,31 @@ struct HTTPFlowsView: View {
         case .decrypted: return .green
         case .passthrough: return .orange
         case .failed: return .red
+        }
+    }
+}
+
+struct ProxyLifecycleButton: View {
+    let model: AppModel
+    let start: () -> Void
+
+    var body: some View {
+        if model.isStoppingProxy {
+            ProgressView("プロキシ停止処理中")
+                .controlSize(.small)
+        } else if model.isStartingProxy || model.proxyStatus.isRunning {
+            Button(role: .destructive) {
+                Task { await model.stopProxy() }
+            } label: {
+                Label(LocalizedStringKey(model.isStartingProxy ? "プロキシ起動をキャンセル" : "プロキシ停止"),
+                      systemImage: "stop.fill")
+            }
+        } else {
+            Button(action: start) {
+                Label("プロキシ開始", systemImage: "play.fill")
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(model.proxyStatus.binaryPath == nil)
         }
     }
 }

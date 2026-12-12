@@ -33,6 +33,7 @@ public struct MitmproxyConfig: Codable, Sendable, Equatable {
 
 public struct ProxyStatus: Sendable, Equatable {
     public let isRunning: Bool
+    public let isStarting: Bool
     public let mode: ProxyMode
     public let listenAddress: String
     public let binaryPath: String?
@@ -42,6 +43,7 @@ public struct ProxyStatus: Sendable, Equatable {
 
     public init(
         isRunning: Bool = false,
+        isStarting: Bool = false,
         mode: ProxyMode = .regular,
         listenAddress: String = "127.0.0.1:8080",
         binaryPath: String? = nil,
@@ -50,6 +52,7 @@ public struct ProxyStatus: Sendable, Equatable {
         lastError: String? = nil
     ) {
         self.isRunning = isRunning
+        self.isStarting = isStarting
         self.mode = mode
         self.listenAddress = listenAddress
         self.binaryPath = binaryPath
@@ -473,6 +476,8 @@ public actor MitmproxyService {
     private let database: FlowDatabase
     private let securityPolicy: SecurityPolicyEngine
     private var process: Process?
+    private var startRequest: UUID?
+    private var isStopping = false
     private var readerTask: Task<Void, Never>?
     private var currentConfig: MitmproxyConfig = MitmproxyConfig()
     private var capturedCount = 0
@@ -496,6 +501,7 @@ public actor MitmproxyService {
         let running = process?.isRunning ?? false
         return ProxyStatus(
             isRunning: running,
+            isStarting: startRequest != nil,
             mode: currentConfig.mode,
             listenAddress: "\(currentConfig.listenHost):\(currentConfig.listenPort)",
             binaryPath: MitmproxyBinaryLocator.locate(override: currentConfig.binaryPathOverride),
@@ -506,9 +512,13 @@ public actor MitmproxyService {
     }
 
     public func start(config: MitmproxyConfig) async throws {
-        if process?.isRunning == true {
+        guard startRequest == nil, !isStopping, process?.isRunning != true else {
             throw MitmproxyError.alreadyRunning
         }
+        try Task.checkCancellation()
+        let request = UUID()
+        startRequest = request
+        defer { if startRequest == request { startRequest = nil } }
         guard let binary = MitmproxyBinaryLocator.locate(override: config.binaryPathOverride) else {
             lastError = MitmproxyError.binaryNotFound.localizedDescription
             throw MitmproxyError.binaryNotFound
@@ -524,6 +534,8 @@ public actor MitmproxyService {
             requirements.append(SecurityPolicyRequirement(.manageCertificates, scope: "CA certificate generation"))
         }
         try await securityPolicy.requireAll(requirements)
+        guard startRequest == request else { throw CancellationError() }
+        try Task.checkCancellation()
         try caManager.ensureConfigDirectory()
         let addonURL = config.configDirectory.appendingPathComponent("networkispr_bridge.py")
         try MitmproxyAddonScript.source.write(to: addonURL, atomically: true, encoding: .utf8)
@@ -581,6 +593,10 @@ public actor MitmproxyService {
     }
 
     public func stop() async {
+        startRequest = nil
+        guard !isStopping else { return }
+        isStopping = true
+        defer { isStopping = false }
         readerTask?.cancel()
         readerTask = nil
         guard let proc = process else { return }
