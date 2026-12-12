@@ -1019,6 +1019,12 @@ public actor SecurityPolicyEngine {
         }
     }
 
+    func clearMCPAuditLog(_ clear: @Sendable () throws -> Void) async throws {
+        try await authorizePolicyChange()
+        try require(.manageAuditLog, scope: "MCP audit history")
+        try clear()
+    }
+
     private func authorizePolicyChange() async throws {
         guard await administratorAuthorizer.authorizePolicyChange() else {
             throw SecurityPolicyError.administratorAuthorizationRequired

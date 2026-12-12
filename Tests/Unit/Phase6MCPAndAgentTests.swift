@@ -11,7 +11,8 @@ private actor MockExternalMCPTransport: ExternalMCPTransport {
 }
 
 private struct SecurityPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing {
-    func authorizePolicyChange() async -> Bool { true }
+    var allowed = true
+    func authorizePolicyChange() async -> Bool { allowed }
 }
 
 private final class LockedStringBuffer: @unchecked Sendable {
@@ -230,6 +231,97 @@ final class Phase6MCPAndAgentTests: XCTestCase {
 
         let entries = await store.recentAuditEntries()
         XCTAssertEqual(entries.map(\.id), [recent.id])
+    }
+
+    func testMCPAuditClearRequiresAdministratorAndDedicatedPolicyScope() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let auditURL = directory.appendingPathComponent("mcp_audit.jsonl")
+        let policyURL = directory.appendingPathComponent("security_policy.json")
+        let policy = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: SecurityPolicyTestAuthorizer())
+        let governance = MCPGovernanceStore(auditLogURL: auditURL, securityPolicy: policy)
+        let entry = MCPAuditEntry(
+            sessionID: "test", direction: .inboundServer, toolName: "list_flows",
+            category: .readOnlyMetadata, decision: .allowed, detail: "metadata"
+        )
+        await governance.recordAudit(entry)
+        let original = try Data(contentsOf: auditURL)
+
+        let nonAdminPolicy = SecurityPolicyEngine(
+            fileURL: policyURL, administratorAuthorizer: SecurityPolicyTestAuthorizer(allowed: false)
+        )
+        let nonAdmin = MCPGovernanceStore(auditLogURL: auditURL, securityPolicy: nonAdminPolicy)
+        do {
+            try await nonAdmin.clearPersistedAuditHistory()
+            XCTFail("MCP audit deletion requires administrator authorization.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .administratorAuthorizationRequired)
+        }
+        XCTAssertEqual(try Data(contentsOf: auditURL), original)
+
+        try await policy.setDisposition(.deny, for: .manageAuditLog, in: .secure)
+        do {
+            try await governance.clearPersistedAuditHistory()
+            XCTFail("The shared policy denied audit deletion.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .manageAuditLog, scope: "MCP audit history"))
+        }
+        XCTAssertEqual(try Data(contentsOf: auditURL), original)
+
+        try await policy.setDisposition(.ask, for: .manageAuditLog, in: .secure)
+        let expiration = Date().addingTimeInterval(60)
+        let policyAuditApproval = try await policy.grantApproval(
+            for: .manageAuditLog, scope: "security policy audit", expiresAt: expiration, oneShot: true
+        )
+        do {
+            try await governance.clearPersistedAuditHistory()
+            XCTFail("Approval to clear policy history cannot clear MCP audit history.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .manageAuditLog, scope: "MCP audit history"))
+        }
+        XCTAssertEqual(try Data(contentsOf: auditURL), original)
+
+        let mcpApproval = try await policy.grantApproval(
+            for: .manageAuditLog, scope: "MCP audit history", expiresAt: expiration, oneShot: true
+        )
+        try await governance.clearPersistedAuditHistory()
+        XCTAssertEqual(try Data(contentsOf: auditURL), Data())
+        let snapshot = await policy.snapshot()
+        XCTAssertTrue(snapshot.approvals.contains { $0.id == policyAuditApproval.id })
+        XCTAssertFalse(snapshot.approvals.contains { $0.id == mcpApproval.id })
+        XCTAssertTrue(snapshot.auditEvents.contains { $0.approvalID == policyAuditApproval.id })
+        XCTAssertTrue(snapshot.auditEvents.contains { $0.approvalID == mcpApproval.id && $0.outcome == .allowed })
+
+        await governance.recordAudit(entry)
+        let refreshed = await governance.recentAuditEntries()
+        XCTAssertEqual(refreshed.map(\.id), [entry.id])
+    }
+
+    func testMCPAuditClearRefusesLinkedFiles() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let auditURL = directory.appendingPathComponent("mcp_audit.jsonl")
+        let otherURL = directory.appendingPathComponent("other.txt")
+        let original = Data("preserve this".utf8)
+        try original.write(to: otherURL)
+        let policy = makeSecurityPolicy()
+        let governance = MCPGovernanceStore(auditLogURL: auditURL, securityPolicy: policy)
+
+        try FileManager.default.createSymbolicLink(at: auditURL, withDestinationURL: otherURL)
+        do {
+            try await governance.clearPersistedAuditHistory()
+            XCTFail("The audit log must not be a symbolic link.")
+        } catch is CocoaError {}
+        XCTAssertEqual(try Data(contentsOf: otherURL), original)
+
+        try FileManager.default.removeItem(at: auditURL)
+        try FileManager.default.linkItem(at: otherURL, to: auditURL)
+        do {
+            try await governance.clearPersistedAuditHistory()
+            XCTFail("The audit log must not be a hard link.")
+        } catch is CocoaError {}
+        XCTAssertEqual(try Data(contentsOf: otherURL), original)
     }
 
     func testMCPReadToolIsBlockedByCommonPolicyEvenWhenLegacyPolicyAllowsIt() async throws {

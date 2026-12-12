@@ -274,6 +274,25 @@ public actor MCPGovernanceStore {
         try file.close()
     }
 
+    public func clearPersistedAuditHistory() async throws {
+        guard let auditLogURL else { throw CocoaError(.fileNoSuchFile) }
+        try await securityPolicy.clearMCPAuditLog {
+            try Self.truncateAuditFile(at: auditLogURL)
+        }
+    }
+
+    private static func truncateAuditFile(at url: URL) throws {
+        let descriptor = open(url.path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else {
+            if errno == ENOENT { return }
+            throw CocoaError(.fileWriteUnknown)
+        }
+        defer { close(descriptor) }
+        _ = try auditFileAttributes(descriptor)
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+        guard ftruncate(descriptor, 0) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+
     private static func auditFileAttributes(_ descriptor: Int32) throws -> stat {
         var attributes = stat()
         guard fstat(descriptor, &attributes) == 0,

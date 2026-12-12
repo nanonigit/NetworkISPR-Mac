@@ -5,8 +5,8 @@ import NetworkISPRCore
 struct NetworkISPRMCPMain {
     static func main() async {
         let env = ProcessInfo.processInfo.environment
-        let auditPath = env["NETWORKISPR_MCP_AUDIT_LOG"]
-            ?? ProxyCAManager.defaultConfigDirectory().appendingPathComponent("mcp_audit.jsonl").path
+        let defaultAuditURL = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("mcp_audit.jsonl")
+        let auditPath = env["NETWORKISPR_MCP_AUDIT_LOG"] ?? defaultAuditURL.path
         let baselinesPath = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("baselines.json")
         let sessionID = env["NETWORKISPR_MCP_SESSION"] ?? "stdio-\(ProcessInfo.processInfo.processIdentifier)"
 
@@ -20,10 +20,20 @@ struct NetworkISPRMCPMain {
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
             if arguments == ["--help"] {
-                stdoutWrite("Usage: NetworkISPRMCP [--retention-preview | --prune-expired | --copy-to-encrypted /absolute/destination.sqlite]\n")
+                stdoutWrite("Usage: NetworkISPRMCP [--retention-preview | --prune-expired | --copy-to-encrypted /absolute/destination.sqlite | --clear-mcp-audit --confirm]\n")
                 return
             }
             let securityPolicy = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
+            if arguments.first == "--clear-mcp-audit" {
+                guard arguments == ["--clear-mcp-audit", "--confirm"], auditPath == defaultAuditURL.path else {
+                    stderrWrite("[NetworkISPRMCP] Use --clear-mcp-audit --confirm with the default MCP audit log.\n")
+                    Foundation.exit(2)
+                }
+                let governance = MCPGovernanceStore(auditLogURL: defaultAuditURL, securityPolicy: securityPolicy)
+                try await governance.clearPersistedAuditHistory()
+                stdoutWrite("MCP audit history cleared.\n")
+                return
+            }
             let storage = try FlowStorageConfiguration(environment: env)
             if arguments == ["--retention-preview"] || arguments == ["--prune-expired"] {
                 let db = try storage.open(securityPolicy: securityPolicy, createIfMissing: false)
