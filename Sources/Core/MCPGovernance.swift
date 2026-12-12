@@ -124,7 +124,10 @@ public actor MCPGovernanceStore {
     private var auditEntries: [MCPAuditEntry] = []
     private let auditLogURL: URL?
     private let securityPolicy: SecurityPolicyEngine
+    private let automaticAuditRetention: Bool
+    private let reportRetentionFailure: @Sendable () -> Void
     private let reportAuditFailure: @Sendable () -> Void
+    public private(set) var auditRetentionFailed = false
     public private(set) var auditWriteFailed = false
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -136,11 +139,15 @@ public actor MCPGovernanceStore {
         policy: MCPPolicyConfig = MCPPolicyConfig(),
         auditLogURL: URL? = nil,
         securityPolicy: SecurityPolicyEngine,
-        reportAuditFailure: @escaping @Sendable () -> Void = {}
+        automaticAuditRetention: Bool = false,
+        reportAuditFailure: @escaping @Sendable () -> Void = {},
+        reportRetentionFailure: @escaping @Sendable () -> Void = {}
     ) {
         self.policy = policy
         self.auditLogURL = auditLogURL
         self.securityPolicy = securityPolicy
+        self.automaticAuditRetention = automaticAuditRetention
+        self.reportRetentionFailure = reportRetentionFailure
         self.reportAuditFailure = reportAuditFailure
     }
 
@@ -235,11 +242,19 @@ public actor MCPGovernanceStore {
     }
 
     public func recordAudit(_ entry: MCPAuditEntry) async {
-        let didRecord: Bool
+        await recordAudit(entry, now: Date())
+    }
+
+    func recordAudit(_ entry: MCPAuditEntry, now: Date) async {
+        let result: (recorded: Bool, retentionFailed: Bool?)
         do {
             let url = auditLogURL
             let payload = try encoder.encode(entry) + Data([0x0A])
-            didRecord = try await securityPolicy.recordSupplementalAudit {
+            var pruneBefore: (@Sendable (Date) throws -> Void)?
+            if let url, automaticAuditRetention {
+                pruneBefore = { cutoff in _ = try Self.pruneAuditFile(at: url, before: cutoff) }
+            }
+            result = try await securityPolicy.recordSupplementalAudit(now: now, pruneBefore: pruneBefore) {
                 if let url { try Self.appendAudit(payload, to: url) }
             }
         } catch {
@@ -247,8 +262,12 @@ public actor MCPGovernanceStore {
             reportAuditFailure()
             return
         }
-        guard didRecord else { return }
+        guard result.recorded else { return }
         auditWriteFailed = false
+        if let failed = result.retentionFailed {
+            auditRetentionFailed = failed
+            if failed { reportRetentionFailure() }
+        }
         guard auditLogURL == nil else { return }
         auditEntries.insert(entry, at: 0)
         if auditEntries.count > Self.maxAuditEntries {

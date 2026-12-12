@@ -20,7 +20,7 @@ struct NetworkISPRMCPMain {
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
             if arguments == ["--help"] {
-                stdoutWrite("Usage: NetworkISPRMCP [--retention-preview | --prune-expired | --copy-to-encrypted /absolute/destination.sqlite | --clear-mcp-audit --confirm | --prune-mcp-audit DAYS --confirm]\n")
+                stdoutWrite("Usage: NetworkISPRMCP [--retention-preview | --prune-expired | --copy-to-encrypted /absolute/destination.sqlite | --clear-mcp-audit --confirm | --prune-mcp-audit DAYS --confirm | --mcp-audit-retention | --mcp-audit-retention (DAYS|off) --confirm]\n")
                 return
             }
             let securityPolicy = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
@@ -43,6 +43,26 @@ struct NetworkISPRMCPMain {
                 let governance = MCPGovernanceStore(auditLogURL: defaultAuditURL, securityPolicy: securityPolicy)
                 let removed = try await governance.pruneExpiredAuditHistory(retentionDays: days)
                 stdoutWrite("Removed \(removed) expired MCP audit entries (retention: \(days) days).\n")
+                return
+            }
+            if arguments.first == "--mcp-audit-retention" {
+                if arguments.count == 1 {
+                    let settings = await securityPolicy.snapshot()
+                    guard settings.configurationIssue == nil else { throw SecurityPolicyError.configurationUnreadable }
+                    stdoutWrite("Automatic MCP audit retention: \(settings.mcpAuditRetentionDays.map { "\($0) days" } ?? "off").\n")
+                    return
+                }
+                guard arguments.count == 3, arguments[2] == "--confirm", auditPath == defaultAuditURL.path else {
+                    stderrWrite("[NetworkISPRMCP] Use --mcp-audit-retention DAYS|off --confirm with the default log.\n")
+                    Foundation.exit(2)
+                }
+                let days = Int(arguments[1])
+                guard arguments[1] == "off" || days.map({ (1...3650).contains($0) }) == true else {
+                    stderrWrite("[NetworkISPRMCP] Choose 1 to 3650 days or off.\n")
+                    Foundation.exit(2)
+                }
+                try await securityPolicy.setMCPAuditRetentionDays(days)
+                stdoutWrite("Automatic MCP audit retention: \(days.map { "\($0) days" } ?? "off").\n")
                 return
             }
             let storage = try FlowStorageConfiguration(environment: env)
@@ -77,7 +97,9 @@ struct NetworkISPRMCPMain {
             let gov = MCPGovernanceStore(
                 auditLogURL: URL(fileURLWithPath: auditPath),
                 securityPolicy: securityPolicy,
-                reportAuditFailure: { stderrWrite("[NetworkISPRMCP] Could not record the MCP audit log.\n") }
+                automaticAuditRetention: auditPath == defaultAuditURL.path,
+                reportAuditFailure: { stderrWrite("[NetworkISPRMCP] Could not record the MCP audit log.\n") },
+                reportRetentionFailure: { stderrWrite("[NetworkISPRMCP] Could not apply the MCP audit retention period.\n") }
             )
             let server = MCPServer(
                 database: db,

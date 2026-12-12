@@ -284,6 +284,7 @@
 "Use local language model" = "Use local language model";
 "MCP server access" = "MCP server access";
 "Could not record the MCP audit log." = "Could not record the MCP audit log.";
+"Could not apply the MCP audit retention period." = "Could not apply the MCP audit retention period.";
 "Learn from saved flows" = "Learn from saved flows";
 "Only the 500 most recent matching flows were evaluated. Frequency comparison was skipped." = "Only the 500 most recent matching flows were evaluated. Frequency comparison was skipped.";
 "Flow storage has reached its limit or the disk is full." = "Flow storage has reached its limit or the disk is full.";

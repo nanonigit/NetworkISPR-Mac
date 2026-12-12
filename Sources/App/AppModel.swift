@@ -214,7 +214,8 @@ final class AppModel {
         securityPolicy = policy
         mcpGovernance = MCPGovernanceStore(
             auditLogURL: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("mcp_audit.jsonl"),
-            securityPolicy: policy
+            securityPolicy: policy,
+            automaticAuditRetention: true
         )
         trafficRuleStore = TrafficRuleStore(
             fileURL: rulesURL,
@@ -387,6 +388,8 @@ final class AppModel {
         mcpAuditEntries = await mcpGovernance.recentAuditEntries(limit: 200)
         if await mcpGovernance.auditWriteFailed {
             errorMessage = localization.text("Could not record the MCP audit log.")
+        } else if await mcpGovernance.auditRetentionFailed {
+            errorMessage = localization.text("Could not apply the MCP audit retention period.")
         }
         activeUnmaskApprovals = await mcpGovernance.activeUnmaskApprovals()
     }

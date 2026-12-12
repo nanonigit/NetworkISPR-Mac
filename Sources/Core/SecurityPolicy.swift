@@ -191,6 +191,8 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
     public var profileRules: [SecurityProfile: [SecurityOperation: SecurityDisposition]]
     public var approvals: [SecurityPolicyApproval]
     public var auditLoggingEnabled: Bool
+    public fileprivate(set) var mcpAuditRetentionDays: Int?
+    fileprivate var mcpAuditRetentionLastRun: Date?
     public var auditEvents: [SecurityPolicyAuditEvent]
     public let configurationIssue: String?
 
@@ -217,6 +219,8 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
         case profileRules
         case approvals
         case auditLoggingEnabled
+        case mcpAuditRetentionDays
+        case mcpAuditRetentionLastRun
         case auditEvents
         case configurationIssue
     }
@@ -254,6 +258,12 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
             )
         }
         auditLoggingEnabled = try container.decodeIfPresent(Bool.self, forKey: .auditLoggingEnabled) ?? true
+        mcpAuditRetentionDays = try container.decodeIfPresent(Int.self, forKey: .mcpAuditRetentionDays)
+        if let days = mcpAuditRetentionDays, !(1...3650).contains(days) {
+            throw DecodingError.dataCorruptedError(forKey: .mcpAuditRetentionDays, in: container,
+                                                   debugDescription: "Invalid MCP audit retention period.")
+        }
+        mcpAuditRetentionLastRun = try container.decodeIfPresent(Date.self, forKey: .mcpAuditRetentionLastRun)
         auditEvents = try container.decodeIfPresent([SecurityPolicyAuditEvent].self, forKey: .auditEvents) ?? []
         configurationIssue = try container.decodeIfPresent(String.self, forKey: .configurationIssue)
     }
@@ -265,6 +275,8 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
         try container.encode(profileRules, forKey: .profileRules)
         try container.encode(approvals, forKey: .approvals)
         try container.encode(auditLoggingEnabled, forKey: .auditLoggingEnabled)
+        try container.encodeIfPresent(mcpAuditRetentionDays, forKey: .mcpAuditRetentionDays)
+        try container.encodeIfPresent(mcpAuditRetentionLastRun, forKey: .mcpAuditRetentionLastRun)
         try container.encode(auditEvents, forKey: .auditEvents)
         try container.encodeIfPresent(configurationIssue, forKey: .configurationIssue)
     }
@@ -986,17 +998,55 @@ public actor SecurityPolicyEngine {
         }
     }
 
-    /// Keep audit writes ordered with changes to the shared recording setting, including across processes.
-    func recordSupplementalAudit(_ write: @Sendable () throws -> Void) throws -> Bool {
-        let result: Result<Bool, any Error> = try withLockedState {
+    public func setMCPAuditRetentionDays(_ days: Int?) async throws {
+        if let days, !(1...3650).contains(days) { throw POSIXError(.EINVAL) }
+        try await authorizePolicyChange()
+        try Task.checkCancellation()
+        try require(.manageAuditLog, scope: "MCP audit retention configuration")
+        try withLockedState {
             try ensureConfigurationWritable()
-            guard state.auditLoggingEnabled else { return .success(false) }
+            guard state.mcpAuditRetentionDays != days else { return }
+            var updated = state
+            updated.mcpAuditRetentionDays = days
+            updated.mcpAuditRetentionLastRun = nil
+            try persist(updated)
+            state = updated
+        }
+    }
+
+    /// Record and maintain the audit file under the same lock used for policy edits across processes.
+    func recordSupplementalAudit(
+        now: Date,
+        pruneBefore: (@Sendable (Date) throws -> Void)?,
+        _ write: @Sendable () throws -> Void
+    ) throws -> (recorded: Bool, retentionFailed: Bool?) {
+        let result: Result<(Bool, Bool?), any Error> = try withLockedState {
+            try ensureConfigurationWritable()
+            guard state.auditLoggingEnabled else { return .success((false, nil)) }
             return Result {
                 try write()
-                return true
+                return (true, runMCPAuditRetentionIfDue(now: now, pruneBefore: pruneBefore))
             }
         }
         return try result.get()
+    }
+
+    private func runMCPAuditRetentionIfDue(
+        now: Date, pruneBefore: (@Sendable (Date) throws -> Void)?
+    ) -> Bool? {
+        guard let pruneBefore, let days = state.mcpAuditRetentionDays,
+              state.disposition(for: .manageAuditLog) == .allow else { return nil }
+        if let lastRun = state.mcpAuditRetentionLastRun, now.timeIntervalSince(lastRun) < 86_400 { return nil }
+        var updated = state
+        updated.mcpAuditRetentionLastRun = now
+        do {
+            try persist(updated)
+            state = updated
+            try pruneBefore(now.addingTimeInterval(-Double(days) * 86_400))
+            return false
+        } catch {
+            return true
+        }
     }
 
     public func clearAuditLog() async throws {

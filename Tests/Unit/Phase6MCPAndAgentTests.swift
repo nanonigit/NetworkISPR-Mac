@@ -324,6 +324,68 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: otherURL), original)
     }
 
+    func testAutomaticMCPAuditRetentionUsesSavedPolicyAcrossInstancesAndRunsDaily() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let auditURL = directory.appendingPathComponent("mcp_audit.jsonl")
+        let policyURL = directory.appendingPathComponent("security-policy.json")
+        let admin = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: SecurityPolicyTestAuthorizer())
+        let writer = MCPGovernanceStore(
+            auditLogURL: auditURL, securityPolicy: SecurityPolicyEngine(fileURL: policyURL),
+            automaticAuditRetention: true
+        )
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let expired = MCPAuditEntry(timestamp: now.addingTimeInterval(-172_800), sessionID: "old",
+                                    direction: .inboundServer, toolName: "list_flows",
+                                    category: .readOnlyMetadata, decision: .allowed, detail: "metadata")
+        let current = MCPAuditEntry(timestamp: now, sessionID: "new", direction: .inboundServer,
+                                     toolName: "list_flows", category: .readOnlyMetadata,
+                                     decision: .allowed, detail: "metadata")
+        await writer.recordAudit(expired, now: now)
+        await writer.recordAudit(current, now: now)
+        let disabledHistory = await writer.recentAuditEntries()
+        XCTAssertTrue(disabledHistory.contains { $0.id == expired.id })
+
+        try await admin.setMCPAuditRetentionDays(1)
+        try await admin.setDisposition(.ask, for: .manageAuditLog, in: .secure)
+        await writer.recordAudit(current, now: now)
+        let askHistory = await writer.recentAuditEntries()
+        XCTAssertTrue(askHistory.contains { $0.id == expired.id })
+
+        try await admin.setDisposition(.allow, for: .manageAuditLog, in: .secure)
+        let restarted = MCPGovernanceStore(
+            auditLogURL: auditURL, securityPolicy: SecurityPolicyEngine(fileURL: policyURL),
+            automaticAuditRetention: true
+        )
+        await restarted.recordAudit(current, now: now)
+        let prunedHistory = await restarted.recentAuditEntries()
+        XCTAssertFalse(prunedHistory.contains { $0.id == expired.id })
+
+        await writer.recordAudit(expired, now: now.addingTimeInterval(1))
+        let sameDayHistory = await writer.recentAuditEntries()
+        XCTAssertTrue(sameDayHistory.contains { $0.id == expired.id })
+        await restarted.recordAudit(current, now: now.addingTimeInterval(86_400))
+        let nextDayHistory = await restarted.recentAuditEntries()
+        XCTAssertFalse(nextDayHistory.contains { $0.id == expired.id })
+
+        try await admin.setMCPAuditRetentionDays(nil)
+        await restarted.recordAudit(expired, now: now.addingTimeInterval(172_800))
+        let disabledAgain = await restarted.recentAuditEntries()
+        XCTAssertTrue(disabledAgain.contains { $0.id == expired.id })
+    }
+
+    func testAutomaticMCPAuditRetentionConfigurationRequiresAdministrator() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityPolicyTestAuthorizer(allowed: false))
+        do {
+            try await policy.setMCPAuditRetentionDays(1)
+            XCTFail("An unauthenticated caller must not enable automatic deletion.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .administratorAuthorizationRequired)
+        }
+        let snapshot = await policy.snapshot()
+        XCTAssertNil(snapshot.mcpAuditRetentionDays)
+    }
+
     func testMCPAuditRetentionUsesItsOwnScopeAndKeepsTheCutoffAndNewerEntries() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
