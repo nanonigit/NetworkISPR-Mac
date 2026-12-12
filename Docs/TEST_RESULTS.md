@@ -340,3 +340,7 @@ mitmdump 12.3.1を使ったループバック試験を含む関連39件が成功
 ## 2026-12-12 ローカルHTTP/2とALPNの保存
 
 mitmdump 12.3.1とNode.js 26.14.0を使ったループバック試験を含む関連39件が成功。Node.jsの[HTTP/2 TLSサーバー](https://nodejs.org/api/http2.html)をHTTP/1接続なしで起動し、curlの実接続がHTTP/2、フローデータベースがHTTP/2と上流ALPN `h2`、独立読込したHARがHTTP/2の要求・応答とALPN `h2` を記録することを確認した。Node.jsの追加指定なしでも従来のHTTP・HTTPS・WSS・HAR試験が通過。アプリビルドとローカル署名検証も成功。Wi-Fi AP・iPhone USB・外部の許可端末を経由する実機試験は未実施。
+
+## 2026-12-12 HTTPフローの保持期間プレビューと確認付き削除
+
+Lazywebの「data retention preview delete confirmation」検索でConfluenceの確認画面（screens:d8b59f3e0d2b32a3d9bf4de6）とDropboxの削除確認（screens:f4c455c5ab3032b2d32a3e60）を参照し、データの対象と明示確認をHTTPフローの既存画面に追加。関連39件、アプリビルド、plistとローカル署名検証が成功。別のDB接続から古い記録が増えた場合は既存データと単発承認を保持すること、再プレビュー後は表示した日時より古い記録を削除し、境界時刻と新しい記録を保持することを合成テストで確認した。日本語の実画面で30日と1日のプレビュー、日時・0件の表示、0件時の削除無効化を確認。実データの削除、保持日数の保存、自動実行は今回の受入範囲外。

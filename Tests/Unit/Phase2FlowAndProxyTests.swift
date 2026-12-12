@@ -502,6 +502,50 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(remaining.map(\.id), ["fresh", "boundary"])
     }
 
+    func testRetentionPreviewKeepsItsCutoffAndRejectsChangedCountsAcrossConnections() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("flows.sqlite")
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        let database = try FlowDatabase(fileURL: url, securityPolicy: policy)
+        let writer = try FlowDatabase(fileURL: url, securityPolicy: policy)
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+        func flow(_ id: String, daysAgo: Double) -> HTTPFlow {
+            HTTPFlow(id: id, startedAt: now.addingTimeInterval(-daysAgo * 86_400), method: "GET",
+                     scheme: "http", host: "fixture.example.test", port: 80, path: "/")
+        }
+        try await database.upsertBatch([flow("old", daysAgo: 10), flow("boundary", daysAgo: 7)])
+        let preview = try await database.previewExpiredFlows(retentionDays: 7, now: now)
+        XCTAssertEqual(preview.retentionDays, 7)
+        XCTAssertEqual(preview.cutoff, now.addingTimeInterval(-7 * 86_400))
+        XCTAssertEqual(preview.count, 1)
+
+        let approval = try await policy.grantApproval(
+            for: .deleteTrafficData, scope: "expired HTTP flow retention",
+            expiresAt: Date().addingTimeInterval(60), oneShot: true
+        )
+        try await writer.upsert(flow("imported-old", daysAgo: 8))
+        do {
+            _ = try await database.pruneExpired(matching: preview)
+            XCTFail("A changed count must require a fresh preview.")
+        } catch FlowDatabaseError.retentionPreviewChanged {}
+        let retained = try await database.fetchFlows()
+        XCTAssertEqual(Set(retained.map(\.id)), ["old", "imported-old", "boundary"])
+        let afterStale = await policy.snapshot()
+        XCTAssertTrue(afterStale.approvals.contains { $0.id == approval.id })
+
+        let refreshed = try await database.previewExpiredFlows(retentionDays: 7, now: now)
+        do {
+            _ = try await writer.pruneExpired(matching: refreshed)
+            XCTFail("A preview must be used with the database instance that generated it.")
+        } catch FlowDatabaseError.retentionPreviewChanged {}
+        try await writer.upsert(flow("fresh", daysAgo: 0))
+        let removed = try await database.pruneExpired(matching: refreshed)
+        XCTAssertEqual(removed, 2)
+        let remaining = try await writer.fetchFlows()
+        XCTAssertEqual(Set(remaining.map(\.id)), ["fresh", "boundary"])
+    }
+
     func testRetentionPruningAskAndDenyPreserveExpiredFlows() async throws {
         let now = Date(timeIntervalSince1970: 1_750_000_000)
         let oldFlow = HTTPFlow(

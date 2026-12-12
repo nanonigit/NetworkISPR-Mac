@@ -386,3 +386,15 @@
 "mitmdumpが見つかりません。" = "mitmdump was not found.";
 "プロキシ起動処理中" = "Starting proxy";
 "mitmdumpが終了しました（終了コード %@）。" = "mitmdump exited (status %@).";
+
+"フローの保持期間…" = "Flow retention…";
+"フローの保持期間" = "Flow retention";
+"指定した期間より古いHTTPフローの件数を確認してから削除できます。" = "Review the number of HTTP flows older than the selected period before deleting them.";
+"保持日数（1〜3650）" = "Retention days (1–3650)";
+"削除対象の件数を確認" = "Preview expired flows";
+"期限切れフローを削除…" = "Delete expired flows…";
+"期限切れフローを削除" = "Delete expired flows";
+"期限切れフローを削除しますか？" = "Delete expired flows?";
+"%@より前のフロー：%@件" = "Flows before %@: %@";
+"期限切れフローを%@件削除しました。" = "Deleted %@ expired flows.";
+"削除対象のフローが変わりました。件数を確認し直してください。" = "The number of expired flows changed. Preview them again.";

@@ -9,6 +9,7 @@ struct HTTPFlowsView: View {
     @State private var viewMode: FlowViewMode = .sequence
     @State private var showCASheet = false
     @State private var showPinningSheet = false
+    @State private var showRetentionSheet = false
 
     enum FlowViewMode: String, CaseIterable, Identifiable {
         case sequence = "Sequence"
@@ -47,6 +48,9 @@ struct HTTPFlowsView: View {
         }
         .sheet(isPresented: $showPinningSheet) {
             pinningSheet
+        }
+        .sheet(isPresented: $showRetentionSheet) {
+            FlowRetentionSheet(model: model, suggestedDays: model.flowDBStats?.retentionDays ?? FlowDatabase.defaultRetentionDays)
         }
         .task {
             await model.refreshFlows()
@@ -149,6 +153,8 @@ struct HTTPFlowsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
+                Button("フローの保持期間…") { showRetentionSheet = true }
+                    .disabled(model.flowDBStats == nil)
             }
         }
         .padding(.horizontal, 16)
@@ -523,6 +529,103 @@ struct ProxyLifecycleButton: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(model.proxyStatus.binaryPath == nil)
+        }
+    }
+}
+
+private struct FlowRetentionSheet: View {
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var retentionDays: String
+    @State private var preview: FlowRetentionPreview?
+    @State private var isWorking = false
+    @State private var isConfirming = false
+    @State private var resultMessage: String?
+    @State private var failureMessage: String?
+
+    init(model: AppModel, suggestedDays: Int) {
+        self.model = model
+        _retentionDays = State(initialValue: String(suggestedDays))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("フローの保持期間").font(.title2.bold())
+            Text("指定した期間より古いHTTPフローの件数を確認してから削除できます。")
+                .foregroundStyle(.secondary)
+            TextField("保持日数（1〜3650）", text: $retentionDays)
+                .textFieldStyle(.roundedBorder)
+                .disabled(isWorking)
+                .onChange(of: retentionDays) {
+                    preview = nil
+                    resultMessage = nil
+                    failureMessage = nil
+                }
+            if let preview {
+                Text(verbatim: summary(for: preview))
+            }
+            if let resultMessage { Text(verbatim: resultMessage) }
+            if let failureMessage { Text(verbatim: failureMessage).foregroundStyle(.red) }
+            HStack {
+                Button("閉じる") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(isWorking)
+                Spacer()
+                if isWorking { ProgressView().controlSize(.small) }
+                Button("削除対象の件数を確認") { loadPreview() }
+                    .disabled(isWorking || validatedDays == nil)
+                Button("期限切れフローを削除…", role: .destructive) { isConfirming = true }
+                    .disabled(isWorking || (preview?.count ?? 0) == 0)
+            }
+        }
+        .padding(24)
+        .frame(minWidth: 470)
+        .alert(model.localization.text("期限切れフローを削除しますか？"), isPresented: $isConfirming, presenting: preview) { selection in
+            Button("期限切れフローを削除", role: .destructive) { prune(selection) }
+            Button("キャンセル", role: .cancel) {}
+        } message: { selection in
+            Text(verbatim: summary(for: selection))
+        }
+    }
+
+    private var validatedDays: Int? {
+        guard let days = Int(retentionDays.trimmingCharacters(in: .whitespacesAndNewlines)),
+              (1...3650).contains(days) else { return nil }
+        return days
+    }
+
+    private func summary(for preview: FlowRetentionPreview) -> String {
+        model.localization.format("%@より前のフロー：%@件",
+                                  preview.cutoff.formatted(.dateTime.locale(model.localization.locale)),
+                                  String(preview.count))
+    }
+
+    private func loadPreview() {
+        guard let days = validatedDays, !isWorking else { return }
+        isWorking = true
+        preview = nil
+        resultMessage = nil
+        failureMessage = nil
+        Task {
+            defer { isWorking = false }
+            do { preview = try await model.previewExpiredFlows(retentionDays: days) }
+            catch { failureMessage = error.localizedDescription }
+        }
+    }
+
+    private func prune(_ selection: FlowRetentionPreview) {
+        guard !isWorking else { return }
+        isWorking = true
+        preview = nil
+        failureMessage = nil
+        Task {
+            defer { isWorking = false }
+            do {
+                let count = try await model.pruneExpiredFlows(matching: selection)
+                resultMessage = model.localization.format("期限切れフローを%@件削除しました。", String(count))
+            } catch {
+                failureMessage = error.localizedDescription
+            }
         }
     }
 }

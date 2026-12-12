@@ -11,6 +11,7 @@ public enum FlowDatabaseError: Error, LocalizedError, Sendable {
     case corruptRecord(String)
     case payloadProtection(String)
     case storageFull
+    case retentionPreviewChanged
 
     public var errorDescription: String? {
         switch self {
@@ -21,8 +22,16 @@ public enum FlowDatabaseError: Error, LocalizedError, Sendable {
         case .corruptRecord(let message): return "Corrupt flow record: \(message)"
         case .payloadProtection(let message): return "Flow payload protection: \(message)"
         case .storageFull: return Localization.current.text("Flow storage has reached its limit or the disk is full.")
+        case .retentionPreviewChanged: return Localization.current.text("削除対象のフローが変わりました。件数を確認し直してください。")
         }
     }
+}
+
+public struct FlowRetentionPreview: Sendable {
+    public let retentionDays: Int
+    public let cutoff: Date
+    public let count: Int
+    fileprivate let databaseID: UUID
 }
 
 public struct FlowQuery: Sendable, Equatable {
@@ -87,6 +96,7 @@ public actor FlowDatabase {
     private var db: OpaquePointer? { connection.pointer }
     public let fileURL: URL?
     public let maxBytes: Int64
+    private let retentionPreviewID = UUID()
     public let retentionDays: Int
     private let securityPolicy: SecurityPolicyEngine
     private let payloadKey: SymmetricKey?
@@ -645,8 +655,49 @@ public actor FlowDatabase {
     }
 
     public func expiredFlowCount(now: Date = Date()) async throws -> Int {
+        try await previewExpiredFlows(now: now).count
+    }
+
+    public func previewExpiredFlows(retentionDays days: Int? = nil, now: Date = Date()) async throws -> FlowRetentionPreview {
+        if let days, !(1...3650).contains(days) { throw POSIXError(.EINVAL) }
         try await securityPolicy.require(.trafficAnalysis, scope: "HTTP flow retention preview")
-        return try retentionQuery("SELECT COUNT(*) FROM http_flows", now: now) { db, statement in
+        let effectiveDays = days ?? retentionDays
+        let cutoff = now.addingTimeInterval(-Double(effectiveDays) * 86_400)
+        return FlowRetentionPreview(retentionDays: effectiveDays, cutoff: cutoff,
+                                    count: try countExpired(before: cutoff), databaseID: retentionPreviewID)
+    }
+
+    @discardableResult
+    public func pruneExpired(now: Date = Date()) async throws -> Int {
+        try await securityPolicy.require(.deleteTrafficData, scope: "expired HTTP flow retention")
+        let cutoff = now.addingTimeInterval(-Double(retentionDays) * 86_400)
+        return try deleteExpired(before: cutoff)
+    }
+
+    public func pruneExpired(matching preview: FlowRetentionPreview) async throws -> Int {
+        guard preview.databaseID == retentionPreviewID, let db else { throw FlowDatabaseError.retentionPreviewChanged }
+        guard preview.count > 0 else { return 0 }
+        guard try countExpired(before: preview.cutoff) == preview.count else {
+            throw FlowDatabaseError.retentionPreviewChanged
+        }
+        try await securityPolicy.require(.deleteTrafficData, scope: "expired HTTP flow retention")
+        try Task.checkCancellation()
+        try Self.exec(db: db, sql: "BEGIN IMMEDIATE TRANSACTION;")
+        do {
+            guard try countExpired(before: preview.cutoff) == preview.count else {
+                throw FlowDatabaseError.retentionPreviewChanged
+            }
+            let removed = try deleteExpired(before: preview.cutoff)
+            try Self.exec(db: db, sql: "COMMIT;")
+            return removed
+        } catch {
+            try? Self.exec(db: db, sql: "ROLLBACK;")
+            throw error
+        }
+    }
+
+    private func countExpired(before cutoff: Date) throws -> Int {
+        try retentionQuery("SELECT COUNT(*) FROM http_flows", before: cutoff) { db, statement in
             guard sqlite3_step(statement) == SQLITE_ROW else {
                 throw FlowDatabaseError.stepFailed(Self.lastError(db))
             }
@@ -654,26 +705,23 @@ public actor FlowDatabase {
         }
     }
 
-    @discardableResult
-    public func pruneExpired(now: Date = Date()) async throws -> Int {
-        try await securityPolicy.require(.deleteTrafficData, scope: "expired HTTP flow retention")
-        return try retentionQuery("DELETE FROM http_flows", now: now) { db, statement in
+    private func deleteExpired(before cutoff: Date) throws -> Int {
+        try retentionQuery("DELETE FROM http_flows", before: cutoff) { db, statement in
             try Self.finishWrite(statement, db: db)
             return Int(sqlite3_changes(db))
         }
     }
 
     private func retentionQuery(
-        _ sql: String, now: Date, execute: (OpaquePointer, OpaquePointer) throws -> Int
+        _ sql: String, before cutoff: Date, execute: (OpaquePointer, OpaquePointer) throws -> Int
     ) throws -> Int {
         guard let db else { return 0 }
-        let cutoff = now.timeIntervalSince1970 - Double(retentionDays) * 86_400
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql + " WHERE started_at < ?;", -1, &stmt, nil) == SQLITE_OK, let stmt else {
             throw FlowDatabaseError.prepareFailed(Self.lastError(db))
         }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_double(stmt, 1, cutoff)
+        sqlite3_bind_double(stmt, 1, cutoff.timeIntervalSince1970)
         return try execute(db, stmt)
     }
 

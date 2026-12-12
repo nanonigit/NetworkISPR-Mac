@@ -579,6 +579,18 @@ final class AppModel {
         destination = .packets
     }
 
+    func previewExpiredFlows(retentionDays: Int) async throws -> FlowRetentionPreview {
+        let (database, _) = try await ensureFlowServices()
+        return try await database.previewExpiredFlows(retentionDays: retentionDays)
+    }
+
+    func pruneExpiredFlows(matching preview: FlowRetentionPreview) async throws -> Int {
+        let (database, _) = try await ensureFlowServices()
+        let removed = try await database.pruneExpired(matching: preview)
+        await refreshFlows()
+        return removed
+    }
+
     func clearFlows() async {
         do {
             let (db, _) = try await ensureFlowServices()
