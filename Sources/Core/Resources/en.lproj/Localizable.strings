@@ -345,3 +345,25 @@
 "Security policy could not be saved. Review macOS permissions and available storage." = "Security policy could not be saved. Review macOS permissions and available storage.";
 "Security policy could not be saved: %@" = "Security policy could not be saved: %@";
 "Security action failed: %@" = "Security action failed: %@";
+
+"Policy audit history" = "Policy audit history";
+"Clear policy audit history" = "Clear policy audit history";
+"Clear policy audit history?" = "Clear policy audit history?";
+"MCP audit history" = "MCP audit history";
+"Automatic MCP cleanup" = "Automatic MCP cleanup";
+"Keep entries for %@ days" = "Keep entries for %@ days";
+"Off" = "Off";
+"Retention days (1–3650)" = "Retention days (1–3650)";
+"Automatic cleanup runs on audit activity, at most once every 24 hours, when the audit policy allows it." = "Automatic cleanup runs on audit activity, at most once every 24 hours, when the audit policy allows it.";
+"Save MCP retention period" = "Save MCP retention period";
+"Turn off automatic MCP cleanup" = "Turn off automatic MCP cleanup";
+"Remove expired MCP audit entries…" = "Remove expired MCP audit entries…";
+"Remove expired MCP audit entries?" = "Remove expired MCP audit entries?";
+"Remove expired MCP audit entries" = "Remove expired MCP audit entries";
+"Clear MCP audit history…" = "Clear MCP audit history…";
+"Clear MCP audit history?" = "Clear MCP audit history?";
+"Clear MCP audit history" = "Clear MCP audit history";
+"All MCP audit entries in the shared log will be removed. Policy audit history will be kept." = "All MCP audit entries in the shared log will be removed. Policy audit history will be kept.";
+"MCP audit entries older than %@ days will be removed." = "MCP audit entries older than %@ days will be removed.";
+"MCP audit history cleared." = "MCP audit history cleared.";
+"MCP audit entries removed: %@" = "MCP audit entries removed: %@";

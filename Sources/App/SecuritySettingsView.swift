@@ -8,6 +8,10 @@ struct SecuritySettingsView: View {
     @State private var snapshot: SecurityPolicySnapshot?
     @State private var errorMessage: String?
     @State private var isConfirmingAuditClear = false
+    @State private var auditDeletion: AuditDeletion = .policyHistory
+    @State private var isUpdatingAudit = false
+    @State private var mcpRetentionInput = ""
+    @State private var mcpAuditFeedback: String?
     @State private var approvalOperation: SecurityOperation = .activeScan
     @State private var approvalScope = ""
     @State private var approvalAppliesToAllScopes = false
@@ -50,16 +54,17 @@ struct SecuritySettingsView: View {
             Text(errorMessage ?? "")
         }
         .confirmationDialog(
-            model.localization.text("Clear audit history?"),
+            model.localization.text(auditDeletion.titleKey),
             isPresented: $isConfirmingAuditClear,
-            titleVisibility: .visible
-        ) {
-            Button(model.localization.text("Clear audit history"), role: .destructive) {
-                clearAuditHistory()
+            titleVisibility: .visible,
+            presenting: auditDeletion
+        ) { deletion in
+            Button(model.localization.text(deletion.buttonKey), role: .destructive) {
+                deleteAuditEntries(deletion)
             }
             Button(model.localization.text("Cancel"), role: .cancel) {}
-        } message: {
-            Text(model.localization.text("A record of this deletion will be retained."))
+        } message: { deletion in
+            Text(deletion.confirmationMessage(using: model.localization))
         }
     }
 
@@ -279,7 +284,7 @@ struct SecuritySettingsView: View {
 
     private func audit(_ snapshot: SecurityPolicySnapshot) -> some View {
         Form {
-            Section(LocalizedStringKey("Audit history")) {
+            Section(LocalizedStringKey("Policy audit history")) {
                 Toggle(
                     LocalizedStringKey("Record policy decisions"),
                     isOn: Binding(
@@ -287,16 +292,19 @@ struct SecuritySettingsView: View {
                         set: setAuditLogging
                     )
                 )
+                .disabled(isUpdatingAudit)
 
                 Text(LocalizedStringKey("The log stores policy metadata only, up to 512 events. Packet and request contents are not recorded."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
 
-                Button(LocalizedStringKey("Clear audit history"), role: .destructive) {
-                    isConfirmingAuditClear = true
+                Button(LocalizedStringKey("Clear policy audit history"), role: .destructive) {
+                    confirmAuditDeletion(.policyHistory)
                 }
-                .disabled(snapshot.auditEvents.isEmpty)
+                .disabled(snapshot.auditEvents.isEmpty || isUpdatingAudit)
             }
+
+            mcpAuditControls(snapshot)
 
             Section(LocalizedStringKey("Recent events")) {
                 if snapshot.auditEvents.isEmpty {
@@ -311,6 +319,58 @@ struct SecuritySettingsView: View {
         }
         .formStyle(.grouped)
         .padding(.horizontal, 12)
+    }
+
+    private func mcpAuditControls(_ snapshot: SecurityPolicySnapshot) -> some View {
+        let input = mcpRetentionInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let days = Int(input).flatMap { (1...3650).contains($0) ? $0 : nil }
+        return Section(LocalizedStringKey("MCP audit history")) {
+            LabeledContent(LocalizedStringKey("Automatic MCP cleanup")) {
+                if let savedDays = snapshot.mcpAuditRetentionDays {
+                    Text(model.localization.format("Keep entries for %@ days", String(savedDays)))
+                } else {
+                    Text(LocalizedStringKey("Off"))
+                }
+            }
+            TextField(LocalizedStringKey("Retention days (1–3650)"), text: $mcpRetentionInput)
+            Text(LocalizedStringKey("Automatic cleanup runs on audit activity, at most once every 24 hours, when the audit policy allows it."))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            Button(LocalizedStringKey("Save MCP retention period")) {
+                guard let days else { return }
+                runAuditUpdate {
+                    try await model.setMCPAuditRetentionDays(days)
+                    return nil
+                }
+            }
+            .disabled(days == nil || days == snapshot.mcpAuditRetentionDays)
+
+            if snapshot.mcpAuditRetentionDays != nil {
+                Button(LocalizedStringKey("Turn off automatic MCP cleanup")) {
+                    runAuditUpdate {
+                        try await model.setMCPAuditRetentionDays(nil)
+                        return nil
+                    }
+                }
+            }
+
+            Button(LocalizedStringKey("Remove expired MCP audit entries…"), role: .destructive) {
+                guard let days else { return }
+                confirmAuditDeletion(.expiredMCPEntries(days))
+            }
+            .disabled(days == nil)
+
+            Button(LocalizedStringKey("Clear MCP audit history…"), role: .destructive) {
+                confirmAuditDeletion(.mcpHistory)
+            }
+            if let mcpAuditFeedback {
+                Text(mcpAuditFeedback)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .disabled(isUpdatingAudit)
     }
 
     private func auditEvent(_ event: SecurityPolicyAuditEvent) -> some View {
@@ -481,20 +541,48 @@ struct SecuritySettingsView: View {
         }
     }
 
-    private func clearAuditHistory() {
-        Task {
-            do {
+    private func confirmAuditDeletion(_ deletion: AuditDeletion) {
+        auditDeletion = deletion
+        isConfirmingAuditClear = true
+    }
+
+    private func deleteAuditEntries(_ deletion: AuditDeletion) {
+        runAuditUpdate {
+            switch deletion {
+            case .policyHistory:
                 try await model.clearSecurityAuditLog()
-                await reload()
-            } catch {
-                present(error)
-                await reload()
+                return nil
+            case .mcpHistory:
+                try await model.clearMCPAuditHistory()
+                return model.localization.text("MCP audit history cleared.")
+            case .expiredMCPEntries(let days):
+                let removed = try await model.pruneMCPAuditHistory(retentionDays: days)
+                return model.localization.format("MCP audit entries removed: %@", String(removed))
             }
         }
     }
 
+    private func runAuditUpdate(_ update: @escaping @MainActor () async throws -> String?) {
+        guard !isUpdatingAudit else { return }
+        isUpdatingAudit = true
+        mcpAuditFeedback = nil
+        Task {
+            defer { isUpdatingAudit = false }
+            do {
+                mcpAuditFeedback = try await update()
+            } catch {
+                present(error)
+            }
+            await reload()
+        }
+    }
+
     private func reload() async {
-        snapshot = await model.securityPolicySnapshot()
+        let policy = await model.securityPolicySnapshot()
+        if snapshot?.mcpAuditRetentionDays != policy.mcpAuditRetentionDays {
+            mcpRetentionInput = policy.mcpAuditRetentionDays.map(String.init) ?? ""
+        }
+        snapshot = policy
     }
 
     private func present(_ error: Error) {
@@ -521,6 +609,39 @@ struct SecuritySettingsView: View {
             errorMessage = model.localization.text("Security policy could not be read.")
         case .persistenceFailed:
             errorMessage = model.localization.text("Security policy could not be saved. Review macOS permissions and available storage.")
+        }
+    }
+}
+
+private enum AuditDeletion {
+    case policyHistory
+    case mcpHistory
+    case expiredMCPEntries(Int)
+
+    var titleKey: String {
+        switch self {
+        case .policyHistory: "Clear policy audit history?"
+        case .mcpHistory: "Clear MCP audit history?"
+        case .expiredMCPEntries: "Remove expired MCP audit entries?"
+        }
+    }
+
+    var buttonKey: String {
+        switch self {
+        case .policyHistory: "Clear policy audit history"
+        case .mcpHistory: "Clear MCP audit history"
+        case .expiredMCPEntries: "Remove expired MCP audit entries"
+        }
+    }
+
+    func confirmationMessage(using localization: Localization) -> String {
+        switch self {
+        case .policyHistory:
+            localization.text("A record of this deletion will be retained.")
+        case .mcpHistory:
+            localization.text("All MCP audit entries in the shared log will be removed. Policy audit history will be kept.")
+        case .expiredMCPEntries(let days):
+            localization.format("MCP audit entries older than %@ days will be removed.", String(days))
         }
     }
 }

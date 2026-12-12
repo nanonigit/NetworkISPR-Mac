@@ -376,6 +376,21 @@ final class AppModel {
         try await securityPolicy.clearAuditLog()
     }
 
+    func setMCPAuditRetentionDays(_ days: Int?) async throws {
+        try await securityPolicy.setMCPAuditRetentionDays(days)
+    }
+
+    func clearMCPAuditHistory() async throws {
+        try await mcpGovernance.clearPersistedAuditHistory()
+        await refreshMCPState()
+    }
+
+    func pruneMCPAuditHistory(retentionDays: Int) async throws -> Int {
+        let removed = try await mcpGovernance.pruneExpiredAuditHistory(retentionDays: retentionDays)
+        await refreshMCPState()
+        return removed
+    }
+
     // MARK: - Phase 6: MCP Server / Client & Governance (G13)
     var mcpPolicy = MCPPolicyConfig()
     var mcpAuditEntries: [MCPAuditEntry] = []

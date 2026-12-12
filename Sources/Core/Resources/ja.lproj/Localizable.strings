@@ -345,3 +345,25 @@
 "Security policy could not be saved. Review macOS permissions and available storage." = "セキュリティポリシーを保存できません。macOSの権限と空き容量を確認してください。";
 "Security policy could not be saved: %@" = "セキュリティポリシーを保存できません: %@";
 "Security action failed: %@" = "セキュリティ操作に失敗しました: %@";
+
+"Policy audit history" = "ポリシー監査履歴";
+"Clear policy audit history" = "ポリシー監査履歴を消去";
+"Clear policy audit history?" = "ポリシー監査履歴を消去しますか？";
+"MCP audit history" = "MCP監査履歴";
+"Automatic MCP cleanup" = "MCP監査履歴の自動整理";
+"Keep entries for %@ days" = "記録を%@日間保持";
+"Off" = "オフ";
+"Retention days (1–3650)" = "保持日数（1〜3650）";
+"Automatic cleanup runs on audit activity, at most once every 24 hours, when the audit policy allows it." = "監査ポリシーが許可している場合、記録の追加時に24時間に一度まで自動整理します。";
+"Save MCP retention period" = "MCPの保持日数を保存";
+"Turn off automatic MCP cleanup" = "MCPの自動整理をオフにする";
+"Remove expired MCP audit entries…" = "期限切れのMCP監査記録を削除…";
+"Remove expired MCP audit entries?" = "期限切れのMCP監査記録を削除しますか？";
+"Remove expired MCP audit entries" = "期限切れのMCP監査記録を削除";
+"Clear MCP audit history…" = "MCP監査履歴を消去…";
+"Clear MCP audit history?" = "MCP監査履歴を消去しますか？";
+"Clear MCP audit history" = "MCP監査履歴を消去";
+"All MCP audit entries in the shared log will be removed. Policy audit history will be kept." = "共有ログのMCP監査記録をすべて削除します。ポリシー監査履歴は保持します。";
+"MCP audit entries older than %@ days will be removed." = "%@日より古いMCP監査記録を削除します。";
+"MCP audit history cleared." = "MCP監査履歴を消去しました。";
+"MCP audit entries removed: %@" = "削除したMCP監査記録：%@件";
