@@ -11,7 +11,7 @@ final class UplinkProbeTests: XCTestCase {
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
 
         do {
-            _ = try await UplinkProbe.verify(interfaceName: "missing-interface", securityPolicy: policy)
+            _ = try await UplinkProbe.verify(interfaceName: "nisp9999", securityPolicy: policy)
             XCTFail("Secure Mode must deny USB evidence generation before interface discovery or network access.")
         } catch let error as SecurityPolicyError {
             guard case .operationDenied(let operation, let scope) = error else {
@@ -27,13 +27,36 @@ final class UplinkProbeTests: XCTestCase {
         try await policy.setActiveProfile(.testing)
 
         do {
-            _ = try await UplinkProbe.verify(interfaceName: "missing-interface", securityPolicy: policy)
+            _ = try await UplinkProbe.verify(interfaceName: "nisp9999", securityPolicy: policy)
             XCTFail("The nonexistent interface must still fail validation.")
         } catch let error as UplinkProbeError {
             guard case .invalidInterface = error else {
                 return XCTFail("Expected interface validation after the Testing Mode policy allow.")
             }
         }
+    }
+
+    func testUplinkSelectionApprovalMustMatchInterfaceAndPreservesEvidenceApproval() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        try await policy.setDisposition(.ask, for: .generateTestEvidence, in: .secure)
+        try await policy.setDisposition(.ask, for: .selectNetworkInterface, in: .secure)
+        let expiry = Date().addingTimeInterval(60)
+        let evidenceApproval = try await policy.grantApproval(
+            for: .generateTestEvidence, scope: "USB uplink HTTPS verification", expiresAt: expiry, oneShot: true
+        )
+        let interfaceApproval = try await policy.grantApproval(
+            for: .selectNetworkInterface, scope: "nisp9998", expiresAt: expiry, oneShot: true
+        )
+
+        do {
+            _ = try await UplinkProbe.verify(interfaceName: "nisp9999", securityPolicy: policy)
+            XCTFail("Approval for a different interface must not permit this probe.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .selectNetworkInterface, scope: "nisp9999"))
+        }
+        let snapshot = await policy.snapshot()
+        XCTAssertTrue(snapshot.approvals.contains { $0.id == evidenceApproval.id })
+        XCTAssertTrue(snapshot.approvals.contains { $0.id == interfaceApproval.id })
     }
 
     func testProcessRunsSystemCurlWithoutNetwork() throws {

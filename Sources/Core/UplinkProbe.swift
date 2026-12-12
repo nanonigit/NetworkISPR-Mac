@@ -32,18 +32,21 @@ struct UplinkProbeRequest: Sendable {
     let interface: InterfaceObservation
     let ipv4Addresses: [String]
 
+    static func isValidInterfaceName(_ name: String) -> Bool {
+        let bytes = name.utf8
+        guard let first = bytes.first, bytes.count < Int(IFNAMSIZ),
+              (65...90).contains(first) || (97...122).contains(first) else { return false }
+        return bytes.allSatisfy { (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) }
+    }
+
     init(interface: InterfaceObservation) throws {
-        let nameBytes = Array(interface.name.utf8)
-        let safeName = !nameBytes.isEmpty && nameBytes.count < Int(IFNAMSIZ)
-            && nameBytes.allSatisfy { (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) }
-            && nameBytes.first.map { (65...90).contains($0) || (97...122).contains($0) } == true
         let ipv4 = interface.addresses.filter { address in
             var value = in_addr()
             guard inet_pton(AF_INET, address, &value) == 1 else { return false }
             let host = UInt32(bigEndian: value.s_addr)
             return host >> 24 != 0 && host >> 24 != 127 && host >> 24 < 224 && host >> 16 != 0xa9fe
         }
-        guard safeName, interface.isUp, !ipv4.isEmpty,
+        guard Self.isValidInterfaceName(interface.name), interface.isUp, !ipv4.isEmpty,
               NetworkSnapshot(interfaces: [interface]).iPhoneCandidates.count == 1 else {
             throw UplinkProbeError.invalidInterface
         }
@@ -76,7 +79,12 @@ public enum UplinkProbe {
         interfaceName: String,
         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) async throws -> UplinkProbeEvidence {
-        try await securityPolicy.require(.generateTestEvidence, scope: "USB uplink HTTPS verification")
+        try Task.checkCancellation()
+        guard UplinkProbeRequest.isValidInterfaceName(interfaceName) else { throw UplinkProbeError.invalidInterface }
+        try await securityPolicy.requireAll([
+            SecurityPolicyRequirement(.generateTestEvidence, scope: "USB uplink HTTPS verification"),
+            SecurityPolicyRequirement(.selectNetworkInterface, scope: interfaceName)
+        ])
         let snapshot = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
         guard let interface = snapshot.iPhoneCandidates.first(where: { $0.name == interfaceName }) else {
             throw UplinkProbeError.invalidInterface
