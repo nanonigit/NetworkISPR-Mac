@@ -328,3 +328,7 @@ Lazywebの「network connection troubleshooting status」検索でPandoraの診�
 Lazyweb検索「VPN connection connect disconnect settings」でDisconnectの状態・停止操作（screens:c5b27dd98e1f704140001b5a）を参照し、既存の状態表示と停止操作をDashboardのInterceptにも配置した。HTTPフローと同じサービスおよび待受設定を使用する。
 
 Flow・プロキシ・ローカライズの関連37件、アプリビルド、plist、ローカル署名検証が成功。ポリシー判定が保留中の二重起動を拒否し、停止後にプロセスや設定ファイルが生成されないこと、起動済みのテスト用子プロセスを停止できることを確認した。日本語の梱包アプリで初期待受アドレス、プロキシ開始ボタンとHTTPフローページへの遷移を確認。アプリでの実mitmdump起動と、許可端末からの共有継続試験は未実施。
+
+## 2026-12-12 実mitmdumpによるローカルHTTP/HTTPSと停止確認
+
+mitmdump 12.3.1を使ったループバック試験を含む関連39件が成功。一時SQLiteにHTTP 200とHTTPS 200を保存し、HTTPSはTLS復号済みとして記録された。プロキシ停止後、両記録がDBに残り、プロキシ経由は接続拒否、同じローカルサーバーへの直接接続はHTTP 200を返した。CAの信頼範囲はテスト用mitmdump設定とcurlの個別実行に限定した（[mitmproxy options](https://docs.mitmproxy.org/stable/concepts/options/)）。独立した子プロセス試験で異常終了コードが通知され、通常停止が異常終了として表示されないことも確認。Wi-Fi AP・iPhone USB経由の停止後疎通はBLK-02に残る。

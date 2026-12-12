@@ -385,3 +385,4 @@
 "HTTPフローとプロキシ設定を開く" = "Open HTTP flows and proxy settings";
 "mitmdumpが見つかりません。" = "mitmdump was not found.";
 "プロキシ起動処理中" = "Starting proxy";
+"mitmdumpが終了しました（終了コード %@）。" = "mitmdump exited (status %@).";

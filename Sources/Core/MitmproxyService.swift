@@ -476,6 +476,7 @@ public actor MitmproxyService {
     private let database: FlowDatabase
     private let securityPolicy: SecurityPolicyEngine
     private var process: Process?
+    private var runningRequest: UUID?
     private var startRequest: UUID?
     private var isStopping = false
     private var readerTask: Task<Void, Never>?
@@ -556,9 +557,12 @@ public actor MitmproxyService {
         proc.arguments = args
 
         let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
         proc.standardOutput = stdoutPipe
-        proc.standardError = stderrPipe
+        proc.standardError = FileHandle.nullDevice
+        proc.terminationHandler = { [weak self] child in
+            let status = child.terminationStatus
+            Task { await self?.recordUnexpectedExit(request: request, status: status) }
+        }
 
         do {
             try proc.run()
@@ -568,6 +572,7 @@ public actor MitmproxyService {
         }
 
         self.process = proc
+        self.runningRequest = request
         self.currentConfig = config
         self.lastError = nil
 
@@ -592,8 +597,16 @@ public actor MitmproxyService {
         }
     }
 
+    private func recordUnexpectedExit(request: UUID, status: Int32) {
+        guard runningRequest == request, !isStopping else { return }
+        runningRequest = nil
+        process = nil
+        lastError = Localization.current.format("mitmdumpが終了しました（終了コード %@）。", String(status))
+    }
+
     public func stop() async {
         startRequest = nil
+        runningRequest = nil
         guard !isStopping else { return }
         isStopping = true
         defer { isStopping = false }

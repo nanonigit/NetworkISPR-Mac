@@ -894,6 +894,24 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertFalse(stopped.isRunning)
     }
 
+    func testMitmproxyReportsUnexpectedChildExit() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        try await policy.setActiveProfile(.testing)
+        try await policy.setDisposition(.allow, for: .manageCertificates, in: .testing)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        try await service.start(config: MitmproxyConfig(configDirectory: directory, binaryPathOverride: "/usr/bin/false"))
+
+        for _ in 0..<100 {
+            if await service.status().lastError != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let status = await service.status()
+        XCTAssertFalse(status.isRunning)
+        XCTAssertEqual(status.lastError, Localization.current.format("mitmdumpが終了しました（終了コード %@）。", "1"))
+    }
+
     func testTransparentProxyRequiresTLSDecryptionPolicyBeforeCreatingConfig() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
