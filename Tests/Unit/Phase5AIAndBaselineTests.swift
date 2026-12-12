@@ -32,6 +32,40 @@ private actor MockAITransport: HTTPTransport {
 }
 
 final class Phase5AIAndBaselineTests: XCTestCase {
+    func testExplicitRelearningPreservesEarlierProfilesAcrossReopening() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("baselines.json")
+        let policy = SecurityPolicyEngine(fileURL: nil)
+        let database = try FlowDatabase(fileURL: nil)
+        let store = DeviceBaselineStore(fileURL: url, securityPolicy: policy)
+        let start = Date(timeIntervalSince1970: 1_750_000_000)
+        let original = HTTPFlow(id: "earlier", startedAt: start, method: "GET", scheme: "https",
+                                host: "earlier.test", port: 443, path: "/", clientAddress: "device")
+        try await database.upsert(original)
+        let first = try await store.learnAndSave(database: database, deviceIdentifier: "device",
+                                                targetLearningSeconds: 1800, conditionsNote: "idle")
+        let subsequent = HTTPFlow(id: "later", startedAt: start.addingTimeInterval(2000), method: "GET",
+                                  scheme: "https", host: "later.test", port: 443, path: "/", clientAddress: "device")
+        try await database.upsert(subsequent)
+        let after = try await store.learnAndSave(database: database, deviceIdentifier: "device",
+                                                targetLearningSeconds: 1800, conditionsNote: "active")
+        XCTAssertEqual(after.count, 2)
+        XCTAssertNotEqual(after[0].id, after[1].id)
+        XCTAssertEqual(after[0].knownHosts, ["later.test"])
+        XCTAssertEqual(after[1], first.first)
+        let reloaded = DeviceBaselineEngine.loadProfiles(from: url)
+        XCTAssertEqual(reloaded, after)
+        let monitoring = HTTPFlow(id: "monitoring", startedAt: start.addingTimeInterval(2100), method: "GET",
+                                  scheme: "https", host: "later.test", port: 443, path: "/", clientAddress: "device")
+        let oldEvaluation = DeviceBaselineEngine.detectAnomalies(flows: [monitoring], against: reloaded[1])
+        let newEvaluation = DeviceBaselineEngine.detectAnomalies(flows: [monitoring], against: reloaded[0])
+        XCTAssertEqual(oldEvaluation.evaluatedFlowCount, 1)
+        XCTAssertEqual(newEvaluation.evaluatedFlowCount, 1)
+        XCTAssertEqual(oldEvaluation.candidates.filter { $0.kind == .newDestinationHost }.map(\.flowID), ["monitoring"])
+        XCTAssertFalse(newEvaluation.candidates.contains { $0.kind == .newDestinationHost })
+    }
+
     func testCloudAIRequiresExplicitApprovalAndMasksSecrets() async throws {
         let secrets = InMemorySecretStore()
         try secrets.save(secret: "sk-test-key", account: AIProviderKind.openAI.rawValue)

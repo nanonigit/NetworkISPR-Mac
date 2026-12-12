@@ -27,7 +27,8 @@ public actor DeviceBaselineStore {
             targetLearningSeconds: targetLearningSeconds, conditionsNote: conditionsNote
         )
         let previous = try SecureJSONFileWriter.decodeExisting([DeviceBaselineProfile].self, from: fileURL) ?? []
-        let profiles = [profile] + previous.filter { $0.deviceIdentifier != deviceIdentifier }
+        // Each explicit learning run creates a separate version; older comparisons remain reproducible.
+        let profiles = [profile] + previous
         try DeviceBaselineEngine.saveProfiles(profiles, to: fileURL)
         return profiles
     }

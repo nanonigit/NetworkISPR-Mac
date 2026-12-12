@@ -13,7 +13,7 @@ NIST IR 8349 describes capturing and characterizing IoT network behavior across 
 1. Select an authorized device and a session. Record device identity evidence and confidence; do not identify a device solely by its current IP address.
 2. Start a baseline recording. Default duration: 30 minutes, configurable. Annotate conditions such as boot, idle, user action, streaming, and firmware updates when observed.
 3. Display recording duration, captured traffic, gaps/drops, observed conditions, and learning sufficiency. An idle or disconnected device must not produce a confidently normal baseline.
-4. Save a versioned profile. Enter monitoring mode and compare subsequent windows against the selected immutable version.
+4. Save a versioned profile. Explicit retraining keeps earlier profiles. The app can evaluate each saved row. The local MCP server uses the newest profile for the requested device unless the request supplies a matching `profile_id`. Enter monitoring mode and compare subsequent windows against the selected immutable version.
 5. Show anomaly candidates with observed/baseline values, time range, feature, and packet/flow/transaction evidence IDs. Let the user mark expected changes or false positives and explicitly approve a new baseline version.
 
 ## Features and limits

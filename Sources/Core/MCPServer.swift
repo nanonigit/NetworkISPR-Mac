@@ -154,6 +154,8 @@ public actor MCPServer {
             }
         case "check_device_baseline":
             properties["device_id"] = ["type": "string", "description": "Saved device identifier.", "default": "ALL"]
+            properties["profile_id"] = ["type": "string", "minLength": 1,
+                                         "description": "Saved baseline version; omit to use the latest for this device."]
         default:
             break
         }
@@ -410,8 +412,11 @@ public actor MCPServer {
             let deviceID = arguments["device_id"] as? String ?? "ALL"
             do {
                 let profiles = await baselineProvider()
-                guard let profile = profiles.first(where: { $0.deviceIdentifier == deviceID }) else {
-                    return wrapErrorContent("No baseline profile found for device '\(deviceID)'.")
+                let version = arguments["profile_id"] as? String
+                guard let profile = profiles.first(where: {
+                    $0.deviceIdentifier == deviceID && (version == nil || $0.id == version)
+                }) else {
+                    return wrapErrorContent("No baseline profile found for device '\(deviceID)' and the requested version.")
                 }
                 let report = try await DeviceBaselineEngine.evaluateAuthorizedStoredFlows(database: database, against: profile)
                 let items: [[String: Any]] = report.candidates.map { c in
@@ -435,6 +440,7 @@ public actor MCPServer {
                 ))
                 return wrapTextContent([
                     "device_id": profile.deviceIdentifier,
+                    "profile_id": profile.id,
                     "is_insufficient_baseline": profile.isInsufficientData,
                     "evaluated_flow_count": report.evaluatedFlowCount,
                     "evaluation_truncated": report.evaluationTruncated,

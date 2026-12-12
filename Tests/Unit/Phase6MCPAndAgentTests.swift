@@ -110,6 +110,31 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertFalse(response.contains("private-device"))
     }
 
+    func testBaselineToolUsesLatestOrExplicitVersionForTheSameDevice() async throws {
+        let db = try FlowDatabase(fileURL: nil)
+        let policy = makeSecurityPolicy()
+        let old = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "device-A", flows: [])
+        let latest = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "device-A", flows: [])
+        let other = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "device-B", flows: [])
+        let server = MCPServer(database: db, governance: MCPGovernanceStore(securityPolicy: policy),
+                               baselineProvider: { [latest, old, other] }, securityPolicy: policy)
+        let defaultRequest = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_device_baseline","arguments":{"device_id":"device-A"}}}"#
+        let defaultOutput = await server.handleJSONRPCLine(defaultRequest)
+        XCTAssertTrue(defaultOutput?.contains(latest.id) == true)
+        for version in [old, other] {
+            let request = """
+            {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_device_baseline","arguments":{"device_id":"device-A","profile_id":"\(version.id)"}}}
+            """
+            let output = await server.handleJSONRPCLine(request)
+            if version.id == old.id {
+                XCTAssertTrue(output?.contains(old.id) == true)
+            } else {
+                XCTAssertTrue(output?.contains("No baseline profile found") == true)
+                XCTAssertFalse(output?.contains(other.id) == true)
+            }
+        }
+    }
+
     func testAuditRecordingFollowsSharedPolicyAcrossInstancesAndReportsWriteFailure() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
