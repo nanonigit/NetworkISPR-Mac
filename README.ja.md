@@ -20,7 +20,7 @@ Phase0〜7を完成させ、MacBook Air M2/16GB・macOS14以降で使える署�
 
 ## 現在の開発版
 
-- **Phase 1（Gateway/Capture 基盤）**: 読取専用の回線検出、4段階の設定案内、USB候補の明示選択、回線指定IPv4 HTTPS試験、classic PCAP読込・保存・ローテーション（32MiB / 256MiB上限）、特権ヘルパー実行ファイル・XPC/署名検証、日本語/英語/OS言語の即時切替。
+- **Phase 1（Gateway/Capture 基盤）**: 読取専用の回線検出、4段階の設定案内、USB候補の明示選択、選択したUSB回線に結果を紐づけるIPv4 HTTPS試験、classic PCAP読込・保存・ローテーション（32MiB / 256MiB上限）、特権ヘルパー実行ファイル・XPC/署名検証、日本語/英語/OS言語の即時切替。
 - **Phase 2（SQLite + mitmproxy + HAR/CA）**: スレッドセーフなSQLiteフロー保存（WAL・検索・保持期限・容量上限）、既定機密マスク付きHAR 1.2入出力、専用CA証明書の検査/書き出し、`mitmdump` ブリッジ＆**HTTP Flows**画面（`mitmproxy 12.3.1` でのローカルHTTP・Rewrite・CA自動生成を実疎通確認済み）。
 - **Phase 3（トラフィック操作）**: **Sequence / Structure** 階層ツリー切替、優先順位付き **Rewrite**、**Map Local**、**Map Remote**（自己ループ・最大ホップ防止付き）、**Breakpoints**、**Throttling** プリセット（**Traffic Rules**画面）。
 - **Phase 4（セキュリティ検証ツール）**: **Repeater**（履歴付き）、**Intruder**（承認Host限定・件数/RPS上限・緊急停止）、**Decoder**（URL/Base64/Hex/HTML/SHA-256/JWT）、**Comparer**（行差分）、**Site Map**、**Passive Scanner**（根拠Flow ID付き）。

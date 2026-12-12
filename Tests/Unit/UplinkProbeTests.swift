@@ -131,7 +131,7 @@ final class UplinkProbeTests: XCTestCase {
         let evidence = try request.evaluate(exitStatus: 0, output: "200\n192.0.2.3\n0\n", after: interface(), at: date)
         XCTAssertEqual(evidence.interface.name, "en42")
         XCTAssertEqual(evidence.checkedAt, date)
-        XCTAssertTrue(evidence.isCurrent(in: NetworkSnapshot(interfaces: [interface()]), at: date))
+        XCTAssertTrue(evidence.isCurrent(for: "en42", in: NetworkSnapshot(interfaces: [interface()]), at: date))
     }
 
     func testExitHTTPOrTLSErrorsAndMalformedOutputCannotPass() throws {
@@ -150,14 +150,27 @@ final class UplinkProbeTests: XCTestCase {
         }
     }
 
+    func testEvidenceAppliesOnlyToSelectedUplinkWhenBothArePresent() throws {
+        let date = Date(timeIntervalSince1970: 123)
+        let verified = interface()
+        let other = interface(name: "en43", addresses: ["192.0.2.4"])
+        let snapshot = NetworkSnapshot(interfaces: [verified, other])
+        let evidence = try UplinkProbeRequest(interface: verified).evaluate(exitStatus: 0,
+            output: "200\n192.0.2.3\n0\n", after: verified, at: date)
+
+        XCTAssertTrue(evidence.isCurrent(for: verified.name, in: snapshot, at: date))
+        XCTAssertFalse(evidence.isCurrent(for: other.name, in: snapshot, at: date))
+        XCTAssertFalse(evidence.isCurrent(for: "", in: snapshot, at: date))
+    }
+
     func testEvidenceExpiresAndInvalidatesWhenInterfaceChanges() throws {
         let date = Date(timeIntervalSince1970: 123)
         let evidence = try UplinkProbeRequest(interface: interface()).evaluate(exitStatus: 0,
             output: "200\n192.0.2.3\n0\n", after: interface(), at: date)
-        XCTAssertFalse(evidence.isCurrent(in: NetworkSnapshot(interfaces: []), at: date))
-        XCTAssertFalse(evidence.isCurrent(in: NetworkSnapshot(interfaces: [interface(up: false)]), at: date))
-        XCTAssertFalse(evidence.isCurrent(in: NetworkSnapshot(interfaces: [interface()]), at: date.addingTimeInterval(60)))
-        XCTAssertFalse(evidence.isCurrent(in: NetworkSnapshot(interfaces: [interface()]), at: date.addingTimeInterval(-1)))
+        XCTAssertFalse(evidence.isCurrent(for: "en42", in: NetworkSnapshot(interfaces: []), at: date))
+        XCTAssertFalse(evidence.isCurrent(for: "en42", in: NetworkSnapshot(interfaces: [interface(up: false)]), at: date))
+        XCTAssertFalse(evidence.isCurrent(for: "en42", in: NetworkSnapshot(interfaces: [interface()]), at: date.addingTimeInterval(60)))
+        XCTAssertFalse(evidence.isCurrent(for: "en42", in: NetworkSnapshot(interfaces: [interface()]), at: date.addingTimeInterval(-1)))
         XCTAssertFalse(NetworkSnapshot(interfaces: [interface()]).gatewayVerified)
     }
 }

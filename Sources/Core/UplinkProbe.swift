@@ -21,9 +21,10 @@ public struct UplinkProbeEvidence: Sendable {
     public let interface: InterfaceObservation
     public let checkedAt: Date
 
-    public func isCurrent(in snapshot: NetworkSnapshot, at date: Date = Date()) -> Bool {
+    public func isCurrent(for selectedInterface: String, in snapshot: NetworkSnapshot, at date: Date = Date()) -> Bool {
         let age = date.timeIntervalSince(checkedAt)
-        return age >= 0 && age < 60 && snapshot.iPhoneCandidates.contains(interface)
+        return interface.name == selectedInterface && age >= 0 && age < 60
+            && snapshot.iPhoneCandidates.contains(interface)
     }
 }
 

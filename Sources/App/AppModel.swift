@@ -105,8 +105,15 @@ final class AppModel {
     var sharingUserConfirmed = false
     var clientUserConfirmed = false
     var filter = ""
-    var selectedUplink = ""
-    var uplinkEvidence: UplinkProbeEvidence?
+    var selectedUplink = "" {
+        didSet {
+            guard selectedUplink != oldValue else { return }
+            uplinkEvidence = nil
+            uplinkError = nil
+            uplinkTask?.cancel()
+        }
+    }
+    private(set) var uplinkEvidence: UplinkProbeEvidence?
     var uplinkError: String?
     var isProbingUplink = false
     private var uplinkTask: Task<Void, Never>?
@@ -616,7 +623,7 @@ final class AppModel {
 
     var currentUplinkEvidence: UplinkProbeEvidence? {
         guard let evidence = uplinkEvidence, let snapshot,
-              evidence.isCurrent(in: snapshot, at: observationTime) else { return nil }
+              evidence.isCurrent(for: selectedUplink, in: snapshot, at: observationTime) else { return nil }
         return evidence
     }
 
@@ -631,12 +638,18 @@ final class AppModel {
             do {
                 let evidence = try await UplinkProbe.verify(interfaceName: name, securityPolicy: securityPolicy)
                 try Task.checkCancellation()
+                guard selectedUplink == name else { return }
+                observationTime = Date()
                 uplinkEvidence = evidence
                 await refresh()
-                observationTime = Date()
-            } catch is CancellationError {
-                uplinkError = localization.text("USBの疎通試験をキャンセルしました。")
-            } catch { uplinkError = error.localizedDescription }
+            } catch {
+                guard selectedUplink == name else { return }
+                if Task.isCancelled || error is CancellationError {
+                    uplinkError = localization.text("USBの疎通試験をキャンセルしました。")
+                } else {
+                    uplinkError = error.localizedDescription
+                }
+            }
         }
     }
 
@@ -669,7 +682,11 @@ final class AppModel {
                 selectedInterface = ""
                 authorized = false
             }
-        } catch { errorMessage = error.localizedDescription }
+        } catch {
+            uplinkEvidence = nil
+            uplinkTask?.cancel()
+            errorMessage = error.localizedDescription
+        }
     }
 
     func poll() async {

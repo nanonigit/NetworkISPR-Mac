@@ -17,7 +17,7 @@
 | ID | 必須機能 | 重要度 | 状態 | 確認済みの証拠 / 残る作業 |
 | --- | --- | ---: | --- | --- |
 | G01 | ネイティブアプリ・配布 | 2 | ブロック中 | SwiftUIアプリのローカルビルド・起動記録あり。Developer ID署名・公証とmacOS 14以降の対象環境試験が残る（BLK-03）。 |
-| G02 | 初回セットアップとUSB/AP経路 | 2 | 実装中 | ウィザードとUSB指定IPv4 HTTPS試験あり。Startによる共有の確認、対象端末からのDHCP・DNS・HTTP/HTTPS疎通が残る（BLK-02）。 |
+| G02 | 初回セットアップとUSB/AP経路 | 2 | 実装中 | ウィザードとUSB指定IPv4 HTTPS試験あり。別のUSB回線の試験結果を使わないことを合成テストで確認。Startによる共有の確認、対象端末からのDHCP・DNS・HTTP/HTTPS疎通が残る（BLK-02）。 |
 | G03 | 動的検出とUSB再接続 | 1 | 実装済み未検証 | NetworkDiscovery、USBHardwareEvidence、UplinkProbeの単体試験あり。異なる構成での切断・再接続と復旧の統合試験が残る。 |
 | G04 | 3モードと共有を維持する停止 | 2 | 実装中 | DashboardのStartはCaptureのみ。HTTP Flowsに別のプロキシ操作がある。Gateway Only・InterceptのStartと停止後の端末疎通が残る。 |
 | G05 | パケット取得・解析・PCAP | 2 | ブロック中 | ファイル読込UI、保存・ローテーション試験、tcpdump照合あり。リングバッファは各PCAP削除前にポリシーを評価し、Askではファイルを保持して取得を停止、Allowでは最古ファイルを削除する試験あり。対象端末のライブ取得・保存照合には権限または署名済みヘルパーが必要（BLK-01/02）。 |
