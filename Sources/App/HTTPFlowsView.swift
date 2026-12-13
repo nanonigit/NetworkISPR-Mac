@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 import NetworkISPRCore
 
 struct HTTPFlowsView: View {
@@ -186,7 +185,7 @@ struct HTTPFlowsView: View {
                 .onChange(of: model.flowDecryptedOnly) {
                     Task { await model.refreshFlows() }
                 }
-            Toggle("HAR出力時に機密マスク", isOn: $model.maskSensitiveOnExport)
+            Toggle("HAR・cURL出力時に機密マスク", isOn: $model.maskSensitiveOnExport)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -276,11 +275,7 @@ struct HTTPFlowsView: View {
                         .pickerStyle(.segmented)
                         Spacer()
                         Button("cURLコピー") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(
-                                flow.curlCommand(maskSensitive: model.maskSensitiveOnExport),
-                                forType: .string
-                            )
+                            Task { await model.copyCurlCommand(for: flow) }
                         }
                     }
                     .padding(10)

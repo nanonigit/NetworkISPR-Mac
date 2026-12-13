@@ -109,18 +109,16 @@ public enum HARCodec {
             let resHeaders = (maskSensitive ? SensitiveDataMasker.maskHeaders(flow.responseHeaders) : flow.responseHeaders)
                 .map { HARNameValue(name: $0.name, value: $0.value) }
 
-            var components = URLComponents(string: flow.urlString)
+            let components: URLComponents?
             let requestURL: String
             if maskSensitive {
-                guard var safeURL = components else { throw HARCodecError.invalidRequestURL }
-                safeURL.user = nil
-                safeURL.password = nil
-                safeURL.fragment = nil
-                safeURL.queryItems = safeURL.queryItems?.map(SensitiveDataMasker.maskQueryItem)
-                guard let url = safeURL.string else { throw HARCodecError.invalidRequestURL }
+                guard let safeURL = SensitiveDataMasker.maskURL(flow.urlString), let url = safeURL.string else {
+                    throw HARCodecError.invalidRequestURL
+                }
                 components = safeURL
                 requestURL = url
             } else {
+                components = URLComponents(string: flow.urlString)
                 requestURL = flow.urlString
             }
             let queryItems: [HARNameValue] = components?.queryItems?.map {

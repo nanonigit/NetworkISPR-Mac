@@ -208,8 +208,18 @@ public struct HTTPFlow: Identifiable, Codable, Sendable, Equatable {
             parts.append("--data-raw")
             parts.append(Self.shellQuote(safeBody))
         }
-        parts.append(Self.shellQuote(urlString))
+        let requestURL = maskSensitive
+            ? SensitiveDataMasker.maskURL(urlString)?.string ?? SensitiveDataMasker.redactedPlaceholder
+            : urlString
+        parts.append(Self.shellQuote(requestURL))
         return parts.joined(separator: " ")
+    }
+
+    public func exportCurlCommand(securityPolicy: SecurityPolicyEngine, maskSensitive: Bool = true) async throws -> String {
+        let scope = maskSensitive ? "cURL export" : "unmasked cURL export"
+        try await securityPolicy.require(.exportTrafficData, scope: scope)
+        try Task.checkCancellation()
+        return curlCommand(maskSensitive: maskSensitive)
     }
 
     private static func shellQuote(_ value: String) -> String {
@@ -248,7 +258,16 @@ public enum SensitiveDataMasker {
         "xamzsignature", "xamzsecuritytoken", "xgoogcredential", "xgoogsignature"
     ]
 
-    static func maskQueryItem(_ item: URLQueryItem) -> URLQueryItem {
+    static func maskURL(_ url: String) -> URLComponents? {
+        guard var components = URLComponents(string: url) else { return nil }
+        components.user = nil
+        components.password = nil
+        components.fragment = nil
+        components.queryItems = components.queryItems?.map(maskQueryItem)
+        return components
+    }
+
+    private static func maskQueryItem(_ item: URLQueryItem) -> URLQueryItem {
         let normalizedName = item.name.lowercased().filter { $0.isLetter || $0.isNumber }
         guard let value = item.value else { return item }
         return URLQueryItem(

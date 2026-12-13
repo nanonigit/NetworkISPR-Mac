@@ -637,6 +637,20 @@ final class AppModel {
         }
     }
 
+    func copyCurlCommand(for flow: HTTPFlow) async {
+        do {
+            let command = try await flow.exportCurlCommand(
+                securityPolicy: securityPolicy, maskSensitive: maskSensitiveOnExport
+            )
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(command, forType: .string)
+        } catch let error as SecurityPolicyError {
+            errorMessage = error.localizedErrorDescription(using: localization)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func exportHAR() {
         guard !isChoosingFile, !flows.isEmpty, let window = NSApp.keyWindow else { return }
         let panel = NSSavePanel()

@@ -197,7 +197,7 @@
 "ホスト・パス・メソッドで検索" = "Filter by host, path, or method";
 "WebSocketのみ" = "WebSocket only";
 "復号済みのみ" = "Decrypted only";
-"HAR出力時に機密マスク" = "Mask secrets on HAR export";
+"HAR・cURL出力時に機密マスク" = "Mask secrets on HAR and cURL export";
 "HTTPフローがありません" = "No HTTP Flows";
 "プロキシを開始するか、既存のHARファイルを読み込んでください。" = "Start the proxy or import an existing HAR file.";
 "概要" = "Overview";

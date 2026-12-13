@@ -92,6 +92,10 @@ A signed build whose app and MCP executable are both entitled to the same data p
 
 For a legacy database, stop capture and run `NetworkISPRMCP --copy-to-encrypted /absolute/new.sqlite` with both variables set and `NETWORKISPR_FLOW_DB` pointing to the existing database. The copy uses the export policy scope `encrypted flow database copy`. After success, relaunch both processes with `NETWORKISPR_FLOW_DB` pointing to the new copy. The existing database remains at its original path. The development build does not include a shared Keychain entitlement.
 
+### HAR and cURL export
+
+The HTTP Flows screen uses the same masking switch for HAR files and cURL copies. With masking enabled, both redact recognized sensitive query values and remove URL credentials and fragments. Copying cURL checks the **Export traffic data** policy before writing to the clipboard. Under Ask, use `cURL export` for masked copies or `unmasked cURL export` for unmasked copies.
+
 ### Flow retention
 
 Set `NETWORKISPR_FLOW_RETENTION_DAYS` to a positive number of days (default: 30). Use `NetworkISPRMCP --retention-preview` to count expired flows and `NetworkISPRMCP --prune-expired` to delete them. Use the same database and keychain settings for both commands. Deletion requires the `expired HTTP flow retention` scope under the Delete Traffic Data policy. Taking a preview does not reserve a set of records. The delete command evaluates the cutoff when it runs.

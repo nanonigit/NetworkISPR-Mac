@@ -820,6 +820,51 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertFalse(afterMaskedExport.approvals.contains { $0.id == maskedApproval.id })
     }
 
+    func testCurlExportChecksScopeAndMasksRequestSecrets() async throws {
+        let flow = HTTPFlow(
+            id: "private-flow-id", method: "POST", scheme: "https", host: "user:url-secret@device.example.test",
+            port: 443, path: "/ingest?mode=fast&access%5Ftoken=query-secret#fragment-secret",
+            requestHeaders: [HTTPHeader(name: "Authorization", value: "Bearer header-secret")],
+            requestBody: Data(#"{"password":"body-secret","mode":"fast"}"#.utf8)
+        )
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        let expiry = Date().addingTimeInterval(60)
+        let approval = try await policy.grantApproval(
+            for: .exportTrafficData, scope: "cURL export", expiresAt: expiry, oneShot: true
+        )
+        do {
+            _ = try await flow.exportCurlCommand(securityPolicy: policy, maskSensitive: false)
+            XCTFail("A masked approval must not authorize unmasked cURL export.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .exportTrafficData, scope: "unmasked cURL export"))
+        }
+        let afterAsk = await policy.snapshot()
+        XCTAssertTrue(afterAsk.approvals.contains { $0.id == approval.id })
+        XCTAssertEqual(afterAsk.auditEvents.last?.scope, "unmasked cURL export")
+
+        let masked = try await flow.exportCurlCommand(securityPolicy: policy)
+        for secret in ["user:", "url-secret", "query-secret", "fragment-secret", "header-secret", "body-secret"] {
+            XCTAssertFalse(masked.contains(secret), secret)
+        }
+        XCTAssertTrue(masked.contains("device.example.test/ingest?mode=fast"))
+        XCTAssertTrue(masked.contains("Authorization: [REDACTED]"))
+        let afterExport = await policy.snapshot()
+        XCTAssertFalse(afterExport.approvals.contains { $0.id == approval.id })
+        XCTAssertEqual(afterExport.auditEvents.last?.scope, "cURL export")
+
+        try await policy.grantApproval(for: .exportTrafficData, scope: "unmasked cURL export", expiresAt: expiry)
+        let unmasked = try await flow.exportCurlCommand(securityPolicy: policy, maskSensitive: false)
+        XCTAssertTrue(unmasked.contains("query-secret"))
+
+        try await policy.setDisposition(.deny, for: .exportTrafficData, in: .secure)
+        do {
+            _ = try await flow.exportCurlCommand(securityPolicy: policy)
+            XCTFail("Deny must prevent cURL export.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .exportTrafficData, scope: "cURL export"))
+        }
+    }
+
     func testProxyCAManagerInspectsAndExportsCertificate() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
