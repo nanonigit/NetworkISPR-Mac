@@ -26,7 +26,7 @@
 | TD-08 | G06 | TLSハンドシェイク失敗（`bad_certificate` / `unknown_ca` 等）からの「TLS Pinning疑いホスト」自動抽出 | 完了 | `TLSPinningDetector`＋HTTP Flows画面の疑いホスト一覧シートを実装・テスト済み |
 | TD-09 | G05, G06 | PCAP（B1）↔ HTTP Flows（B2）の 5-tuple＋UTC時刻による相互リンク | 完了 | `TrafficCorrelator`＋HTTP Flows概要タブから該当Packetへのワンクリックジャンプを実装・テスト済み |
 | TD-10 | G05, G16 | PCAP 256MiB上限の「停止／リングバッファ上書き」モード切替 | 完了 | `PCAPStorageLimitMode`（`stopAtLimit` / `ringBufferOverwrite`）を `CaptureEngine`・Dashboard UIへ実装・テスト済み |
-| TD-11 | G10, G11, G12 | ローカルLLMの長時間応答・推論上限・解析レポートの計測 | 中 | 実Ollamaの短い推論と逐次応答は成功。システム指示付きの試験で45秒の通信タイムアウトを再現済み。実レポートで応答開始と完了までの時間、推論上限、長時間処理の停止を計測する |
+| TD-11 | G10, G11, G12 | ローカルLLMの長時間応答・推論上限・解析レポートの計測 | 中 | 実Ollamaでシステム指示付きの日英レポートを逐次受信。英語は最初の文字が約1.1〜2.1秒、完了が約63〜92秒。日本語は約2.5秒と約237秒。短い要約でも数分かかるため、推論上限と上限到達時の扱い、実モデルを使った長時間処理の停止を検証する |
 
 ## 3. Security Exit Criteria（B8を閉じる前に必須）
 

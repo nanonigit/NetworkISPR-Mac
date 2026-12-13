@@ -39,7 +39,7 @@ HTTP Flows → Flow retention lets you preview the cutoff and count for a chosen
 
 In **AI & Baseline**, the Mac app displays Ollama responses from a loopback server as text arrives. Stopping or losing the connection discards the draft and restores any previous completed report. Other providers and non-loopback endpoints return the response when complete.
 
-The Ollama smoke test lists installed models and streams a short answer to a synthetic prompt from a local-only server. Set `NETWORKISPR_SMOKE_OLLAMA_PORT` to its loopback port and run `swift test --filter testInstalledOllamaListsAndRunsQuantizedModel`. The test uses `qwen3:4b` by default.
+The Ollama smoke test lists installed models, streams a short answer, and checks whether English and Japanese reports cite the expected flow ID from synthetic traffic. It uses a local-only server and measures time to first report text and completion. Set `NETWORKISPR_SMOKE_OLLAMA_PORT` to its loopback port and run `swift test --filter testInstalledOllamaListsAndRunsQuantizedModel`. The test uses `qwen3:4b` by default and can take several minutes.
 
 AI requests do not follow redirects. Automatic retries are limited to connection setup failures and HTTP 429 or 503. The security policy is checked again before each retry. A timeout or cancellation ends the request. The AI analysis screen includes a Stop control while it waits for the response.
 

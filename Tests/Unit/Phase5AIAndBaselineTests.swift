@@ -389,10 +389,46 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertEqual(response.provider, .ollama)
         XCTAssertEqual(response.model, model)
         XCTAssertEqual(response.usage.estimatedUSD, 0)
+        print("Installed Ollama short completion elapsed: \(started.duration(to: .now))")
+
+        let flow = HTTPFlow(id: "fixture-503", method: "GET", scheme: "https", host: "iot.test", port: 443,
+                            path: "/health", statusCode: 503)
+        let findings = PassiveScanner.scan([flow])
+        let reportCases: [(InterfaceLanguage, String)] = [
+            (.english, "Summarize the finding in two sentences, citing its Flow ID. Explain what remains uncertain."),
+            (.japanese, "検出結果と、まだ分からない点を、根拠のFlow IDを添えて日本語で2文にまとめてください。")
+        ]
+        for (language, question) in reportCases {
+            let prompt = AITrafficReportGenerator.generateProviderPrompt(
+                flows: [flow], passiveFindings: findings, baselineReport: nil,
+                language: language, question: question, maskSensitive: config.maskSensitiveBeforeSend
+            )
+            XCTAssertTrue(prompt.contains(flow.id))
+            let reportStarted = ContinuousClock.now
+            var reportChunks: [String] = []
+            let report = try await client.complete(
+                systemPrompt: AITrafficReportGenerator.promptInjectionSafeSystemPrompt,
+                userPrompt: prompt,
+                config: config
+            ) { chunk in
+                if reportChunks.isEmpty {
+                    print("Installed Ollama \(language) report first text elapsed: \(reportStarted.duration(to: .now))")
+                }
+                reportChunks.append(chunk)
+            }
+            print("Installed Ollama \(language) report completion elapsed: \(reportStarted.duration(to: .now))")
+            XCTAssertEqual(reportChunks.joined(), report.text)
+            XCTAssertTrue(report.text.contains(flow.id), "Expected evidence citation for \(language)")
+            XCTAssertTrue(report.maskedBeforeSend)
+            if language == .japanese {
+                XCTAssertNotNil(report.text.range(of: #"[ぁ-ゖァ-ヺ]"#, options: .regularExpression))
+            }
+        }
+
         let audit = await policy.snapshot()
-        XCTAssertEqual(audit.auditEvents.filter { $0.operation == .localLLMUse && $0.outcome == .allowed }.count, 2)
+        XCTAssertEqual(audit.auditEvents.filter { $0.operation == .localLLMUse && $0.outcome == .allowed }.count,
+                       2 + reportCases.count)
         XCTAssertFalse(audit.auditEvents.contains { $0.operation == .cloudAITransmission && $0.outcome == .allowed })
-        print("Installed Ollama completion elapsed: \(started.duration(to: .now))")
     }
 
     func testLocalProviderHostnameCannotMasqueradeAsLoopbackIPv4() async throws {

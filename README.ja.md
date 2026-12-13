@@ -39,7 +39,7 @@ Phase0〜7を完成させ、MacBook Air M2/16GB・macOS14以降で使える署�
 
 Macアプリの **AI & Baseline** 画面では、ループバック接続のOllamaから届いた応答を順次表示します。停止や通信エラーが発生すると下書きを破棄し、前回の完了済みレポートがあれば再表示します。他のプロバイダーやループバック以外の接続先では、受信完了後に応答を表示します。
 
-Ollamaの実接続試験ではローカル専用サーバーからモデル一覧を取得し、短い合成プロンプトへの応答を順次受信します。`NETWORKISPR_SMOKE_OLLAMA_PORT` にループバックのポートを指定し、`swift test --filter testInstalledOllamaListsAndRunsQuantizedModel` を実行します。既定の試験モデルは `qwen3:4b` です。
+Ollamaの実接続試験では、ローカル専用サーバーからモデル一覧を取得し、短い応答を順次受信します。合成した通信から生成した日英レポートに想定のFlow IDが含まれることを確認し、最初の文字が届くまでと完了までの時間を計測します。`NETWORKISPR_SMOKE_OLLAMA_PORT` にループバックのポートを指定し、`swift test --filter testInstalledOllamaListsAndRunsQuantizedModel` を実行します。既定の試験モデルは `qwen3:4b` で、試験には数分かかることがあります。
 
 AIリクエストの自動再試行は、接続確立の失敗とHTTP 429・503に限ります。再送前にポリシーを再確認します。リダイレクトへの自動追従は無効で、タイムアウトやキャンセルでリクエストは終了します。応答待ちの間はAI解析画面の停止ボタンで処理を取り消せます。
 
