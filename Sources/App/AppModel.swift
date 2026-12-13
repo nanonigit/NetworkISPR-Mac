@@ -316,6 +316,7 @@ final class AppModel {
     }
 
     func runAIAnalysis(question: String, baselineReport: BaselineEvaluationReport?) async throws -> AICompletionResult {
+        try Task.checkCancellation()
         let configuration = aiConfig
         let selectedFlows = flows
         let prompt = AITrafficReportGenerator.generateProviderPrompt(

@@ -19,7 +19,9 @@ struct AIBaselineView: View {
     @State private var reportText = ""
     @State private var lastUsage: AIUsageEstimate?
     @State private var localModels: [String] = []
-    @State private var aiBusy = false
+    @State private var aiTask: Task<Void, Never>?
+    @State private var aiIsStopping = false
+    @State private var aiWasCancelled = false
 
     enum SectionTab: String, CaseIterable, Identifiable {
         case baseline = "機器ベースライン・異常候補 (G20)"
@@ -44,7 +46,8 @@ struct AIBaselineView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     switch tab {
                     case .baseline: baselineSection
-                    case .aiAssistant: aiAssistantSection
+                    case .aiAssistant:
+                        aiAssistantSection.onDisappear { aiTask?.cancel() }
                     }
                 }
                 .padding(20)
@@ -220,15 +223,25 @@ struct AIBaselineView: View {
                         language: model.localization.resolvedLanguage
                     )
                     lastUsage = nil
+                    aiWasCancelled = false
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(aiTask != nil)
 
-                Button {
-                    Task { await runAIAnalysis() }
-                } label: {
-                    Label(aiBusy ? "AI解析中..." : "AIで深掘り解析を実行", systemImage: "sparkles")
+                if aiTask != nil {
+                    Button(role: .cancel) {
+                        aiIsStopping = true
+                        aiTask?.cancel()
+                    } label: {
+                        Label(LocalizedStringKey(aiIsStopping ? "AI解析を停止中" : "AI解析を停止"), systemImage: "stop.circle")
+                    }
+                    .disabled(aiIsStopping)
+                } else {
+                    Button(action: startAIAnalysis) {
+                        Label("AIで深掘り解析を実行", systemImage: "sparkles")
+                    }
+                    .disabled(!model.aiConfig.kind.isLocal && !model.aiConfig.explicitSendApproved)
                 }
-                .disabled(aiBusy || (!model.aiConfig.kind.isLocal && !model.aiConfig.explicitSendApproved))
 
                 Spacer()
 
@@ -242,6 +255,12 @@ struct AIBaselineView: View {
 
             TextField("AIへの追加質問（任意。例：不審な外部送信の優先確認順を教えて）", text: $customQuestion)
                 .textFieldStyle(.roundedBorder)
+
+            if aiWasCancelled {
+                Text("AI解析を停止しました。")
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
 
             if let usage = lastUsage {
                 Text(String(format: "推定使用量: 入力 %d tok / 出力 %d tok · 概算料金: $%.5f", usage.promptTokens, usage.completionTokens, usage.estimatedUSD))
@@ -268,15 +287,28 @@ struct AIBaselineView: View {
         }
     }
 
-    private func runAIAnalysis() async {
-        aiBusy = true
-        defer { aiBusy = false }
-        do {
-            let result = try await model.runAIAnalysis(question: customQuestion, baselineReport: evaluationReport)
-            reportText = result.text
-            lastUsage = result.usage
-        } catch {
-            model.errorMessage = error.localizedDescription
+    private func startAIAnalysis() {
+        guard aiTask == nil else { return }
+        aiWasCancelled = false
+        let question = customQuestion
+        let baselineReport = evaluationReport
+        aiTask = Task {
+            defer {
+                aiTask = nil
+                aiIsStopping = false
+            }
+            do {
+                let result = try await model.runAIAnalysis(question: question, baselineReport: baselineReport)
+                try Task.checkCancellation()
+                reportText = result.text
+                lastUsage = result.usage
+            } catch {
+                if Task.isCancelled || error is CancellationError {
+                    aiWasCancelled = true
+                } else {
+                    model.errorMessage = error.localizedDescription
+                }
+            }
         }
     }
 }

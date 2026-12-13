@@ -243,6 +243,30 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         }
     }
 
+    func testCancellingInFlightAIAnalysisDoesNotResendOrReturnAReport() async throws {
+        let entered = expectation(description: "AI transport started")
+        let transport = ScriptedAITransport { _ in
+            entered.fulfill()
+            try await Task.sleep(for: .seconds(30))
+            return HTTPExecutionResponse(statusCode: 200, headers: [],
+                                         body: Data(#"{"message":{"content":"late report"}}"#.utf8), durationMs: 0)
+        }
+        let client = AIClient(transport: transport, secretStore: InMemorySecretStore(),
+                              securityPolicy: SecurityPolicyEngine(fileURL: nil))
+        let task = Task {
+            try await client.complete(systemPrompt: "", userPrompt: "fixture", config: AIProviderConfig(maxRetries: 3))
+        }
+        defer { task.cancel() }
+        await fulfillment(of: [entered], timeout: 2)
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("A cancelled analysis must not publish a report.")
+        } catch is CancellationError {}
+        let calls = await transport.count
+        XCTAssertEqual(calls, 1)
+    }
+
     func testInstalledOllamaListsAndRunsQuantizedModel() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let rawPort = environment["NETWORKISPR_SMOKE_OLLAMA_PORT"] else {

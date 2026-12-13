@@ -39,7 +39,7 @@ HTTP Flows → Flow retention lets you preview the cutoff and count for a chosen
 
 The Ollama smoke test lists installed models and runs a short synthetic prompt against a local-only server. Set `NETWORKISPR_SMOKE_OLLAMA_PORT` to its loopback port and run `swift test --filter testInstalledOllamaListsAndRunsQuantizedModel`. The test uses `qwen3:4b` by default.
 
-AI requests do not follow redirects. Automatic retries are limited to connection setup failures and HTTP 429 or 503. The security policy is checked again before each retry. A timeout or cancellation ends the request.
+AI requests do not follow redirects. Automatic retries are limited to connection setup failures and HTTP 429 or 503. The security policy is checked again before each retry. A timeout or cancellation ends the request. The AI analysis screen includes a Stop control while it waits for the response.
 
 ### Honest status & remaining verification (Batch B8)
 

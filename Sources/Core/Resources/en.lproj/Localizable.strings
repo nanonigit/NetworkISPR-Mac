@@ -407,3 +407,6 @@
 "自動整理の設定を保存" = "Save automatic cleanup settings";
 "%@日より古いHTTPフローが自動整理の対象になります。" = "HTTP flows older than %@ days become eligible for automatic cleanup.";
 "保持設定を保存しました。" = "Retention settings saved.";
+"AI解析を停止" = "Stop AI analysis";
+"AI解析を停止中" = "Stopping AI analysis";
+"AI解析を停止しました。" = "AI analysis stopped.";
