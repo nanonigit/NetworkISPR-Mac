@@ -26,6 +26,10 @@ private final class TestFlowPayloadKeyStore: FlowPayloadKeyStoring, @unchecked S
         return key
     }
 
+    func deleteKey(id: UUID) throws {
+        lock.withLock { _ = keys.removeValue(forKey: id) }
+    }
+
     var keyCount: Int {
         lock.lock()
         defer { lock.unlock() }
@@ -147,9 +151,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
                      port: 443, path: "/", requestBody: payload)
         }
         try await source.upsertBatch(rows)
-        let result = try await source.copyToProtectedDatabase(at: targetURL) {
-            try FlowDatabase(fileURL: $0, keyStore: keyStore)
-        }
+        let result = try await source.copyToProtectedDatabase(at: targetURL, keyStore: keyStore)
         XCTAssertEqual(result, rows.count)
         XCTAssertNil(try Data(contentsOf: targetURL).range(of: payload))
         let copied = try FlowDatabase(fileURL: targetURL, keyStore: keyStore)
@@ -159,36 +161,32 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let original = try await source.fetchFlow(id: rows[0].id)
         XCTAssertEqual(original?.requestBody, payload)
         do {
-            _ = try await source.copyToProtectedDatabase(at: targetURL) {
-                try FlowDatabase(fileURL: $0, keyStore: keyStore)
-            }
+            _ = try await source.copyToProtectedDatabase(at: targetURL, keyStore: keyStore)
             XCTFail("A published destination must not be replaced.")
         } catch FlowDatabaseError.payloadProtection {
             XCTAssertEqual(keyStore.keyCount, 1)
         }
     }
 
-    func testEncryptedCopyLeavesNoDestinationWhenPolicyOrProtectionFails() async throws {
+    func testFailedEncryptedCopyRollsBackOnlyItsOwnKeyAndCanRetry() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let sourceURL = root.appendingPathComponent("source.sqlite")
         let targetURL = root.appendingPathComponent("encrypted.sqlite")
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
         let source = try FlowDatabase(fileURL: sourceURL, securityPolicy: policy)
+        let keyStore = TestFlowPayloadKeyStore()
+        let unrelatedKeyID = UUID()
+        _ = try keyStore.createKey(id: unrelatedKeyID)
         do {
-            _ = try await source.copyToProtectedDatabase(at: targetURL) { try FlowDatabase(fileURL: $0) }
+            _ = try await source.copyToProtectedDatabase(at: targetURL, keyStore: keyStore)
             XCTFail("A copy must pass export policy first.")
         } catch SecurityPolicyError.approvalRequired(let operation, let scope) {
             XCTAssertEqual(operation, .exportTrafficData)
             XCTAssertEqual(scope, "encrypted flow database copy")
         }
+        XCTAssertEqual(keyStore.keyCount, 1)
         try await policy.setDisposition(.allow, for: .exportTrafficData, in: .secure)
-        do {
-            _ = try await source.copyToProtectedDatabase(at: targetURL) { try FlowDatabase(fileURL: $0) }
-            XCTFail("A plaintext target must be refused.")
-        } catch FlowDatabaseError.payloadProtection {
-        }
-        let keyStore = TestFlowPayloadKeyStore()
         let rows = (0..<65).map { index in
             HTTPFlow(id: String(format: "%03d", index), method: "GET", scheme: "https",
                      host: "test.local", port: 443, path: "/")
@@ -200,9 +198,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let corruptLastRow = "UPDATE http_flows SET request_headers_json = 'broken' WHERE id = '064';"
         XCTAssertEqual(sqlite3_exec(connection, corruptLastRow, nil, nil, nil), SQLITE_OK)
         do {
-            _ = try await source.copyToProtectedDatabase(at: targetURL) {
-                try FlowDatabase(fileURL: $0, keyStore: keyStore)
-            }
+            _ = try await source.copyToProtectedDatabase(at: targetURL, keyStore: keyStore)
             XCTFail("A failure after the first batch must not publish the partial copy.")
         } catch is DecodingError {
             XCTAssertEqual(keyStore.keyCount, 1)
@@ -210,6 +206,49 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(atPath: root.path)
         XCTAssertFalse(files.contains(targetURL.lastPathComponent))
         XCTAssertFalse(files.contains { $0.hasPrefix(".networkispr-copy-") })
+        XCTAssertNoThrow(try keyStore.loadKey(id: unrelatedKeyID))
+
+        try await source.upsert(try XCTUnwrap(rows.last))
+        let copied = try await source.copyToProtectedDatabase(at: targetURL, keyStore: keyStore)
+        XCTAssertEqual(copied, rows.count)
+        XCTAssertEqual(keyStore.keyCount, 2)
+        let reopened = try FlowDatabase(fileURL: targetURL, keyStore: keyStore)
+        let reopenedRows = try await reopened.fetchFlows()
+        XCTAssertEqual(Set(reopenedRows.map(\.id)), Set(rows.map(\.id)))
+    }
+
+    func testConcurrentEncryptedCopiesKeepOnlyThePublishedKey() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sourceURL = root.appendingPathComponent("source.sqlite")
+        let targetURL = root.appendingPathComponent("encrypted.sqlite")
+        let policy = try await policyAllowing(.exportTrafficData)
+        let source = try FlowDatabase(fileURL: sourceURL, securityPolicy: policy)
+        let keyStore = TestFlowPayloadKeyStore()
+        let flow = HTTPFlow(id: "fixture", method: "GET", scheme: "https", host: "device.test", port: 443, path: "/")
+        try await source.upsert(flow)
+
+        let copies = (0..<2).map { _ in
+            Task { try await source.copyToProtectedDatabase(at: targetURL, keyStore: keyStore) }
+        }
+        var successfulCopies = 0
+        for copy in copies {
+            switch await copy.result {
+            case .success(let count):
+                XCTAssertEqual(count, 1)
+                successfulCopies += 1
+            case .failure(FlowDatabaseError.payloadProtection):
+                break
+            case .failure(let error):
+                XCTFail("Unexpected copy failure: \(error)")
+            }
+        }
+
+        XCTAssertEqual(successfulCopies, 1)
+        XCTAssertEqual(keyStore.keyCount, 1)
+        let reopened = try FlowDatabase(fileURL: targetURL, keyStore: keyStore)
+        let saved = try await reopened.fetchFlow(id: flow.id)
+        XCTAssertEqual(saved?.id, flow.id)
     }
 
     func testManagedFlowKeyFollowsDatabaseIdentifierAndNeverRegeneratesOnLookupFailure() async throws {

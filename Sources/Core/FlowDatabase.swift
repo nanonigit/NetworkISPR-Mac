@@ -132,9 +132,6 @@ public actor FlowDatabase {
         createIfMissing: Bool = true,
         securityPolicy: SecurityPolicyEngine
     ) throws -> FlowDatabase {
-        guard !accessGroup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw FlowDatabaseError.payloadProtection("A signed keychain access group is required.")
-        }
         return try FlowDatabase(fileURL: fileURL, retentionDays: retentionDays, payloadKey: nil,
                                 keyStore: KeychainFlowPayloadKeyStore(accessGroup: accessGroup),
                                 requireManagedProtection: true,
@@ -211,12 +208,7 @@ public actor FlowDatabase {
 
     /// Copy a consistent snapshot into a new database. The caller decides when to switch databases.
     public func copyToManagedDatabase(at destination: URL, accessGroup: String) async throws -> Int {
-        let policy = securityPolicy
-        return try await copyToProtectedDatabase(at: destination) { stagingURL in
-            try Self.openWithManagedPayloadKey(
-                fileURL: stagingURL, accessGroup: accessGroup, securityPolicy: policy
-            )
-        }
+        try await copyToProtectedDatabase(at: destination, keyStore: KeychainFlowPayloadKeyStore(accessGroup: accessGroup))
     }
 
     static func copyPlaintextToManagedDatabase(
@@ -225,24 +217,22 @@ public actor FlowDatabase {
         try await securityPolicy.require(.exportTrafficData, scope: "encrypted flow database copy")
         try Task.checkCancellation()
         let source = try FlowDatabase(fileURL: sourceURL, createIfMissing: false, securityPolicy: securityPolicy)
-        return try await source.copyAuthorizedSnapshot(to: destination) { stagingURL in
-            try Self.openWithManagedPayloadKey(
-                fileURL: stagingURL, accessGroup: accessGroup, securityPolicy: securityPolicy
-            )
-        }
+        return try await source.copyAuthorizedSnapshot(
+            to: destination, keyStore: KeychainFlowPayloadKeyStore(accessGroup: accessGroup)
+        )
     }
 
     func copyToProtectedDatabase(
         at destination: URL,
-        makeDestination: @Sendable (URL) throws -> FlowDatabase
+        keyStore: any FlowPayloadKeyStoring
     ) async throws -> Int {
         try await securityPolicy.require(.exportTrafficData, scope: "encrypted flow database copy")
-        return try await copyAuthorizedSnapshot(to: destination, makeDestination: makeDestination)
+        return try await copyAuthorizedSnapshot(to: destination, keyStore: keyStore)
     }
 
     private func copyAuthorizedSnapshot(
         to destination: URL,
-        makeDestination: @Sendable (URL) throws -> FlowDatabase
+        keyStore: any FlowPayloadKeyStoring
     ) async throws -> Int {
         guard fileURL != nil, destination.isFileURL,
               let sourcePath = sqlite3_db_filename(connection.pointer, "main") else {
@@ -258,19 +248,30 @@ public actor FlowDatabase {
         }
         defer { try? FileManager.default.removeItem(at: stagingDirectory) }
         let stagingURL = stagingDirectory.appendingPathComponent("flows.sqlite")
-        let copied: Int
+        let stagedKeys = StagedFlowPayloadKeyStore(backingStore: keyStore)
         do {
-            let copy = try makeDestination(stagingURL)
-            try await copy.requireProtectedCopyTarget()
-            copied = try await copyFlowSnapshot(from: source, to: copy)
-            try await copy.sealCopyForPublication()
+            let copied: Int
+            do {
+                let copy = try FlowDatabase(fileURL: stagingURL, keyStore: stagedKeys, requireManagedProtection: true,
+                                            securityPolicy: securityPolicy)
+                copied = try await copyFlowSnapshot(from: source, to: copy)
+                try await copy.sealCopyForPublication()
+            }
+            try Task.checkCancellation()
+            try Self.requireUnusedCopyDestination(destination)
+            guard renamex_np(stagingURL.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+                throw FlowDatabaseError.payloadProtection("Could not publish the encrypted copy without replacing an existing file.")
+            }
+            return copied
+        } catch {
+            let copyFailure = error
+            do {
+                try stagedKeys.rollback()
+            } catch {
+                throw FlowDatabaseError.payloadProtection(copyFailure.localizedDescription + "\n" + error.localizedDescription)
+            }
+            throw copyFailure
         }
-        try Task.checkCancellation()
-        try Self.requireUnusedCopyDestination(destination)
-        guard renamex_np(stagingURL.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
-            throw FlowDatabaseError.payloadProtection("Could not publish the encrypted copy without replacing an existing file.")
-        }
-        return copied
     }
 
     private static func requireUnusedCopyDestination(_ url: URL) throws {
@@ -279,12 +280,6 @@ public actor FlowDatabase {
             guard lstat(url.path + suffix, &attributes) != 0, errno == ENOENT else {
                 throw FlowDatabaseError.payloadProtection("The destination or a SQLite companion file already exists or cannot be checked.")
             }
-        }
-    }
-
-    private func requireProtectedCopyTarget() throws {
-        guard payloadKey != nil else {
-            throw FlowDatabaseError.payloadProtection("The copy destination is not encrypted.")
         }
     }
 
