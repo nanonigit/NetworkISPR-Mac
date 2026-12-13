@@ -110,6 +110,29 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         }
     }
 
+    func testConfiguredEncryptedCopyChecksPolicyBeforeOpeningSource() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sourceURL = root.appendingPathComponent("source.sqlite")
+        let destination = root.appendingPathComponent("encrypted.sqlite")
+        let configuration = try FlowStorageConfiguration(environment: [
+            "NETWORKISPR_FLOW_DB": sourceURL.path,
+            "NETWORKISPR_FLOW_KEYCHAIN_GROUP": "fixture.access.group"
+        ])
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        do {
+            _ = try await configuration.copyPlaintextToEncrypted(at: destination, securityPolicy: policy)
+            XCTFail("Copy must check permission before opening the source.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .exportTrafficData, scope: "encrypted flow database copy"))
+        }
+        try await policy.setDisposition(.allow, for: .exportTrafficData, in: .secure)
+        do {
+            _ = try await configuration.copyPlaintextToEncrypted(at: destination, securityPolicy: policy)
+            XCTFail("Copy must not create a missing source.")
+        } catch FlowDatabaseError.openFailed {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+
     func testEncryptedCopyPublishesAllBatchesWithoutReplacingSourceOrDestination() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

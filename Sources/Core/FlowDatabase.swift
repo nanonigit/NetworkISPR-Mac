@@ -219,11 +219,31 @@ public actor FlowDatabase {
         }
     }
 
+    static func copyPlaintextToManagedDatabase(
+        from sourceURL: URL, to destination: URL, accessGroup: String, securityPolicy: SecurityPolicyEngine
+    ) async throws -> Int {
+        try await securityPolicy.require(.exportTrafficData, scope: "encrypted flow database copy")
+        try Task.checkCancellation()
+        let source = try FlowDatabase(fileURL: sourceURL, createIfMissing: false, securityPolicy: securityPolicy)
+        return try await source.copyAuthorizedSnapshot(to: destination) { stagingURL in
+            try Self.openWithManagedPayloadKey(
+                fileURL: stagingURL, accessGroup: accessGroup, securityPolicy: securityPolicy
+            )
+        }
+    }
+
     func copyToProtectedDatabase(
         at destination: URL,
         makeDestination: @Sendable (URL) throws -> FlowDatabase
     ) async throws -> Int {
         try await securityPolicy.require(.exportTrafficData, scope: "encrypted flow database copy")
+        return try await copyAuthorizedSnapshot(to: destination, makeDestination: makeDestination)
+    }
+
+    private func copyAuthorizedSnapshot(
+        to destination: URL,
+        makeDestination: @Sendable (URL) throws -> FlowDatabase
+    ) async throws -> Int {
         guard fileURL != nil, destination.isFileURL,
               let sourcePath = sqlite3_db_filename(connection.pointer, "main") else {
             throw FlowDatabaseError.payloadProtection("A file-backed source and local destination are required.")

@@ -44,4 +44,13 @@ public struct FlowStorageConfiguration: Sendable {
         return try FlowDatabase(fileURL: databaseURL, retentionDays: retentionDays,
                                 createIfMissing: createIfMissing, securityPolicy: securityPolicy)
     }
+
+    public func copyPlaintextToEncrypted(at destination: URL, securityPolicy: SecurityPolicyEngine) async throws -> Int {
+        guard let keychainAccessGroup else {
+            throw FlowDatabaseError.payloadProtection("Set NETWORKISPR_FLOW_KEYCHAIN_GROUP to the signed access group.")
+        }
+        return try await FlowDatabase.copyPlaintextToManagedDatabase(
+            from: databaseURL, to: destination, accessGroup: keychainAccessGroup, securityPolicy: securityPolicy
+        )
+    }
 }

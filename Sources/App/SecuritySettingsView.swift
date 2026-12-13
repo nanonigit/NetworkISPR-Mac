@@ -7,6 +7,8 @@ struct SecuritySettingsView: View {
     @State private var page: SecuritySettingsPage = .overview
     @State private var snapshot: SecurityPolicySnapshot?
     @State private var errorMessage: String?
+    @State private var isCopyingDatabase = false
+    @State private var databaseCopyFeedback: String?
     @State private var isConfirmingAuditClear = false
     @State private var auditDeletion: AuditDeletion = .policyHistory
     @State private var isUpdatingAudit = false
@@ -111,6 +113,23 @@ struct SecuritySettingsView: View {
                 coverageRow("Connected decision points", detail: "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning", connected: true)
                 coverageRow("Partially connected", detail: "Transparent sharing startup, certificate management beyond CA export, partial traffic data controls, and policy audit", connected: nil)
                 coverageRow("Not connected yet", detail: "Authentication modes, interface and IP configuration, helper installation, general traffic analysis, test evidence, isolation, approval execution, PCAP management and retention", connected: false)
+            }
+
+            Section(LocalizedStringKey("Encrypted flow database")) {
+                Text(LocalizedStringKey("Save a separate encrypted copy of the HTTP flows. The original database stays selected."))
+                    .foregroundStyle(.secondary)
+                if !model.hasFlowEncryptionGroup {
+                    Text(LocalizedStringKey("Requires a signed build with a shared Keychain access group and NETWORKISPR_FLOW_KEYCHAIN_GROUP set at launch."))
+                        .foregroundStyle(.secondary)
+                }
+                Button("Save encrypted flow database copy", action: copyEncryptedDatabase)
+                    .disabled(!model.hasFlowEncryptionGroup || isCopyingDatabase || snapshot.configurationIssue != nil)
+                if isCopyingDatabase {
+                    ProgressView(LocalizedStringKey("Creating encrypted copy"))
+                }
+                if let databaseCopyFeedback {
+                    Text(databaseCopyFeedback)
+                }
             }
 
             Section(LocalizedStringKey("macOS permission boundary")) {
@@ -559,6 +578,22 @@ struct SecuritySettingsView: View {
                 let removed = try await model.pruneMCPAuditHistory(retentionDays: days)
                 return model.localization.format("MCP audit entries removed: %@", String(removed))
             }
+        }
+    }
+
+    private func copyEncryptedDatabase() {
+        isCopyingDatabase = true
+        databaseCopyFeedback = nil
+        Task {
+            defer { isCopyingDatabase = false }
+            do {
+                if let count = try await model.copyEncryptedFlowDatabase() {
+                    databaseCopyFeedback = model.localization.format("Encrypted copy saved with %@ HTTP flows.", String(count))
+                }
+            } catch {
+                present(error)
+            }
+            await reload()
         }
     }
 

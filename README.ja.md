@@ -94,7 +94,7 @@ HTTPフロー画面では、HAR保存とcURLコピーに共通のマスキング
 - `NETWORKISPR_FLOW_DB` でDBを指定します。両方に同じ絶対パスを指定してください。
 - `NETWORKISPR_FLOW_KEYCHAIN_GROUP` で署名に含まれるグループを指定します。通常起動では、この指定があると平文DBを開きません。
 
-既存DBを移行する場合は、キャプチャを停止し、両項目を設定して `NETWORKISPR_FLOW_DB` に既存DBを指定した状態で `NetworkISPRMCP --copy-to-encrypted /absolute/new.sqlite` を実行します。コピーには出力ポリシーの `encrypted flow database copy` スコープが適用されます。成功後は `NETWORKISPR_FLOW_DB` を新しいDBに変更し、アプリとMCPを再起動します。元のDBは元の場所に残ります。開発ビルドには共有キーチェーン権限がありません。
+既存DBを移行する場合は、キャプチャを停止し、両項目を設定して `NETWORKISPR_FLOW_DB` に既存DBを指定します。Macアプリの **セキュリティ設定 → 概要 → HTTPフローの暗号化** で、コピーを新しいファイルに保存します。CLIでは `NetworkISPRMCP --copy-to-encrypted /absolute/new.sqlite` を実行できます。どちらも出力ポリシーの `encrypted flow database copy` スコープを使います。成功後に切り替える場合は、`NETWORKISPR_FLOW_DB` を新しいDBに変更してアプリとMCPを再起動します。元のDBは元の場所に残ります。コピーに必要な共有キーチェーン権限は開発ビルドに含まれていません。
 
 ### 通信ログの保持期間
 

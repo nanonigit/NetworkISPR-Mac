@@ -637,6 +637,22 @@ final class AppModel {
         }
     }
 
+    var hasFlowEncryptionGroup: Bool {
+        (try? FlowStorageConfiguration().keychainAccessGroup) != nil
+    }
+
+    func copyEncryptedFlowDatabase() async throws -> Int? {
+        let storage = try FlowStorageConfiguration()
+        guard !isChoosingFile, let window = NSApp.keyWindow else { return nil }
+        let panel = NSSavePanel()
+        panel.title = localization.text("Save encrypted flow database copy")
+        panel.nameFieldStringValue = "flows-encrypted.sqlite"
+        isChoosingFile = true
+        defer { isChoosingFile = false }
+        guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return nil }
+        return try await storage.copyPlaintextToEncrypted(at: url, securityPolicy: securityPolicy)
+    }
+
     func copyCurlCommand(for flow: HTTPFlow) async {
         do {
             let command = try await flow.exportCurlCommand(

@@ -279,6 +279,12 @@
 "Decrypt TLS traffic" = "Decrypt TLS traffic";
 "Manage certificates" = "Manage certificates";
 "Export traffic data" = "Export traffic data";
+"Encrypted flow database" = "Encrypted flow database";
+"Save encrypted flow database copy" = "Save encrypted flow database copy";
+"Save a separate encrypted copy of the HTTP flows. The original database stays selected." = "Save a separate encrypted copy of the HTTP flows. The original database stays selected.";
+"Requires a signed build with a shared Keychain access group and NETWORKISPR_FLOW_KEYCHAIN_GROUP set at launch." = "Requires a signed build with a shared Keychain access group and NETWORKISPR_FLOW_KEYCHAIN_GROUP set at launch.";
+"Creating encrypted copy" = "Creating encrypted copy";
+"Encrypted copy saved with %@ HTTP flows." = "Encrypted copy saved with %@ HTTP flows.";
 "Delete traffic data" = "Delete traffic data";
 "Manage audit log" = "Manage audit log";
 "Generate test evidence" = "Generate test evidence";

@@ -90,7 +90,7 @@ A signed build whose app and MCP executable are both entitled to the same data p
 - `NETWORKISPR_FLOW_DB` selects the database. Use the same absolute path for both processes.
 - `NETWORKISPR_FLOW_KEYCHAIN_GROUP` selects the authorized group. With it set, normal startup rejects a plaintext database.
 
-For a legacy database, stop capture and run `NetworkISPRMCP --copy-to-encrypted /absolute/new.sqlite` with both variables set and `NETWORKISPR_FLOW_DB` pointing to the existing database. The copy uses the export policy scope `encrypted flow database copy`. After success, relaunch both processes with `NETWORKISPR_FLOW_DB` pointing to the new copy. The existing database remains at its original path. The development build does not include a shared Keychain entitlement.
+For a legacy database, stop capture and set both variables with `NETWORKISPR_FLOW_DB` pointing to the existing database. In the Mac app, open **Security Settings → Overview → Encrypted flow database** and save the copy to a new file. The CLI alternative is `NetworkISPRMCP --copy-to-encrypted /absolute/new.sqlite`. Both use the export policy scope `encrypted flow database copy`. To switch after a successful copy, relaunch both processes with `NETWORKISPR_FLOW_DB` pointing to the new file. The original database stays at its original path. The development build lacks the shared Keychain entitlement required for a successful copy.
 
 ### HAR and cURL export
 

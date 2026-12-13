@@ -83,13 +83,8 @@ struct NetworkISPRMCPMain {
                       arguments[1].hasPrefix("/") else {
                     throw FlowDatabaseError.openFailed("Unknown command or invalid arguments. Use --help.")
                 }
-                guard let group = storage.keychainAccessGroup else {
-                    throw FlowDatabaseError.payloadProtection("Set NETWORKISPR_FLOW_KEYCHAIN_GROUP to the signed access group.")
-                }
-                let source = try FlowDatabase(fileURL: storage.databaseURL, createIfMissing: false,
-                                              securityPolicy: securityPolicy)
-                let count = try await source.copyToManagedDatabase(
-                    at: URL(fileURLWithPath: arguments[1]), accessGroup: group
+                let count = try await storage.copyPlaintextToEncrypted(
+                    at: URL(fileURLWithPath: arguments[1]), securityPolicy: securityPolicy
                 )
                 stderrWrite("[NetworkISPRMCP] Copied \(count) flows to the encrypted database.\n")
                 return

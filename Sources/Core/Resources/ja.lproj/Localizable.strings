@@ -279,6 +279,12 @@
 "Decrypt TLS traffic" = "TLS通信の復号";
 "Manage certificates" = "証明書管理";
 "Export traffic data" = "通信データの出力";
+"Encrypted flow database" = "HTTPフローの暗号化";
+"Save encrypted flow database copy" = "暗号化DBのコピーを保存";
+"Save a separate encrypted copy of the HTTP flows. The original database stays selected." = "HTTPフローを別の暗号化DBに保存します。アプリでは引き続き元のDBを使用します。";
+"Requires a signed build with a shared Keychain access group and NETWORKISPR_FLOW_KEYCHAIN_GROUP set at launch." = "共有キーチェーンのアクセス権を持つ署名済みビルドと、起動時の NETWORKISPR_FLOW_KEYCHAIN_GROUP の指定が必要です。";
+"Creating encrypted copy" = "暗号化コピーを作成中";
+"Encrypted copy saved with %@ HTTP flows." = "HTTPフロー %@ 件を暗号化コピーに保存しました。";
 "Delete traffic data" = "通信データの削除";
 "Manage audit log" = "監査ログ管理";
 "Generate test evidence" = "検証用データ生成";
