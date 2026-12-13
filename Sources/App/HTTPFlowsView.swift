@@ -50,7 +50,8 @@ struct HTTPFlowsView: View {
             pinningSheet
         }
         .sheet(isPresented: $showRetentionSheet) {
-            FlowRetentionSheet(model: model, suggestedDays: model.flowDBStats?.retentionDays ?? FlowDatabase.defaultRetentionDays)
+            FlowRetentionSheet(model: model, suggestedDays: model.flowDBStats?.retentionDays ?? FlowDatabase.defaultRetentionDays,
+                               automaticCleanup: model.flowDBStats?.automaticRetentionCleanup ?? false)
         }
         .task {
             await model.refreshFlows()
@@ -537,15 +538,18 @@ private struct FlowRetentionSheet: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var retentionDays: String
+    @State private var automaticCleanup: Bool
+    @State private var isConfirmingAutomaticCleanup = false
     @State private var preview: FlowRetentionPreview?
     @State private var isWorking = false
     @State private var isConfirming = false
     @State private var resultMessage: String?
     @State private var failureMessage: String?
 
-    init(model: AppModel, suggestedDays: Int) {
+    init(model: AppModel, suggestedDays: Int, automaticCleanup: Bool) {
         self.model = model
         _retentionDays = State(initialValue: String(suggestedDays))
+        _automaticCleanup = State(initialValue: automaticCleanup)
     }
 
     var body: some View {
@@ -561,6 +565,20 @@ private struct FlowRetentionSheet: View {
                     resultMessage = nil
                     failureMessage = nil
                 }
+            HStack {
+                Toggle("期限切れフローを自動整理", isOn: $automaticCleanup)
+                Spacer()
+                Button("保持設定を保存") {
+                    if automaticCleanup { isConfirmingAutomaticCleanup = true }
+                    else { saveSettings() }
+                }
+                .disabled(validatedDays == nil || !settingsHaveChanged)
+            }
+            .disabled(isWorking)
+            Text("自動整理は、新しいHTTPフローを受信したときに、削除ポリシーが許可していれば24時間に一度まで実行します。")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Divider()
             if let preview {
                 Text(verbatim: summary(for: preview))
             }
@@ -580,6 +598,12 @@ private struct FlowRetentionSheet: View {
         }
         .padding(24)
         .frame(minWidth: 470)
+        .confirmationDialog("自動整理の設定を保存しますか？", isPresented: $isConfirmingAutomaticCleanup, titleVisibility: .visible) {
+            Button("自動整理の設定を保存", role: .destructive) { saveSettings() }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text(verbatim: model.localization.format("%@日より古いHTTPフローが自動整理の対象になります。", String(validatedDays ?? 0)))
+        }
         .alert(model.localization.text("期限切れフローを削除しますか？"), isPresented: $isConfirming, presenting: preview) { selection in
             Button("期限切れフローを削除", role: .destructive) { prune(selection) }
             Button("キャンセル", role: .cancel) {}
@@ -598,6 +622,28 @@ private struct FlowRetentionSheet: View {
         model.localization.format("%@より前のフロー：%@件",
                                   preview.cutoff.formatted(.dateTime.locale(model.localization.locale)),
                                   String(preview.count))
+    }
+
+    private var settingsHaveChanged: Bool {
+        validatedDays != model.flowDBStats?.retentionDays || automaticCleanup != model.flowDBStats?.automaticRetentionCleanup
+    }
+
+    private func saveSettings() {
+        guard let days = validatedDays, !isWorking else { return }
+        let cleanup = automaticCleanup
+        isWorking = true
+        preview = nil
+        resultMessage = nil
+        failureMessage = nil
+        Task {
+            defer { isWorking = false }
+            do {
+                try await model.saveFlowRetention(days: days, automaticCleanup: cleanup)
+                resultMessage = model.localization.text("保持設定を保存しました。")
+            } catch {
+                failureMessage = error.localizedDescription
+            }
+        }
     }
 
     private func loadPreview() {

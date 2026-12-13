@@ -482,6 +482,7 @@ public actor MitmproxyService {
     private var readerTask: Task<Void, Never>?
     private var currentConfig: MitmproxyConfig = MitmproxyConfig()
     private var capturedCount = 0
+    private var lastRetentionCheck: Date?
     private var lastError: String?
 
     public init(
@@ -626,11 +627,24 @@ public actor MitmproxyService {
         process = nil
     }
 
+    private func applyRetentionIfNeeded(now: Date = Date()) async {
+        if let lastRetentionCheck, now.timeIntervalSince(lastRetentionCheck) < 60 { return }
+        lastRetentionCheck = now
+        do {
+            try await database.runAutomaticRetentionIfDue(now: now)
+        } catch is CancellationError {
+            return
+        } catch {
+            lastError = Localization.current.text("HTTPフローの自動整理を実行できませんでした。")
+        }
+    }
+
     public func ingestLine(_ line: String) async {
         guard let event = MitmproxyEventParser.parseLine(line) else { return }
         do {
             switch event {
             case .flow(let flow):
+                await applyRetentionIfNeeded()
                 var merged = flow
                 if let existing = try await database.fetchFlow(id: flow.id), !existing.webSocketFrames.isEmpty {
                     merged = HTTPFlow(

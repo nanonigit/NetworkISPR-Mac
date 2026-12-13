@@ -998,6 +998,31 @@ public actor SecurityPolicyEngine {
         }
     }
 
+    func authorizeFlowRetentionConfiguration() async throws {
+        try await authorizePolicyChange()
+        try Task.checkCancellation()
+        try require(.deleteTrafficData, scope: "HTTP flow retention configuration")
+    }
+
+    func allowsAutomaticFlowRetention(now: Date) throws -> Bool {
+        try withLockedState {
+            try ensureConfigurationWritable()
+            guard state.disposition(for: .deleteTrafficData) == .allow else { return false }
+            if state.auditLoggingEnabled {
+                var updated = state
+                Self.appendAuditEvent(
+                    SecurityPolicyAuditEvent(timestamp: now, kind: .operationEvaluated, operation: .deleteTrafficData,
+                                             scope: "automatic HTTP flow retention", profile: updated.activeProfile,
+                                             disposition: .allow, outcome: .allowed),
+                    to: &updated
+                )
+                try persist(updated)
+                state = updated
+            }
+            return true
+        }
+    }
+
     public func setMCPAuditRetentionDays(_ days: Int?) async throws {
         if let days, !(1...3650).contains(days) { throw POSIXError(.EINVAL) }
         try await authorizePolicyChange()

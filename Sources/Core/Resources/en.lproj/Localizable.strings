@@ -398,3 +398,12 @@
 "%@より前のフロー：%@件" = "Flows before %@: %@";
 "期限切れフローを%@件削除しました。" = "Deleted %@ expired flows.";
 "削除対象のフローが変わりました。件数を確認し直してください。" = "The number of expired flows changed. Preview them again.";
+
+"HTTPフローの自動整理を実行できませんでした。" = "Could not run automatic HTTP flow cleanup.";
+"期限切れフローを自動整理" = "Automatically remove expired flows";
+"保持設定を保存" = "Save retention settings";
+"自動整理は、新しいHTTPフローを受信したときに、削除ポリシーが許可していれば24時間に一度まで実行します。" = "When the deletion policy allows it, incoming HTTP flows trigger automatic cleanup at most once every 24 hours.";
+"自動整理の設定を保存しますか？" = "Save automatic cleanup settings?";
+"自動整理の設定を保存" = "Save automatic cleanup settings";
+"%@日より古いHTTPフローが自動整理の対象になります。" = "HTTP flows older than %@ days become eligible for automatic cleanup.";
+"保持設定を保存しました。" = "Retention settings saved.";

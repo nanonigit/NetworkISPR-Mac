@@ -35,7 +35,7 @@ In Security Settings → Audit, administrators can set the MCP retention period,
 
 Dashboard → Intercept and HTTP Flows share the same proxy start and stop controls. Regular mode uses a proxy configured on an authorized test device. Transparent mode requires a separately configured forwarding route. To reproduce the loopback HTTP/HTTPS/WebSocket and masked HAR smoke test, set `NETWORKISPR_SMOKE_MITMDUMP` to the installed mitmdump path and run `swift test --filter ProxyLoopbackSmokeTests`. Set `NETWORKISPR_SMOKE_NODE` to a Node.js executable to include an HTTP/2-only TLS origin. The test uses a temporary CA and SQLite database.
 
-HTTP Flows → Flow retention lets you preview the cutoff and count for a chosen retention period before confirming deletion. If the expired count changes, the app asks for a new preview.
+HTTP Flows → Flow retention lets you preview the cutoff and count for a chosen retention period before confirming deletion. If the expired count changes, the app asks for a new preview. Administrators can save retention days for the selected database and enable automatic cleanup. Cleanup is off by default. When the deletion policy permits it, incoming HTTP flows trigger cleanup at most once every 24 hours.
 
 ### Honest status & remaining verification (Batch B8)
 

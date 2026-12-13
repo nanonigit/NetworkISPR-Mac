@@ -579,6 +579,12 @@ final class AppModel {
         destination = .packets
     }
 
+    func saveFlowRetention(days: Int, automaticCleanup: Bool) async throws {
+        let (database, _) = try await ensureFlowServices()
+        try await database.setFlowRetention(days: days, automaticCleanup: automaticCleanup)
+        await refreshFlows()
+    }
+
     func previewExpiredFlows(retentionDays: Int) async throws -> FlowRetentionPreview {
         let (database, _) = try await ensureFlowServices()
         return try await database.previewExpiredFlows(retentionDays: retentionDays)

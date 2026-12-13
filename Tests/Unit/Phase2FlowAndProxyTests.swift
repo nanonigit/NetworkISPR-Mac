@@ -546,6 +546,75 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(Set(remaining.map(\.id)), ["fresh", "boundary"])
     }
 
+    func testSavedFlowRetentionIsScopedToItsDatabaseAndAutomaticCleanupRequiresAllow() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("flows.sqlite")
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        let db = try FlowDatabase(fileURL: url, securityPolicy: policy)
+        let other = try FlowDatabase(fileURL: directory.appendingPathComponent("other.sqlite"), securityPolicy: policy)
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+
+        let initial = try await db.flowRetentionSettings()
+        XCTAssertFalse(initial.automaticCleanup)
+        let approval = try await policy.grantApproval(
+            for: .deleteTrafficData, scope: "HTTP flow retention configuration",
+            expiresAt: Date().addingTimeInterval(60), oneShot: true
+        )
+        try await db.setFlowRetention(days: 7, automaticCleanup: true)
+        let reopened = try FlowDatabase(fileURL: url, securityPolicy: policy)
+        let saved = try await reopened.flowRetentionSettings()
+        let unrelated = try await other.flowRetentionSettings()
+        XCTAssertEqual(saved.days, 7)
+        XCTAssertTrue(saved.automaticCleanup)
+        XCTAssertFalse(unrelated.automaticCleanup)
+
+        let old = HTTPFlow(id: "old-auto", startedAt: now.addingTimeInterval(-9 * 86_400),
+                           method: "GET", scheme: "http", host: "test.example", port: 80, path: "/")
+        let boundary = HTTPFlow(id: "boundary", startedAt: now.addingTimeInterval(-7 * 86_400),
+                                method: "GET", scheme: "http", host: "test.example", port: 80, path: "/")
+        try await db.upsertBatch([old, boundary])
+        let preview = try await reopened.previewExpiredFlows(now: now)
+        XCTAssertEqual(preview.retentionDays, 7)
+        XCTAssertEqual(preview.count, 1)
+        let blocked = try await reopened.runAutomaticRetentionIfDue(now: now)
+        XCTAssertEqual(blocked, 0)
+        let savedPolicy = await policy.snapshot()
+        XCTAssertFalse(savedPolicy.approvals.contains { $0.id == approval.id })
+
+        try await policy.setDisposition(.allow, for: .deleteTrafficData, in: .secure)
+        let removed = try await reopened.runAutomaticRetentionIfDue(now: now)
+        XCTAssertEqual(removed, 1)
+        let remaining = try await db.fetchFlows()
+        XCTAssertEqual(remaining.map(\.id), ["boundary"])
+
+        try await db.upsert(old)
+        let sameDay = try await db.runAutomaticRetentionIfDue(now: now.addingTimeInterval(60))
+        XCTAssertEqual(sameDay, 0)
+        let nextDay = try await db.runAutomaticRetentionIfDue(now: now.addingTimeInterval(86_400))
+        XCTAssertEqual(nextDay, 2)
+        try await reopened.setFlowRetention(days: 7, automaticCleanup: false)
+        try await db.upsert(old)
+        let off = try await db.runAutomaticRetentionIfDue(now: now.addingTimeInterval(2 * 86_400))
+        XCTAssertEqual(off, 0)
+    }
+
+    func testProxyIngestionTriggersConfiguredRetentionAndKeepsNewFlow() async throws {
+        let policy = try await policyAllowing(.deleteTrafficData)
+        let database = try FlowDatabase(fileURL: nil, securityPolicy: policy)
+        try await database.setFlowRetention(days: 7, automaticCleanup: true)
+        let expired = HTTPFlow(id: "old", startedAt: Date().addingTimeInterval(-10 * 86_400),
+                               method: "GET", scheme: "https", host: "fixture.test", port: 443, path: "/old")
+        try await database.upsert(expired)
+
+        let service = MitmproxyService(database: database, securityPolicy: policy)
+        await service.ingestLine(#"{"type":"http_flow","flow_id":"new","host":"fixture.test","path":"/new","status_code":200}"#)
+        let remaining = try await database.fetchFlows()
+        XCTAssertEqual(remaining.map(\.id), ["new"])
+        let policyState = await policy.snapshot()
+        XCTAssertTrue(policyState.auditEvents.contains { $0.scope == "automatic HTTP flow retention" && $0.outcome == .allowed })
+    }
+
     func testRetentionPruningAskAndDenyPreserveExpiredFlows() async throws {
         let now = Date(timeIntervalSince1970: 1_750_000_000)
         let oldFlow = HTTPFlow(

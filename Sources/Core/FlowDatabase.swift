@@ -27,6 +27,11 @@ public enum FlowDatabaseError: Error, LocalizedError, Sendable {
     }
 }
 
+public struct FlowRetentionSettings: Sendable, Equatable {
+    public let days: Int
+    public let automaticCleanup: Bool
+}
+
 public struct FlowRetentionPreview: Sendable {
     public let retentionDays: Int
     public let cutoff: Date
@@ -71,19 +76,22 @@ public struct FlowDatabaseStats: Sendable, Equatable {
     public let databaseBytes: Int64
     public let maxBytes: Int64
     public let retentionDays: Int
+    public let automaticRetentionCleanup: Bool
 
-    public init(flowCount: Int, webSocketFrameCount: Int, databaseBytes: Int64, maxBytes: Int64, retentionDays: Int) {
+    public init(flowCount: Int, webSocketFrameCount: Int, databaseBytes: Int64, maxBytes: Int64, retentionDays: Int,
+                automaticRetentionCleanup: Bool = false) {
         self.flowCount = flowCount
         self.webSocketFrameCount = webSocketFrameCount
         self.databaseBytes = databaseBytes
         self.maxBytes = maxBytes
         self.retentionDays = retentionDays
+        self.automaticRetentionCleanup = automaticRetentionCleanup
     }
 }
 
 public actor FlowDatabase {
     public static let defaultRetentionDays = 30
-    private static let currentSchemaVersion: Int32 = 2
+    private static let currentSchemaVersion: Int32 = 3
     private static let transientDestructor = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     private final class ConnectionBox: @unchecked Sendable {
@@ -654,6 +662,91 @@ public actor FlowDatabase {
         }
     }
 
+    public func flowRetentionSettings() throws -> FlowRetentionSettings {
+        try readRetentionState().settings
+    }
+
+    public func setFlowRetention(days: Int, automaticCleanup: Bool) async throws {
+        guard (1...3650).contains(days) else { throw POSIXError(.EINVAL) }
+        try await securityPolicy.authorizeFlowRetentionConfiguration()
+        guard let db else { throw FlowDatabaseError.openFailed("Database is closed.") }
+        try applyWriteCapacity(to: db)
+        let sql = """
+        INSERT INTO flow_retention (id, days, automatic_cleanup, last_run)
+        VALUES (1, ?, ?, NULL)
+        ON CONFLICT(id) DO UPDATE SET days = excluded.days, automatic_cleanup = excluded.automatic_cleanup, last_run = NULL
+        WHERE flow_retention.days != excluded.days OR flow_retention.automatic_cleanup != excluded.automatic_cleanup;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int(stmt, 1, Int32(days))
+        sqlite3_bind_int(stmt, 2, automaticCleanup ? 1 : 0)
+        try Self.finishWrite(stmt, db: db)
+    }
+
+    @discardableResult
+    public func runAutomaticRetentionIfDue(now: Date = Date()) async throws -> Int {
+        guard try retentionIsDue(now), try await securityPolicy.allowsAutomaticFlowRetention(now: now), let db else { return 0 }
+        try Task.checkCancellation()
+        try Self.exec(db: db, sql: "BEGIN IMMEDIATE TRANSACTION;")
+        do {
+            let (settings, lastRun) = try readRetentionState()
+            guard settings.automaticCleanup, lastRun.map({ now.timeIntervalSince($0) >= 86_400 }) ?? true else {
+                try Self.exec(db: db, sql: "ROLLBACK;")
+                return 0
+            }
+            let cutoff = now.addingTimeInterval(-Double(settings.days) * 86_400)
+            let removed = try deleteExpired(before: cutoff)
+            var stmt: OpaquePointer?
+            let sql = "UPDATE flow_retention SET last_run = ? WHERE id = 1;"
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+                throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+            }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_double(stmt, 1, now.timeIntervalSince1970)
+            try Self.finishWrite(stmt, db: db)
+            try Self.exec(db: db, sql: "COMMIT;")
+            return removed
+        } catch {
+            try? Self.exec(db: db, sql: "ROLLBACK;")
+            throw error
+        }
+    }
+
+    private func retentionIsDue(_ now: Date) throws -> Bool {
+        let (settings, lastRun) = try readRetentionState()
+        return settings.automaticCleanup && (lastRun.map { now.timeIntervalSince($0) >= 86_400 } ?? true)
+    }
+
+    private func readRetentionState() throws -> (settings: FlowRetentionSettings, lastRun: Date?) {
+        let fallback = FlowRetentionSettings(days: retentionDays, automaticCleanup: false)
+        guard let db else { return (fallback, nil) }
+        var stmt: OpaquePointer?
+        let sql = "SELECT days, automatic_cleanup, last_run FROM flow_retention WHERE id = 1;"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(stmt) }
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW:
+            let days = Int(sqlite3_column_int(stmt, 0))
+            let enabled = sqlite3_column_int(stmt, 1)
+            guard (1...3650).contains(days), enabled == 0 || enabled == 1 else {
+                throw FlowDatabaseError.corruptRecord("Invalid HTTP flow retention settings.")
+            }
+            let lastRun = sqlite3_column_type(stmt, 2) == SQLITE_NULL
+                ? nil : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 2))
+            return (FlowRetentionSettings(days: days, automaticCleanup: enabled == 1), lastRun)
+        case SQLITE_DONE:
+            return (fallback, nil)
+        default:
+            throw FlowDatabaseError.stepFailed(Self.lastError(db))
+        }
+    }
+
     public func expiredFlowCount(now: Date = Date()) async throws -> Int {
         try await previewExpiredFlows(now: now).count
     }
@@ -661,7 +754,7 @@ public actor FlowDatabase {
     public func previewExpiredFlows(retentionDays days: Int? = nil, now: Date = Date()) async throws -> FlowRetentionPreview {
         if let days, !(1...3650).contains(days) { throw POSIXError(.EINVAL) }
         try await securityPolicy.require(.trafficAnalysis, scope: "HTTP flow retention preview")
-        let effectiveDays = days ?? retentionDays
+        let effectiveDays = try days ?? flowRetentionSettings().days
         let cutoff = now.addingTimeInterval(-Double(effectiveDays) * 86_400)
         return FlowRetentionPreview(retentionDays: effectiveDays, cutoff: cutoff,
                                     count: try countExpired(before: cutoff), databaseID: retentionPreviewID)
@@ -670,7 +763,8 @@ public actor FlowDatabase {
     @discardableResult
     public func pruneExpired(now: Date = Date()) async throws -> Int {
         try await securityPolicy.require(.deleteTrafficData, scope: "expired HTTP flow retention")
-        let cutoff = now.addingTimeInterval(-Double(retentionDays) * 86_400)
+        let days = try flowRetentionSettings().days
+        let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
         return try deleteExpired(before: cutoff)
     }
 
@@ -732,12 +826,14 @@ public actor FlowDatabase {
         let flowCount = try scalarInt(db: db, sql: "SELECT COUNT(*) FROM http_flows;")
         let frameCount = try scalarInt(db: db, sql: "SELECT COUNT(*) FROM websocket_frames;")
         let bytes = try currentDatabaseBytes(db: db)
+        let retention = try flowRetentionSettings()
         return FlowDatabaseStats(
             flowCount: flowCount,
             webSocketFrameCount: frameCount,
             databaseBytes: bytes,
             maxBytes: maxBytes,
-            retentionDays: retentionDays
+            retentionDays: retention.days,
+            automaticRetentionCleanup: retention.automaticCleanup
         )
     }
 
@@ -1009,6 +1105,16 @@ public actor FlowDatabase {
                     END;
                     """)
             }
+        }
+        if version < 3 {
+            try exec(db: db, sql: """
+                CREATE TABLE IF NOT EXISTS flow_retention (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    days INTEGER NOT NULL CHECK (days BETWEEN 1 AND 3650),
+                    automatic_cleanup INTEGER NOT NULL CHECK (automatic_cleanup IN (0, 1)),
+                    last_run REAL
+                );
+                """)
             try exec(db: db, sql: "PRAGMA user_version = \(currentSchemaVersion);")
         }
     }

@@ -69,11 +69,12 @@ struct NetworkISPRMCPMain {
             if arguments == ["--retention-preview"] || arguments == ["--prune-expired"] {
                 let db = try storage.open(securityPolicy: securityPolicy, createIfMissing: false)
                 if arguments == ["--retention-preview"] {
-                    let count = try await db.expiredFlowCount()
-                    stdoutWrite("Expired flows: \(count) (retention: \(storage.retentionDays) days)\n")
+                    let preview = try await db.previewExpiredFlows()
+                    stdoutWrite("Expired flows: \(preview.count) (retention: \(preview.retentionDays) days)\n")
                 } else {
+                    let days = try await db.flowRetentionSettings().days
                     let count = try await db.pruneExpired()
-                    stdoutWrite("Deleted expired flows: \(count) (retention: \(storage.retentionDays) days)\n")
+                    stdoutWrite("Deleted expired flows: \(count) (retention: \(days) days)\n")
                 }
                 return
             }
