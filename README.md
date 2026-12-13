@@ -37,7 +37,9 @@ Dashboard → Intercept and HTTP Flows share the same proxy start and stop contr
 
 HTTP Flows → Flow retention lets you preview the cutoff and count for a chosen retention period before confirming deletion. If the expired count changes, the app asks for a new preview. Administrators can save retention days for the selected database and enable automatic cleanup. Cleanup is off by default. When the deletion policy permits it, incoming HTTP flows trigger cleanup at most once every 24 hours.
 
-The Ollama smoke test lists installed models and runs a short synthetic prompt against a local-only server. Set `NETWORKISPR_SMOKE_OLLAMA_PORT` to its loopback port and run `swift test --filter testInstalledOllamaListsAndRunsQuantizedModel`. The test uses `qwen3:4b` by default.
+In **AI & Baseline**, the Mac app displays Ollama responses from a loopback server as text arrives. Stopping or losing the connection discards the draft and restores any previous completed report. Other providers and non-loopback endpoints return the response when complete.
+
+The Ollama smoke test lists installed models and streams a short answer to a synthetic prompt from a local-only server. Set `NETWORKISPR_SMOKE_OLLAMA_PORT` to its loopback port and run `swift test --filter testInstalledOllamaListsAndRunsQuantizedModel`. The test uses `qwen3:4b` by default.
 
 AI requests do not follow redirects. Automatic retries are limited to connection setup failures and HTTP 429 or 503. The security policy is checked again before each retry. A timeout or cancellation ends the request. The AI analysis screen includes a Stop control while it waits for the response.
 

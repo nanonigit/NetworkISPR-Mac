@@ -20,6 +20,7 @@ struct AIBaselineView: View {
     @State private var lastUsage: AIUsageEstimate?
     @State private var localModels: [String] = []
     @State private var aiTask: Task<Void, Never>?
+    @State private var aiDraft = ""
     @State private var aiIsStopping = false
     @State private var aiWasCancelled = false
 
@@ -245,7 +246,7 @@ struct AIBaselineView: View {
 
                 Spacer()
 
-                if !reportText.isEmpty {
+                if !reportText.isEmpty && aiDraft.isEmpty {
                     Button("レポートをコピー") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(reportText, forType: .string)
@@ -262,13 +263,14 @@ struct AIBaselineView: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
 
-            if let usage = lastUsage {
+            if let usage = lastUsage, aiDraft.isEmpty {
                 Text(String(format: "推定使用量: 入力 %d tok / 出力 %d tok · 概算料金: $%.5f", usage.promptTokens, usage.completionTokens, usage.estimatedUSD))
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            if !reportText.isEmpty {
-                TextEditor(text: .constant(reportText))
+            let visibleReport = aiDraft.isEmpty ? reportText : aiDraft
+            if !visibleReport.isEmpty {
+                TextEditor(text: .constant(visibleReport))
                     .font(.caption.monospaced())
                     .frame(minHeight: 260)
                     .border(.quaternary)
@@ -296,9 +298,13 @@ struct AIBaselineView: View {
             defer {
                 aiTask = nil
                 aiIsStopping = false
+                aiDraft = ""
             }
             do {
-                let result = try await model.runAIAnalysis(question: question, baselineReport: baselineReport)
+                let result = try await model.runAIAnalysis(question: question, baselineReport: baselineReport) { chunk in
+                    guard !Task.isCancelled else { return }
+                    aiDraft.append(chunk)
+                }
                 try Task.checkCancellation()
                 reportText = result.text
                 lastUsage = result.usage

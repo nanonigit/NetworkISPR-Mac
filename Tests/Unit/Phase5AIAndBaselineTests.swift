@@ -31,6 +31,33 @@ private actor MockAITransport: HTTPTransport {
     func count() -> Int { requestCount }
 }
 
+private actor StreamingAITransport: HTTPLineStreamingTransport {
+    let lines: [String]
+    private(set) var requests: [HTTPExecutionRequest] = []
+
+    init(_ lines: [String]) {
+        self.lines = lines
+    }
+
+    func send(_ request: HTTPExecutionRequest) async throws -> HTTPExecutionResponse {
+        XCTFail("Expected streaming transport")
+        throw URLError(.badServerResponse)
+    }
+
+    func streamLines(
+        _ request: HTTPExecutionRequest,
+        validateStatus: @Sendable (Int) throws -> Void,
+        receive: @Sendable (Data) async throws -> Bool
+    ) async throws {
+        requests.append(request)
+        try validateStatus(200)
+        for line in lines {
+            let shouldContinue = try await receive(Data(line.utf8))
+            guard shouldContinue else { return }
+        }
+    }
+}
+
 private actor ScriptedAITransport: HTTPTransport {
     private let respond: @Sendable (Int) async throws -> HTTPExecutionResponse
     private(set) var count = 0
@@ -170,6 +197,73 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertEqual(payload["think"] as? Bool, false)
     }
 
+    @MainActor
+    func testOllamaStreamsOnlyReportTextAndStopsAtDone() async throws {
+        let transport = StreamingAITransport([
+            #"{"message":{"thinking":"private","content":""},"done":false}"#,
+            #"{"message":{"content":"通信"},"done":false}"#,
+            #"{"message":{"content":"レポート"},"done":true}"#,
+            #"{"message":{"content":"unexpected"},"done":false}"#
+        ])
+        let policy = SecurityPolicyEngine(fileURL: nil)
+        let client = AIClient(transport: transport, secretStore: InMemorySecretStore(), securityPolicy: policy)
+        var chunks: [String] = []
+        let result = try await client.complete(systemPrompt: "", userPrompt: "trial", config: AIProviderConfig()) {
+            chunks.append($0)
+        }
+        XCTAssertEqual(chunks, ["通信", "レポート"])
+        XCTAssertEqual(result.text, "通信レポート")
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 1)
+        let body = try XCTUnwrap(requests.first?.body)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(payload["stream"] as? Bool, true)
+        XCTAssertEqual(payload["think"] as? Bool, false)
+    }
+
+    @MainActor
+    func testCancelledOllamaStreamNeverReturnsReportOrResends() async throws {
+        let transport = StreamingAITransport([
+            #"{"message":{"content":"draft"},"done":false}"#,
+            #"{"message":{"content":"complete"},"done":true}"#
+        ])
+        let client = AIClient(transport: transport, secretStore: InMemorySecretStore(),
+                              securityPolicy: SecurityPolicyEngine(fileURL: nil))
+        var chunks: [String] = []
+        let task = Task {
+            try await client.complete(systemPrompt: "", userPrompt: "trial", config: AIProviderConfig()) {
+                chunks.append($0)
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        do {
+            _ = try await task.value
+            XCTFail("A cancelled stream must not return a final report")
+        } catch is CancellationError {}
+        XCTAssertEqual(chunks, ["draft"])
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 1)
+    }
+
+    @MainActor
+    func testOllamaStreamingErrorOrEOFLeavesOnlyDraftAndNeverResends() async throws {
+        for tail in [[], [#"{"error":"internal error"}"#], ["{ malformed"]] {
+            let transport = StreamingAITransport([#"{"message":{"content":"draft"},"done":false}"#] + tail)
+            let client = AIClient(transport: transport, secretStore: InMemorySecretStore(),
+                                  securityPolicy: SecurityPolicyEngine(fileURL: nil))
+            var chunks: [String] = []
+            do {
+                _ = try await client.complete(systemPrompt: "", userPrompt: "trial", config: AIProviderConfig()) {
+                    chunks.append($0)
+                }
+                XCTFail("An interrupted stream must not return a final report")
+            } catch AIProviderError.invalidResponse {}
+            XCTAssertEqual(chunks, ["draft"])
+            let requests = await transport.requests
+            XCTAssertEqual(requests.count, 1)
+        }
+    }
+
     func testAIRetriesTemporaryResponseAndRechecksPolicyBeforeResend() async throws {
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
         let transport = ScriptedAITransport { attempt in
@@ -267,6 +361,7 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertEqual(calls, 1)
     }
 
+    @MainActor
     func testInstalledOllamaListsAndRunsQuantizedModel() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let rawPort = environment["NETWORKISPR_SMOKE_OLLAMA_PORT"] else {
@@ -283,11 +378,13 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         let models = try await client.listLocalModels(config: config)
         XCTAssertTrue(models.contains(model))
         let started = ContinuousClock.now
+        var chunks: [String] = []
         let response = try await client.complete(
             systemPrompt: "",
             userPrompt: "What is 2+2? Give only the number.",
             config: config
-        )
+        ) { chunks.append($0) }
+        XCTAssertEqual(chunks.joined(), response.text)
         XCTAssertEqual(response.text.split(whereSeparator: \.isNewline).last?.trimmingCharacters(in: .whitespaces), "4")
         XCTAssertEqual(response.provider, .ollama)
         XCTAssertEqual(response.model, model)

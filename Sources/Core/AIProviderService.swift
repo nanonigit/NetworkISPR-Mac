@@ -191,6 +191,45 @@ public struct AICompletionResult: Sendable, Equatable {
     public let maskedBeforeSend: Bool
 }
 
+private struct OllamaStreamEvent: Decodable {
+    struct Message: Decodable {
+        let content: String?
+    }
+    let message: Message?
+    let done: Bool?
+    let error: String?
+}
+
+private actor OllamaStreamResponse {
+    private var text = ""
+    private var done = false
+
+    func receive(_ line: Data, onTextChunk: @MainActor @Sendable (String) -> Void) async throws -> Bool {
+        try Task.checkCancellation()
+        if line.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0D }) { return true }
+        guard let event = try? JSONDecoder().decode(OllamaStreamEvent.self, from: line) else {
+            throw AIProviderError.invalidResponse("Malformed Ollama stream event.")
+        }
+        guard event.error == nil else {
+            throw AIProviderError.invalidResponse("Ollama reported a streaming error.")
+        }
+        if let content = event.message?.content, !content.isEmpty {
+            text.append(content)
+            await onTextChunk(content)
+        }
+        done = event.done == true
+        return !done
+    }
+
+    func completedText() throws -> String {
+        try Task.checkCancellation()
+        guard done, !text.isEmpty else {
+            throw AIProviderError.invalidResponse("Ollama stream ended without a complete answer.")
+        }
+        return text
+    }
+}
+
 public actor AIClient {
     private let transport: HTTPTransport
     private let secretStore: SecretStore
@@ -209,7 +248,8 @@ public actor AIClient {
     public func complete(
         systemPrompt: String,
         userPrompt: String,
-        config: AIProviderConfig
+        config: AIProviderConfig,
+        onTextChunk: (@MainActor @Sendable (String) -> Void)? = nil
     ) async throws -> AICompletionResult {
         let (operation, scope, localEndpoint) = policyTarget(config)
         let approvalID = config.explicitSendApproved ? UUID().uuidString : nil
@@ -227,12 +267,35 @@ public actor AIClient {
         }
 
         let safeUserPrompt = config.maskSensitiveBeforeSend ? SensitiveDataMasker.maskText(userPrompt) : userPrompt
+        let streamingTransport = config.kind == .ollama && localEndpoint && onTextChunk != nil
+            ? transport as? HTTPLineStreamingTransport : nil
         let request = try buildRequest(
             config: config,
             apiKey: apiKey,
             systemPrompt: systemPrompt,
-            userPrompt: safeUserPrompt
+            userPrompt: safeUserPrompt,
+            stream: streamingTransport != nil
         )
+
+        if let streamingTransport, let onTextChunk {
+            let response = OllamaStreamResponse()
+            do {
+                try await streamingTransport.streamLines(request) { status in
+                    guard (200..<300).contains(status) else {
+                        throw AIProviderError.httpError(status, "")
+                    }
+                } receive: { line in
+                    try await response.receive(line, onTextChunk: onTextChunk)
+                }
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            }
+            let text = try await response.completedText()
+            let usage = AIUsageEstimate.estimate(kind: config.kind, promptText: systemPrompt + safeUserPrompt,
+                                                 completionText: text)
+            return AICompletionResult(provider: config.kind, model: config.model, text: text, usage: usage,
+                                      maskedBeforeSend: config.maskSensitiveBeforeSend)
+        }
 
         let retries = max(0, min(config.maxRetries, 3))
         var attempt = 0
@@ -356,7 +419,8 @@ public actor AIClient {
         config: AIProviderConfig,
         apiKey: String?,
         systemPrompt: String,
-        userPrompt: String
+        userPrompt: String,
+        stream: Bool
     ) throws -> HTTPExecutionRequest {
         let base = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         switch config.kind {
@@ -410,7 +474,7 @@ public actor AIClient {
             messages.append(["role": "user", "content": userPrompt])
             let payload: [String: Any] = [
                 "model": config.model,
-                "stream": false,
+                "stream": stream,
                 "think": false,
                 "messages": messages
             ]

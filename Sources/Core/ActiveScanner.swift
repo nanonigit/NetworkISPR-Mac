@@ -82,8 +82,17 @@ public struct ActiveScanSummary: Sendable, Equatable {
     public let findings: [ActiveScanFinding]
 }
 
+protocol HTTPLineStreamingTransport: HTTPTransport {
+    // Return false to close the stream after the final line.
+    func streamLines(
+        _ request: HTTPExecutionRequest,
+        validateStatus: @Sendable (Int) throws -> Void,
+        receive: @Sendable (Data) async throws -> Bool
+    ) async throws
+}
+
 /// URLSession transport that strictly disables automatic HTTP redirect following.
-public final class NoRedirectHTTPTransport: NSObject, HTTPTransport, URLSessionTaskDelegate, @unchecked Sendable {
+public final class NoRedirectHTTPTransport: NSObject, HTTPLineStreamingTransport, URLSessionTaskDelegate, @unchecked Sendable {
     private let timeoutSeconds: TimeInterval
 
     public init(timeoutSeconds: TimeInterval = 10) {
@@ -101,13 +110,10 @@ public final class NoRedirectHTTPTransport: NSObject, HTTPTransport, URLSessionT
         completionHandler(nil)
     }
 
-    public func send(_ request: HTTPExecutionRequest) async throws -> HTTPExecutionResponse {
+    private func makeRequest(_ request: HTTPExecutionRequest) throws -> URLRequest {
         guard let url = URL(string: request.urlString) else {
             throw HTTPTransportError.invalidURL(request.urlString)
         }
-        let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-
         var urlRequest = URLRequest(url: url, timeoutInterval: timeoutSeconds)
         urlRequest.httpMethod = request.method
         for header in request.headers {
@@ -116,6 +122,51 @@ public final class NoRedirectHTTPTransport: NSObject, HTTPTransport, URLSessionT
         if !request.body.isEmpty {
             urlRequest.httpBody = request.body
         }
+        return urlRequest
+    }
+
+    func streamLines(
+        _ request: HTTPExecutionRequest,
+        validateStatus: @Sendable (Int) throws -> Void,
+        receive: @Sendable (Data) async throws -> Bool
+    ) async throws {
+        try Task.checkCancellation()
+        let urlRequest = try makeRequest(request)
+        let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let (bytes, response) = try await session.bytes(for: urlRequest)
+        guard let http = response as? HTTPURLResponse else { throw HTTPTransportError.nonHTTPResponse }
+        try validateStatus(http.statusCode)
+
+        var line = Data()
+        var byteCount = 0
+        for try await byte in bytes {
+            byteCount += 1
+            guard byteCount <= 8 * 1024 * 1024, line.count <= 256 * 1024 else {
+                throw HTTPTransportError.streamLimitExceeded
+            }
+            if byte == 0x0A {
+                try Task.checkCancellation()
+                if !line.isEmpty {
+                    let shouldContinue = try await receive(line)
+                    guard shouldContinue else { return }
+                }
+                line.removeAll(keepingCapacity: true)
+            } else {
+                line.append(byte)
+            }
+        }
+        try Task.checkCancellation()
+        if !line.isEmpty {
+            guard line.count <= 256 * 1024 else { throw HTTPTransportError.streamLimitExceeded }
+            _ = try await receive(line)
+        }
+    }
+
+    public func send(_ request: HTTPExecutionRequest) async throws -> HTTPExecutionResponse {
+        let urlRequest = try makeRequest(request)
+        let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
         let start = Date()
         let (data, response) = try await session.data(for: urlRequest)
         let elapsedMs = Date().timeIntervalSince(start) * 1000.0

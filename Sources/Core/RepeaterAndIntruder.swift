@@ -52,12 +52,14 @@ public protocol HTTPTransport: Sendable {
 public enum HTTPTransportError: Error, LocalizedError, Sendable {
     case invalidURL(String)
     case nonHTTPResponse
+    case streamLimitExceeded
     case unauthorizedHost(expected: String, actual: String)
 
     public var errorDescription: String? {
         switch self {
         case .invalidURL(let url): return "Invalid URL: \(url)"
         case .nonHTTPResponse: return "Server did not return an HTTP response."
+        case .streamLimitExceeded: return "Streaming response exceeded the size limit."
         case .unauthorizedHost(let expected, let actual):
             return "Target host '\(actual)' does not match authorized scope '\(expected)'."
         }

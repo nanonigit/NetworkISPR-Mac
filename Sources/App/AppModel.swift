@@ -315,7 +315,11 @@ final class AppModel {
         return try await aiClient.listLocalModels(config: aiConfig)
     }
 
-    func runAIAnalysis(question: String, baselineReport: BaselineEvaluationReport?) async throws -> AICompletionResult {
+    func runAIAnalysis(
+        question: String,
+        baselineReport: BaselineEvaluationReport?,
+        onTextChunk: (@MainActor @Sendable (String) -> Void)? = nil
+    ) async throws -> AICompletionResult {
         try Task.checkCancellation()
         let configuration = aiConfig
         let selectedFlows = flows
@@ -327,7 +331,8 @@ final class AppModel {
         return try await aiClient.complete(
             systemPrompt: AITrafficReportGenerator.promptInjectionSafeSystemPrompt,
             userPrompt: prompt,
-            config: configuration
+            config: configuration,
+            onTextChunk: onTextChunk
         )
     }
 
