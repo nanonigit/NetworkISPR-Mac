@@ -348,3 +348,7 @@ Lazywebの「data retention preview delete confirmation」検索でConfluenceの
 ## 2026-12-13 HTTPフロー保持設定の保存と自動整理
 
 Lazywebの「delete after days settings」でAdobeの期限表示（screens:2e013c09eff504b0be02e9c3）とCake Equityの削除確認（screens:46c9f131c67c86f9996af692）を参照し、既存の保持画面に対象日数と設定保存の確認を表示した。関連64件とアプリビルド・plist・ローカル署名検証が成功。DBの再オープン後の保持、別DBへの不適用、Askでの保留、Allowでの整理、境界日の保持、24時間間隔、無効化、プロキシ受信を起点とする整理と新着フロー保存を合成データで確認した。日本語の実画面では自動整理の初期オフと、対象日数を示す保存確認を確認してキャンセルした。実データの削除とmacOS管理者認証による設定保存の受入が残る。
+
+## 2026-12-13 Ollama実接続とM2上の量子化モデル実測
+
+クラウド機能を無効化した一時的なループバックOllama 0.40.21にアプリ共通のAIClientから接続し、モデル一覧、合成プロンプトへの応答、ローカル操作のAllow記録を確認。クラウド送信をDenyにして試験した。Apple M2/16GB、qwen3:4b（Q4_K_M）、Ollama表示で3.2 GB・100% GPU、短い推論の1回の実測14.03秒。Ollamaへの要求は思考モードを無効にし、空のシステム指示は省略する。関連11件が通過。システム指示付きの試験は45秒の通信タイムアウトとなったため、実レポートの受入と長時間応答をTD-11に記録した。試験サーバーは終了した。 [OllamaローカルFAQ](https://docs.ollama.com/faq) [Chat API](https://docs.ollama.com/api/chat)

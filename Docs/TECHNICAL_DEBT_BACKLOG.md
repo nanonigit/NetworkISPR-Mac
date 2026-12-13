@@ -26,6 +26,7 @@
 | TD-08 | G06 | TLSハンドシェイク失敗（`bad_certificate` / `unknown_ca` 等）からの「TLS Pinning疑いホスト」自動抽出 | 完了 | `TLSPinningDetector`＋HTTP Flows画面の疑いホスト一覧シートを実装・テスト済み |
 | TD-09 | G05, G06 | PCAP（B1）↔ HTTP Flows（B2）の 5-tuple＋UTC時刻による相互リンク | 完了 | `TrafficCorrelator`＋HTTP Flows概要タブから該当Packetへのワンクリックジャンプを実装・テスト済み |
 | TD-10 | G05, G16 | PCAP 256MiB上限の「停止／リングバッファ上書き」モード切替 | 完了 | `PCAPStorageLimitMode`（`stopAtLimit` / `ringBufferOverwrite`）を `CaptureEngine`・Dashboard UIへ実装・テスト済み |
+| TD-11 | G10, G11, G12 | ローカルLLMの長時間応答・推論上限・解析レポートの計測 | 中 | 実Ollamaの短い推論は成功。システム指示付きの試験で45秒の通信タイムアウトを再現。応答上限・ストリーミングと実レポートによる計測が必要 |
 
 ## 3. Security Exit Criteria（B8を閉じる前に必須）
 

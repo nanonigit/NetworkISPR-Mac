@@ -150,6 +150,41 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         let result = try await chatClient.complete(systemPrompt: "sys", userPrompt: "hello", config: config)
         XCTAssertEqual(result.text, "Local summary")
         XCTAssertEqual(result.usage.estimatedUSD, 0)
+        let request = await chatTransport.capturedRequest()
+        let body = try XCTUnwrap(request?.body)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(payload["think"] as? Bool, false)
+    }
+
+    func testInstalledOllamaListsAndRunsQuantizedModel() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let rawPort = environment["NETWORKISPR_SMOKE_OLLAMA_PORT"] else {
+            throw XCTSkip("Set NETWORKISPR_SMOKE_OLLAMA_PORT to a local-only Ollama server.")
+        }
+        let port = try XCTUnwrap(UInt16(rawPort))
+        guard port > 0 else { throw URLError(.badURL) }
+        let model = environment["NETWORKISPR_SMOKE_OLLAMA_MODEL"] ?? "qwen3:4b"
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        try await policy.setDisposition(.deny, for: .cloudAITransmission, in: .secure)
+        let client = AIClient(secretStore: InMemorySecretStore(), securityPolicy: policy)
+        let config = AIProviderConfig(kind: .ollama, baseURL: "http://127.0.0.1:\(port)", model: model, maxRetries: 0)
+
+        let models = try await client.listLocalModels(config: config)
+        XCTAssertTrue(models.contains(model))
+        let started = ContinuousClock.now
+        let response = try await client.complete(
+            systemPrompt: "",
+            userPrompt: "What is 2+2? Give only the number.",
+            config: config
+        )
+        XCTAssertEqual(response.text.split(whereSeparator: \.isNewline).last?.trimmingCharacters(in: .whitespaces), "4")
+        XCTAssertEqual(response.provider, .ollama)
+        XCTAssertEqual(response.model, model)
+        XCTAssertEqual(response.usage.estimatedUSD, 0)
+        let audit = await policy.snapshot()
+        XCTAssertEqual(audit.auditEvents.filter { $0.operation == .localLLMUse && $0.outcome == .allowed }.count, 2)
+        XCTAssertFalse(audit.auditEvents.contains { $0.operation == .cloudAITransmission && $0.outcome == .allowed })
+        print("Installed Ollama completion elapsed: \(started.duration(to: .now))")
     }
 
     func testLocalProviderHostnameCannotMasqueradeAsLoopbackIPv4() async throws {

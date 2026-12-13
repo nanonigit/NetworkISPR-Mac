@@ -373,13 +373,16 @@ public actor AIClient {
 
         case .ollama:
             let headers = [HTTPHeader(name: "Content-Type", value: "application/json")]
+            var messages: [[String: String]] = []
+            if !systemPrompt.isEmpty {
+                messages.append(["role": "system", "content": systemPrompt])
+            }
+            messages.append(["role": "user", "content": userPrompt])
             let payload: [String: Any] = [
                 "model": config.model,
                 "stream": false,
-                "messages": [
-                    ["role": "system", "content": systemPrompt],
-                    ["role": "user", "content": userPrompt]
-                ]
+                "think": false,
+                "messages": messages
             ]
             let body = try JSONSerialization.data(withJSONObject: payload)
             return HTTPExecutionRequest(method: "POST", urlString: "\(base)/api/chat", headers: headers, body: body)
