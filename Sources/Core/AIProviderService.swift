@@ -197,7 +197,7 @@ public actor AIClient {
     private let securityPolicy: SecurityPolicyEngine
 
     public init(
-        transport: HTTPTransport = URLSessionHTTPTransport(timeoutSeconds: 45),
+        transport: HTTPTransport = NoRedirectHTTPTransport(timeoutSeconds: 45),
         secretStore: SecretStore = KeychainSecretStore(),
         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) {
@@ -212,20 +212,9 @@ public actor AIClient {
         config: AIProviderConfig
     ) async throws -> AICompletionResult {
         let (operation, scope, localEndpoint) = policyTarget(config)
-        do {
-            try await securityPolicy.require(
-                operation,
-                scope: scope,
-                now: Date(),
-                operationApproved: config.explicitSendApproved,
-                approvalID: config.explicitSendApproved ? UUID().uuidString : nil
-            )
-        } catch SecurityPolicyError.approvalRequired {
-            if !localEndpoint && !config.explicitSendApproved {
-                throw AIProviderError.approvalRequired
-            }
-            throw SecurityPolicyError.approvalRequired(operation: operation, scope: scope)
-        }
+        let approvalID = config.explicitSendApproved ? UUID().uuidString : nil
+        try await authorizeCompletion(operation, scope: scope, localEndpoint: localEndpoint,
+                                      explicitlyApproved: config.explicitSendApproved, approvalID: approvalID)
 
         let apiKey: String?
         if localEndpoint {
@@ -245,35 +234,76 @@ public actor AIClient {
             userPrompt: safeUserPrompt
         )
 
-        var lastError: Error?
-        for attempt in 0...config.maxRetries {
-            do {
-                let response = try await transport.send(request)
-                guard (200..<300).contains(response.statusCode) else {
-                    let snippet = String(response.bodyPreview.prefix(200))
-                    throw AIProviderError.httpError(response.statusCode, snippet)
-                }
-                let text = try extractText(kind: config.kind, data: response.body)
-                let usage = AIUsageEstimate.estimate(
-                    kind: config.kind,
-                    promptText: systemPrompt + safeUserPrompt,
-                    completionText: text
-                )
-                return AICompletionResult(
-                    provider: config.kind,
-                    model: config.model,
-                    text: text,
-                    usage: usage,
-                    maskedBeforeSend: config.maskSensitiveBeforeSend
-                )
-            } catch {
-                lastError = error
-                if attempt < config.maxRetries {
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                }
+        let retries = max(0, min(config.maxRetries, 3))
+        var attempt = 0
+        while true {
+            try Task.checkCancellation()
+            if attempt > 0 {
+                try await authorizeCompletion(operation, scope: scope, localEndpoint: localEndpoint,
+                                              explicitlyApproved: config.explicitSendApproved, approvalID: approvalID)
+                try Task.checkCancellation()
             }
+
+            let response: HTTPExecutionResponse
+            do {
+                response = try await transport.send(request)
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                guard attempt < retries, let error = error as? URLError,
+                      [.cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains(error.code) else { throw error }
+                try await Task.sleep(for: .milliseconds(250))
+                attempt += 1
+                continue
+            }
+            try Task.checkCancellation()
+            guard (200..<300).contains(response.statusCode) else {
+                if attempt < retries, let delay = Self.retryDelay(for: response) {
+                    try await Task.sleep(for: delay)
+                    attempt += 1
+                    continue
+                }
+                throw AIProviderError.httpError(response.statusCode, String(response.bodyPreview.prefix(200)))
+            }
+            let text = try extractText(kind: config.kind, data: response.body)
+            let usage = AIUsageEstimate.estimate(
+                kind: config.kind,
+                promptText: systemPrompt + safeUserPrompt,
+                completionText: text
+            )
+            return AICompletionResult(provider: config.kind, model: config.model, text: text, usage: usage,
+                                      maskedBeforeSend: config.maskSensitiveBeforeSend)
         }
-        throw lastError ?? AIProviderError.invalidResponse("Unknown error")
+    }
+
+    private func authorizeCompletion(_ operation: SecurityOperation, scope: String, localEndpoint: Bool,
+                                     explicitlyApproved: Bool, approvalID: String?) async throws {
+        try Task.checkCancellation()
+        do {
+            try await securityPolicy.require(
+                operation,
+                scope: scope,
+                now: Date(),
+                operationApproved: explicitlyApproved,
+                approvalID: approvalID
+            )
+        } catch SecurityPolicyError.approvalRequired {
+            if !localEndpoint && !explicitlyApproved {
+                throw AIProviderError.approvalRequired
+            }
+            throw SecurityPolicyError.approvalRequired(operation: operation, scope: scope)
+        }
+    }
+
+    private static func retryDelay(for response: HTTPExecutionResponse) -> Duration? {
+        guard response.statusCode == 429 || response.statusCode == 503 else { return nil }
+        guard let header = response.headers.first(where: { $0.name.caseInsensitiveCompare("Retry-After") == .orderedSame }) else {
+            return .milliseconds(250)
+        }
+        guard let seconds = Int(header.value.trimmingCharacters(in: .whitespaces)),
+              (0...30).contains(seconds) else { return nil }
+        return .seconds(seconds)
     }
 
     public func listLocalModels(config: AIProviderConfig) async throws -> [String] {

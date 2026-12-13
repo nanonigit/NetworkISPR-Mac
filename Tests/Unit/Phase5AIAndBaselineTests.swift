@@ -31,6 +31,20 @@ private actor MockAITransport: HTTPTransport {
     func count() -> Int { requestCount }
 }
 
+private actor ScriptedAITransport: HTTPTransport {
+    private let respond: @Sendable (Int) async throws -> HTTPExecutionResponse
+    private(set) var count = 0
+
+    init(respond: @escaping @Sendable (Int) async throws -> HTTPExecutionResponse) {
+        self.respond = respond
+    }
+
+    func send(_ request: HTTPExecutionRequest) async throws -> HTTPExecutionResponse {
+        count += 1
+        return try await respond(count)
+    }
+}
+
 final class Phase5AIAndBaselineTests: XCTestCase {
     func testExplicitRelearningPreservesEarlierProfilesAcrossReopening() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -154,6 +168,79 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         let body = try XCTUnwrap(request?.body)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         XCTAssertEqual(payload["think"] as? Bool, false)
+    }
+
+    func testAIRetriesTemporaryResponseAndRechecksPolicyBeforeResend() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        let transport = ScriptedAITransport { attempt in
+            if attempt == 1 {
+                return HTTPExecutionResponse(statusCode: 503, headers: [HTTPHeader(name: "Retry-After", value: "0")],
+                                             body: Data(), durationMs: 0)
+            }
+            return HTTPExecutionResponse(statusCode: 200, headers: [],
+                                         body: Data(#"{"message":{"content":"ok"}}"#.utf8), durationMs: 0)
+        }
+        let client = AIClient(transport: transport, secretStore: InMemorySecretStore(), securityPolicy: policy)
+        let result = try await client.complete(systemPrompt: "", userPrompt: "fixture", config: AIProviderConfig())
+        XCTAssertEqual(result.text, "ok")
+        let calls = await transport.count
+        XCTAssertEqual(calls, 2)
+        let audit = await policy.snapshot()
+        XCTAssertEqual(audit.auditEvents.filter { $0.operation == .localLLMUse && $0.outcome == .allowed }.count, 2)
+
+        let revoked = ScriptedAITransport { _ in
+            try await policy.setDisposition(.deny, for: .localLLMUse, in: .secure)
+            return HTTPExecutionResponse(statusCode: 503, headers: [], body: Data(), durationMs: 0)
+        }
+        let revokedClient = AIClient(transport: revoked, secretStore: InMemorySecretStore(), securityPolicy: policy)
+        do {
+            _ = try await revokedClient.complete(systemPrompt: "", userPrompt: "fixture", config: AIProviderConfig())
+            XCTFail("A new Deny must prevent a retry.")
+        } catch SecurityPolicyError.operationDenied {}
+        let deniedCalls = await revoked.count
+        XCTAssertEqual(deniedCalls, 1)
+    }
+
+    func testAIDoesNotRetryRedirectsAuthenticationOrLongProviderWaits() async throws {
+        for (status, headers) in [
+            (307, [HTTPHeader(name: "Location", value: "http://127.0.0.1:19999")]),
+            (401, []),
+            (429, [HTTPHeader(name: "Retry-After", value: "120")]),
+            (429, [HTTPHeader(name: "Retry-After", value: "Fri, 01 Jan 2027 00:00:00 GMT")])
+        ] {
+            let transport = ScriptedAITransport { _ in
+                HTTPExecutionResponse(statusCode: status, headers: headers, body: Data(), durationMs: 0)
+            }
+            let client = AIClient(transport: transport, secretStore: InMemorySecretStore(),
+                                  securityPolicy: SecurityPolicyEngine(fileURL: nil))
+            do {
+                _ = try await client.complete(systemPrompt: "", userPrompt: "fixture", config: AIProviderConfig(maxRetries: 3))
+                XCTFail("Expected HTTP \(status).")
+            } catch AIProviderError.httpError(let received, _) {
+                XCTAssertEqual(received, status)
+            }
+            let calls = await transport.count
+            XCTAssertEqual(calls, 1)
+        }
+    }
+
+    func testAIDoesNotResendTimedOutOrCancelledRequests() async throws {
+        for code: URLError.Code in [.timedOut, .cancelled] {
+            let transport = ScriptedAITransport { _ in throw URLError(code) }
+            let client = AIClient(transport: transport, secretStore: InMemorySecretStore(),
+                                  securityPolicy: SecurityPolicyEngine(fileURL: nil))
+            do {
+                _ = try await client.complete(systemPrompt: "", userPrompt: "fixture", config: AIProviderConfig(maxRetries: 3))
+                XCTFail("Expected the transport error.")
+            } catch is CancellationError {
+                XCTAssertEqual(code, .cancelled)
+            } catch let error as URLError {
+                XCTAssertEqual(code, .timedOut)
+                XCTAssertEqual(error.code, code)
+            }
+            let calls = await transport.count
+            XCTAssertEqual(calls, 1)
+        }
     }
 
     func testInstalledOllamaListsAndRunsQuantizedModel() async throws {
