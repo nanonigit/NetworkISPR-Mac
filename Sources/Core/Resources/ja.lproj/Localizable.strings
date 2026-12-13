@@ -271,6 +271,9 @@
 "Change network configuration" = "ネットワーク設定の変更";
 "Start or maintain network sharing" = "ネットワーク共有の開始・維持";
 "Install privileged helper" = "特権ヘルパーの導入";
+"Use registered privileged helper" = "登録済みの特権ヘルパーを使用";
+"Approve use of the registered privileged helper for %@ in Security Settings." = "「セキュリティ設定」で、%@ での登録済み特権ヘルパーの使用を承認してください。";
+"Security Settings deny use of the registered privileged helper for %@." = "「セキュリティ設定」で、%@ での登録済み特権ヘルパーの使用が拒否されています。";
 "Capture packets" = "パケット取得";
 "Analyze traffic" = "通信解析";
 "Decrypt TLS traffic" = "TLS通信の復号";

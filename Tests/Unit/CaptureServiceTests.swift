@@ -76,12 +76,65 @@ final class CaptureServiceTests: XCTestCase {
     }
     func testEnabledHelperIsSelectedAndFailureDoesNotDowngrade() async throws {
         let local = RoutingBackend(), helper = RoutingBackend(failure: true)
-        let service = CaptureService(local: local, helper: helper, registration: { .enabled })
+        let policy = try await policyAllowingHelper()
+        let service = CaptureService(local: local, helper: helper, registration: { .enabled }, securityPolicy: policy)
         do { try await service.start(interface: "lo0", directory: directory, authorized: true); XCTFail() }
         catch { XCTAssertEqual(error as? HelperClientError, .invalidReply) }
         let localStarts = await local.starts, helperStarts = await helper.starts
         XCTAssertEqual(localStarts, 0); XCTAssertEqual(helperStarts, 1)
         try await service.stop()
+    }
+
+    func testHelperApprovalIsRequiredAndGroupedWithCaptureApproval() async throws {
+        let local = RoutingBackend(), helper = RoutingBackend()
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: CaptureServicePolicyAuthorizer())
+        let service = CaptureService(local: local, helper: helper, registration: { .enabled }, securityPolicy: policy)
+        let interface = "en7"
+        let expiry = Date().addingTimeInterval(60)
+        try await policy.setDisposition(.ask, for: .packetCapture, in: .secure)
+        let captureApproval = try await policy.grantApproval(
+            for: .packetCapture, scope: interface, expiresAt: expiry, oneShot: true
+        )
+
+        do {
+            try await service.start(interface: interface, directory: directory, authorized: true)
+            XCTFail("A registered helper still needs policy approval.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .usePrivilegedHelper, scope: interface))
+        }
+        let afterAsk = await policy.snapshot()
+        XCTAssertTrue(afterAsk.approvals.contains { $0.id == captureApproval.id })
+        let startsBeforeApproval = await helper.starts
+        XCTAssertEqual(startsBeforeApproval, 0)
+
+        let helperApproval = try await policy.grantApproval(
+            for: .usePrivilegedHelper, scope: interface, expiresAt: expiry, oneShot: true
+        )
+        try await policy.setDisposition(.deny, for: .usePrivilegedHelper, in: .secure)
+        do {
+            try await service.start(interface: interface, directory: directory, authorized: true)
+            XCTFail("Deny must override a helper approval.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .usePrivilegedHelper, scope: interface))
+        }
+        let afterDeny = await policy.snapshot()
+        XCTAssertTrue(afterDeny.approvals.contains { $0.id == captureApproval.id })
+        XCTAssertTrue(afterDeny.approvals.contains { $0.id == helperApproval.id })
+        let startsAfterDeny = await helper.starts
+        XCTAssertEqual(startsAfterDeny, 0)
+
+        try await policy.setDisposition(.ask, for: .usePrivilegedHelper, in: .secure)
+        try await service.start(interface: interface, directory: directory, authorized: true)
+        let afterStart = await policy.snapshot()
+        XCTAssertTrue(afterStart.approvals.isEmpty)
+        let localStarts = await local.starts, helperStarts = await helper.starts
+        XCTAssertEqual(localStarts, 0)
+        XCTAssertEqual(helperStarts, 1)
+
+        try await policy.setDisposition(.deny, for: .usePrivilegedHelper, in: .secure)
+        try await service.stop()
+        let status = await service.status()
+        XCTAssertFalse(status.isRunning)
     }
     func testNoPermissionContactsNeitherBackend() async {
         let local = RoutingBackend(), helper = RoutingBackend()
@@ -160,7 +213,8 @@ final class CaptureServiceTests: XCTestCase {
     func testStoppingPendingStartJoinsCleanupAndDoesNotResurrectCapture() async throws {
         let entered = expectation(description: "start entered")
         let local = RoutingBackend(), helper = RoutingBackend(gate: HelperRPCReply(), entered: entered)
-        let service = CaptureService(local: local, helper: helper, registration: { .enabled })
+        let policy = try await policyAllowingHelper()
+        let service = CaptureService(local: local, helper: helper, registration: { .enabled }, securityPolicy: policy)
         let destination = directory
         let start = Task { try await service.start(interface: "lo0", directory: destination, authorized: true) }
         await fulfillment(of: [entered], timeout: 2)
@@ -170,5 +224,11 @@ final class CaptureServiceTests: XCTestCase {
         do { try await start.value; XCTFail() } catch {}
         let status = await service.status()
         XCTAssertFalse(status.isRunning)
+    }
+
+    private func policyAllowingHelper() async throws -> SecurityPolicyEngine {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: CaptureServicePolicyAuthorizer())
+        try await policy.setDisposition(.allow, for: .usePrivilegedHelper, in: .secure)
+        return policy
     }
 }

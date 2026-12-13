@@ -668,7 +668,8 @@ private enum SecurityRuleGroup: String, CaseIterable, Identifiable {
     var operations: [SecurityOperation] {
         switch self {
         case .accessAndNetwork:
-            [.authenticateAndAuthorize, .selectNetworkInterface, .networkConfiguration, .networkSharing, .installPrivilegedHelper]
+            [.authenticateAndAuthorize, .selectNetworkInterface, .networkConfiguration, .networkSharing,
+             .installPrivilegedHelper, .usePrivilegedHelper]
         case .captureAndData:
             [.packetCapture, .trafficAnalysis, .tlsDecryption, .manageCertificates, .exportTrafficData, .deleteTrafficData, .generateTestEvidence]
         case .integrations:
@@ -697,6 +698,7 @@ private extension SecurityOperation {
         case .networkConfiguration: "Change network configuration"
         case .networkSharing: "Start or maintain network sharing"
         case .installPrivilegedHelper: "Install privileged helper"
+        case .usePrivilegedHelper: "Use registered privileged helper"
         case .packetCapture: "Capture packets"
         case .trafficAnalysis: "Analyze traffic"
         case .tlsDecryption: "Decrypt TLS traffic"
@@ -719,7 +721,7 @@ private extension SecurityOperation {
     var coverage: (titleKey: String, symbol: String, color: Color) {
         switch self {
         case .packetCapture, .tlsDecryption, .cloudAITransmission, .localLLMUse,
-             .mcpServerAccess, .externalMCPCall, .activeScan:
+             .mcpServerAccess, .externalMCPCall, .activeScan, .usePrivilegedHelper:
             ("Enforced in this build", "checkmark.circle", .green)
         case .networkSharing, .manageCertificates, .exportTrafficData, .deleteTrafficData, .manageAuditLog:
             ("Partially enforced", "circle.lefthalf.filled", .orange)

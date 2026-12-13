@@ -77,11 +77,6 @@ public actor CaptureService {
     public func start(interface: String, directory: URL, authorized: Bool) async throws {
         try Task.checkCancellation()
         guard authorized else { throw HelperCaptureError.permissionRequired }
-        try await securityPolicy.requireAll([
-            SecurityPolicyRequirement(.selectNetworkInterface, scope: interface),
-            SecurityPolicyRequirement(.packetCapture, scope: interface),
-            SecurityPolicyRequirement(.trafficAnalysis, scope: interface)
-        ])
         guard !starting, pendingStop == nil else { throw HelperClientError.busy }
         let token = UUID()
         generation = token
@@ -90,7 +85,19 @@ public actor CaptureService {
         guard !(await active.status()).isRunning else { throw HelperClientError.busy }
         guard generation == token else { throw CancellationError() }
         try Task.checkCancellation()
-        let chosen = registration() == .enabled ? helper : local
+        let usesHelper = registration() == .enabled
+        var requirements = [
+            SecurityPolicyRequirement(.selectNetworkInterface, scope: interface),
+            SecurityPolicyRequirement(.packetCapture, scope: interface),
+            SecurityPolicyRequirement(.trafficAnalysis, scope: interface)
+        ]
+        if usesHelper {
+            requirements.append(SecurityPolicyRequirement(.usePrivilegedHelper, scope: interface))
+        }
+        try await securityPolicy.requireAll(requirements)
+        guard generation == token else { throw CancellationError() }
+        try Task.checkCancellation()
+        let chosen = usesHelper ? helper : local
         active = chosen
         let operation = Task { try await chosen.start(interface: interface, directory: directory, authorized: true) }
         pendingStart = operation

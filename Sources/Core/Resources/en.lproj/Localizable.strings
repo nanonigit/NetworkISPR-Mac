@@ -271,6 +271,9 @@
 "Change network configuration" = "Change network configuration";
 "Start or maintain network sharing" = "Start or maintain network sharing";
 "Install privileged helper" = "Install privileged helper";
+"Use registered privileged helper" = "Use registered privileged helper";
+"Approve use of the registered privileged helper for %@ in Security Settings." = "Approve use of the registered privileged helper for %@ in Security Settings.";
+"Security Settings deny use of the registered privileged helper for %@." = "Security Settings deny use of the registered privileged helper for %@.";
 "Capture packets" = "Capture packets";
 "Analyze traffic" = "Analyze traffic";
 "Decrypt TLS traffic" = "Decrypt TLS traffic";

@@ -25,6 +25,7 @@ public enum SecurityOperation: String, Codable, CaseIterable, Identifiable, Send
     case networkConfiguration
     case networkSharing
     case installPrivilegedHelper
+    case usePrivilegedHelper
     case packetCapture
     case trafficAnalysis
     case tlsDecryption
@@ -309,6 +310,7 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
         testing[.authenticateAndAuthorize] = .ask
         testing[.networkConfiguration] = .ask
         testing[.installPrivilegedHelper] = .ask
+        testing[.usePrivilegedHelper] = .ask
         testing[.manageCertificates] = .ask
         testing[.cloudAITransmission] = .ask
         testing[.externalMCPCall] = .ask
@@ -359,6 +361,10 @@ public enum SecurityPolicyError: Error, LocalizedError, Sendable, Equatable {
         switch self {
         case .administratorAuthorizationRequired:
             return "Administrator authorization is required to change security policy."
+        case .approvalRequired(.usePrivilegedHelper, let scope):
+            return localization.format("Approve use of the registered privileged helper for %@ in Security Settings.", scope)
+        case .operationDenied(.usePrivilegedHelper, let scope):
+            return localization.format("Security Settings deny use of the registered privileged helper for %@.", scope)
         case .approvalRequired(_, let scope):
             return localization.format("Security policy approval is required for this operation on %@.", scope)
         case .operationDenied(_, let scope):
