@@ -468,3 +468,9 @@ Google Workspaceの退避確認（Lazyweb `screens:e748a62b483cab4b9af395ad`）�
 管理画面から呼ぶ grantApproval / updateApproval が対象操作のAskだけを確認し、approveOperationのDenyを見落としていた。認証前とファイルロック内の保存直前に判定を追加。独立したエンジン間の設定反映、認証中のDeny変更、拒否時の既存承認保持、取消し、Allow復帰を含む承認関連14件成功。認証はテスト用。MCPに承認変更の入口はなく、実画面とOS認証は未検証。
 
 The grant and edit APIs now check approveOperation before authentication and again under lock. All 14 focused tests passed with a test authorizer, including concurrent denial and revocation. Native administrator prompts remain unverified.
+
+### 2026-12-14 B8 / G25 MCPのアクセス範囲と取消し
+
+一覧で未使用のIDを承認範囲に使っていたため、一覧の範囲を固定。操作要求にもMCPアクセスと操作の一括判定を適用。関連6件成功。別途、デバッグ版NetworkISPRMCPを一時ホーム・空DBで起動し、同一stdio接続で初期許可、Ask拒否、承認後2回成功、取消し後拒否を確認。別プロセス試験は一時設定の差し替えで実施。管理画面の認証と署名済みDB共有は未検証。
+
+Six focused tests passed. A separate stdio process honored changes to a temporary policy across five requests without restarting. The action test covers authorization only.

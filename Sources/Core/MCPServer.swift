@@ -221,7 +221,7 @@ public actor MCPServer {
                 }
                 target = name == "check_device_baseline" ? (arguments["device_id"] as? String) ?? "*" : "*"
             } else {
-                target = (arguments["flow_id"] as? String) ?? (arguments["device_id"] as? String) ?? "*"
+                target = name == "get_flow_summary" ? (arguments["flow_id"] as? String) ?? "*" : "*"
             }
             do {
                 let scope = "\(name):\(target)"
@@ -483,9 +483,13 @@ public actor MCPServer {
             guard policy.allowActiveTools else {
                 return await deny(sessionID: sessionID, tool: name, category: .activeAction, reason: "Active tools are disabled (Read-Only mode).")
             }
+            let accessScope = "request_active_action:*"
             do {
-                try await securityPolicy.require(.activeScan, scope: "mcp:\(name)", now: now)
-            } catch SecurityPolicyError.approvalRequired {
+                try await securityPolicy.requireAll([
+                    SecurityPolicyRequirement(.mcpServerAccess, scope: accessScope),
+                    SecurityPolicyRequirement(.activeScan, scope: "mcp:\(name)")
+                ], now: now)
+            } catch SecurityPolicyError.approvalRequired(.activeScan, _) {
                 let approval = await governance.consumeActiveApprovalRecord(
                     sessionID: sessionID,
                     toolName: name,
@@ -504,6 +508,7 @@ public actor MCPServer {
                     return wrapErrorContent("approval_required: Human-in-the-Loop approval is required for active action '\(name)'.")
                 }
                 do {
+                    try await securityPolicy.require(.mcpServerAccess, scope: accessScope, now: now)
                     try await securityPolicy.require(
                         .activeScan,
                         scope: "mcp:\(name)",

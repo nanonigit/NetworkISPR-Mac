@@ -485,6 +485,33 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["mcp_audit.jsonl"])
     }
 
+    func testMCPListScopeAndRevocationOnOpenSession() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("policy.json")
+        let settings = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: SecurityPolicyTestAuthorizer())
+        let reader = SecurityPolicyEngine(fileURL: file)
+        let db = try FlowDatabase(fileURL: nil)
+        try await db.upsert(HTTPFlow(id: "fixture", method: "GET", scheme: "https", host: "iot.test", port: 443, path: "/"))
+        let server = MCPServer(database: db, governance: MCPGovernanceStore(securityPolicy: reader), securityPolicy: reader)
+        let request = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_flows","arguments":{"flow_id":"other"}}}"#
+        let expiry = Date().addingTimeInterval(600)
+        try await settings.setDisposition(.ask, for: .mcpServerAccess, in: .secure)
+        try await settings.grantApproval(for: .mcpServerAccess, scope: "list_flows:other", expiresAt: expiry)
+        let blocked = await server.handleJSONRPCLine(request, sessionID: "open")
+        XCTAssertTrue(blocked?.contains("list_flows:*") == true)
+        XCTAssertFalse(blocked?.contains("fixture") == true)
+        let grant = try await settings.grantApproval(for: .mcpServerAccess, scope: "list_flows:*", expiresAt: expiry)
+        for _ in 0..<2 {
+            let allowed = await server.handleJSONRPCLine(request, sessionID: "open")
+            XCTAssertTrue(allowed?.contains("fixture") == true)
+        }
+        try await settings.revokeApproval(id: grant.id)
+        let revoked = await server.handleJSONRPCLine(request, sessionID: "open")
+        XCTAssertTrue(revoked?.contains("\"isError\":true") == true)
+        XCTAssertFalse(revoked?.contains("fixture") == true)
+    }
+
     func testMCPReadToolIsBlockedByCommonPolicyEvenWhenLegacyPolicyAllowsIt() async throws {
         let db = try FlowDatabase(fileURL: nil)
         try await db.upsert(HTTPFlow(
@@ -695,6 +722,15 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertTrue(needApproval.contains("approval_required"))
 
         _ = await gov.grantActiveApproval(sessionID: "agent-x", toolName: "request_active_action", targetSummary: "test")
+        try await securityPolicy.setDisposition(.deny, for: .mcpServerAccess, in: .secure)
+        let denied = await server.handleJSONRPCLine(activeReq, sessionID: "agent-x")
+        XCTAssertTrue(denied?.contains("\"isError\":true") == true)
+        try await securityPolicy.setDisposition(.ask, for: .mcpServerAccess, in: .secure)
+        let pending = await server.handleJSONRPCLine(activeReq, sessionID: "agent-x")
+        XCTAssertTrue(pending?.contains("request_active_action:*") == true)
+        try await securityPolicy.grantApproval(
+            for: .mcpServerAccess, scope: "request_active_action:*", expiresAt: Date().addingTimeInterval(60), oneShot: true
+        )
         let rawAllowed = await server.handleJSONRPCLine(activeReq, sessionID: "agent-x")
         let allowed = try XCTUnwrap(rawAllowed)
         XCTAssertTrue(allowed.contains("approved_and_executed"))
