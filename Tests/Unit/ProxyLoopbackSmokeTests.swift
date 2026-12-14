@@ -96,7 +96,8 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         let proxy = ["--proxy", "http://127.0.0.1:\(ports.proxy)", "--noproxy", ""]
         let http = "http://127.0.0.1:\(ports.http)/verify-http"
         let https = "https://127.0.0.1:\(ports.https)/verify-tls"
-        let proxyCA = ProxyCAManager(configDirectory: configDirectory).certificatePEMURL
+        let caManager = ProxyCAManager(configDirectory: configDirectory)
+        let proxyCA = directory.appendingPathComponent("exported-proxy-ca.pem")
 
         do {
             var response = (status: Int32(-1), output: "")
@@ -108,6 +109,7 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             XCTAssertEqual(response.status, 0, response.output)
             XCTAssertEqual(response.output, "NetworkISPR loopback fixture")
 
+            try await caManager.exportCertificate(to: proxyCA, securityPolicy: policy)
             let tlsResponse = try curl(proxy + ["--cacert", proxyCA.path, https])
             XCTAssertEqual(tlsResponse.status, 0, tlsResponse.output)
             XCTAssertEqual(tlsResponse.output, "NetworkISPR loopback fixture")

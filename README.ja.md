@@ -89,6 +89,8 @@ HTTPフロー画面では、HAR保存とcURLコピーに共通のマスキング
 
 解析レポートのコピーには、Askの場合は `traffic report copy` の承認が必要です。MCPの `get_flow_body` は、マスク付きで `MCP body export`、マスクなしで `unmasked MCP body export` を使います。マスクなしでは、既存のセッション・フロー単位の承認も必要です。
 
+CAの書き出しでは、検証済みの公開X.509証明書1件をPEM形式で保存します。秘密鍵などのデータが混在するファイルや、プロキシ設定フォルダ内への書き出しは拒否します。Askの場合は「証明書管理」の `CA certificate export` スコープを承認します。
+
 ### 暗号化DBの選択と移行
 
 アプリとMCPバンドルが、同じデータ保護キーチェーンのアクセスグループを許可するプロファイルと権限を持つ署名済みビルドで、以下を起動時に指定できます。同梱のMCP実行ファイルはMacアプリ内の `Contents/Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP` にあり、従来の `Contents/MacOS/NetworkISPRMCP` からも起動できます。MCPのプロファイルに使うバンドルIDは `com.nanonigit.NetworkISPRMac.MCP` です。

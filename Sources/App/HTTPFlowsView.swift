@@ -425,7 +425,11 @@ struct HTTPFlowsView: View {
             Text("mitmproxy CA証明書管理").font(.title3.bold())
             let ca = model.proxyStatus.caStatus
             LabeledContent("状態") {
-                Text(ca.state == .generated ? "生成済み" : "未生成（プロキシ初回起動時に自動生成）")
+                switch ca.state {
+                case .generated: Text("生成済み")
+                case .notGenerated: Text("未生成（プロキシ初回起動時に自動生成）")
+                case .invalid: Text("公開CA証明書を読み込めません。mitmproxyの証明書ファイルを確認してください。")
+                }
             }
             LabeledContent("格納先") {
                 Text(ca.certificatePEMPath.path)

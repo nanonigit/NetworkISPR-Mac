@@ -431,3 +431,6 @@
 "The proxy stopped because the security policy denied an active operation." = "実行中の操作がセキュリティポリシーで拒否されたため、プロキシを停止しました。";
 "Capture stopped because the security policy could not be read." = "セキュリティポリシーを読み込めないため、パケット取得を停止しました。";
 "Capture stopped because the security policy denied an active operation." = "実行中の操作がセキュリティポリシーで拒否されたため、パケット取得を停止しました。";
+"The file must contain exactly one public X.509 certificate." = "公開X.509証明書1件だけを含むファイルが必要です。";
+"Choose an export destination outside the proxy configuration directory." = "プロキシ設定フォルダの外に書き出し先を選んでください。";
+"公開CA証明書を読み込めません。mitmproxyの証明書ファイルを確認してください。" = "公開CA証明書を読み込めません。mitmproxyの証明書ファイルを確認してください。";

@@ -1,9 +1,26 @@
 import Foundation
 import CryptoKit
+import Darwin
+import Security
 
 public enum ProxyCAState: String, Codable, Sendable, Equatable {
     case notGenerated = "not_generated"
     case generated = "generated"
+    case invalid = "invalid"
+}
+
+private enum ProxyCertificateError: LocalizedError {
+    case invalidPublicCertificate
+    case destinationInsideConfiguration
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidPublicCertificate:
+            return Localization.current.text("The file must contain exactly one public X.509 certificate.")
+        case .destinationInsideConfiguration:
+            return Localization.current.text("Choose an export destination outside the proxy configuration directory.")
+        }
+    }
 }
 
 public struct ProxyCAStatus: Codable, Sendable, Equatable {
@@ -59,19 +76,17 @@ public struct ProxyCAManager: Sendable {
     }
 
     public func inspect() -> ProxyCAStatus {
-        guard FileManager.default.fileExists(atPath: certificatePEMURL.path),
-              let pemData = try? Data(contentsOf: certificatePEMURL),
-              !pemData.isEmpty else {
-            return ProxyCAStatus(
-                state: .notGenerated,
-                configDirectory: configDirectory,
-                certificatePEMPath: certificatePEMURL,
-                sha256Fingerprint: nil
-            )
+        let state: ProxyCAState
+        let fingerprint: String?
+        do {
+            fingerprint = try readPublicCertificate().map { Self.computeSHA256Fingerprint(pemData: $0) }
+            state = fingerprint == nil ? .notGenerated : .generated
+        } catch {
+            fingerprint = nil
+            state = .invalid
         }
-        let fingerprint = Self.computeSHA256Fingerprint(pemData: pemData)
         return ProxyCAStatus(
-            state: .generated,
+            state: state,
             configDirectory: configDirectory,
             certificatePEMPath: certificatePEMURL,
             sha256Fingerprint: fingerprint
@@ -83,13 +98,45 @@ public struct ProxyCAManager: Sendable {
         securityPolicy: SecurityPolicyEngine
     ) async throws {
         try await securityPolicy.require(.manageCertificates, scope: "CA certificate export")
-        guard FileManager.default.fileExists(atPath: certificatePEMURL.path) else {
-            throw CocoaError(.fileNoSuchFile)
+        guard let certificate = try readPublicCertificate() else { throw CocoaError(.fileNoSuchFile) }
+        let proxyPath = configDirectory.standardizedFileURL.resolvingSymlinksInPath().path
+        let destinationPath = destinationURL.standardizedFileURL.resolvingSymlinksInPath().path
+        guard destinationURL.isFileURL, destinationPath != proxyPath, !destinationPath.hasPrefix(proxyPath + "/") else {
+            throw ProxyCertificateError.destinationInsideConfiguration
         }
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            try FileManager.default.removeItem(at: destinationURL)
+        try Task.checkCancellation()
+        let pem = "-----BEGIN CERTIFICATE-----\n"
+            + certificate.base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed])
+            + "\n-----END CERTIFICATE-----\n"
+        try Data(pem.utf8).write(to: destinationURL, options: .atomic)
+    }
+
+    private func readPublicCertificate() throws -> Data? {
+        let maxBytes = 64 * 1024
+        let descriptor = open(certificatePEMURL.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            if errno == ENOENT { return nil }
+            throw ProxyCertificateError.invalidPublicCertificate
         }
-        try FileManager.default.copyItem(at: certificatePEMURL, to: destinationURL)
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var attributes = stat()
+        guard fstat(descriptor, &attributes) == 0, attributes.st_mode & S_IFMT == S_IFREG,
+              attributes.st_nlink == 1, attributes.st_size <= maxBytes,
+              let data = try file.read(upToCount: maxBytes + 1), data.count <= maxBytes,
+              let text = String(data: data, encoding: .utf8) else {
+            throw ProxyCertificateError.invalidPublicCertificate
+        }
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard lines.count >= 3, lines.first == "-----BEGIN CERTIFICATE-----",
+              lines.last == "-----END CERTIFICATE-----",
+              let der = Data(base64Encoded: lines.dropFirst().dropLast().joined()),
+              let certificate = SecCertificateCreateWithData(nil, der as CFData),
+              SecCertificateCopyData(certificate) as Data == der else {
+            throw ProxyCertificateError.invalidPublicCertificate
+        }
+        return der
     }
 
     public static func computeSHA256Fingerprint(pemData: Data) -> String {

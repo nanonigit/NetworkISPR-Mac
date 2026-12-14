@@ -100,6 +100,8 @@ The HTTP Flows screen uses the same masking switch for HAR files and cURL copies
 
 Under Ask, copying an analysis report uses scope `traffic report copy`. The MCP `get_flow_body` tool uses `MCP body export` for masked output and `unmasked MCP body export` for unmasked output. Unmasked MCP output also requires the existing per-session, per-flow approval.
 
+CA export writes exactly one verified public X.509 certificate in PEM format. It rejects files containing other data, such as a private key, and protects the proxy configuration directory from being used as an export destination. Under Ask, use the **Manage certificates** policy with scope `CA certificate export`.
+
 ### Passive analysis permissions
 
 The Mac app and MCP use **Analyze traffic** with scope `passive HTTP flow analysis` for passive analysis of stored HTTP flows. This also applies to the app's offline and AI reports. MCP still evaluates its server access rule, and AI providers still apply the configured transmission policy. The HTTP proxy checks the analysis rule for its configured listen address before startup.

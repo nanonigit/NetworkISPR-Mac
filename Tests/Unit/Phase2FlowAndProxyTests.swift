@@ -976,17 +976,22 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let manager = ProxyCAManager(configDirectory: dir)
+        let manager = ProxyCAManager(configDirectory: dir.appendingPathComponent("proxy"))
         XCTAssertEqual(manager.inspect().state, .notGenerated)
         XCTAssertNil(manager.inspect().sha256Fingerprint)
 
         try manager.ensureConfigDirectory()
-        let fakePEM = """
-        -----BEGIN CERTIFICATE-----
-        MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtest
-        -----END CERTIFICATE-----
-        """
-        try Data(fakePEM.utf8).write(to: manager.certificatePEMURL)
+        let privateKeyURL = dir.appendingPathComponent("fixture-key.pem")
+        let openssl = Process()
+        openssl.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+        openssl.arguments = ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                             "-subj", "/CN=NetworkISPR test CA", "-keyout", privateKeyURL.path,
+                             "-out", manager.certificatePEMURL.path]
+        openssl.standardError = FileHandle.nullDevice
+        try openssl.run()
+        openssl.waitUntilExit()
+        XCTAssertEqual(openssl.terminationStatus, 0)
+        let original = try Data(contentsOf: manager.certificatePEMURL)
 
         let status = manager.inspect()
         XCTAssertEqual(status.state, .generated)
@@ -996,7 +1001,35 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let policy = try await policyAllowing(.manageCertificates)
         let exportedURL = dir.appendingPathComponent("exported-ca.pem")
         try await manager.exportCertificate(to: exportedURL, securityPolicy: policy)
-        XCTAssertEqual(try Data(contentsOf: exportedURL), Data(fakePEM.utf8))
+        XCTAssertEqual(try Data(contentsOf: exportedURL), original)
+
+        let managedDestination = manager.caKeyAndCertificateURL
+        let testKey = try Data(contentsOf: privateKeyURL)
+        try testKey.write(to: managedDestination)
+        do {
+            try await manager.exportCertificate(to: managedDestination, securityPolicy: policy)
+            XCTFail("A CA export must not replace managed proxy files.")
+        } catch {
+            XCTAssertEqual(try Data(contentsOf: managedDestination), testKey)
+        }
+
+        let pemLines = String(decoding: original, as: UTF8.self).split(whereSeparator: \.isNewline)
+        let der = try XCTUnwrap(Data(base64Encoded: pemLines.dropFirst().dropLast().joined()))
+        let trailingBytes = (der + Data("synthetic trailing bytes".utf8)).base64EncodedString()
+        let oversizedPEMBlock = Data("-----BEGIN CERTIFICATE-----\n\(trailingBytes)\n-----END CERTIFICATE-----\n".utf8)
+        for invalid in [Data("not a certificate".utf8), original + testKey, oversizedPEMBlock] {
+            try invalid.write(to: manager.certificatePEMURL)
+            XCTAssertEqual(manager.inspect().state, .invalid)
+            do {
+                try await manager.exportCertificate(to: exportedURL, securityPolicy: policy)
+                XCTFail("Invalid or mixed certificate files must not be exported.")
+            } catch {
+                XCTAssertEqual(try Data(contentsOf: exportedURL), original)
+            }
+        }
+        try FileManager.default.removeItem(at: manager.certificatePEMURL)
+        try FileManager.default.createSymbolicLink(at: manager.certificatePEMURL, withDestinationURL: exportedURL)
+        XCTAssertEqual(manager.inspect().state, .invalid)
     }
 
     func testProxyCAManagerDoesNotExportCertificateWhenPolicyRequiresApproval() async throws {
