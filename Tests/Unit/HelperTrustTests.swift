@@ -3,6 +3,47 @@ import Security
 @testable import NetworkISPRCore
 
 final class HelperTrustTests: XCTestCase {
+    func testRegistrationRequiresSignedPackageAndPolicyBeforeOSCall() async throws {
+        struct Admin: SecurityPolicyAdminAuthorizing {
+            func authorizePolicyChange() async -> Bool { true }
+        }
+        enum Probe: Error { case reachedRegistration }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: Admin())
+        XCTAssertThrowsError(try HelperRegistration.verifyPackage())
+        for disposition in [SecurityDisposition.deny, .ask, .allow] {
+            try await policy.setDisposition(disposition, for: .installPrivilegedHelper, in: .secure)
+            do {
+                _ = try await HelperRegistration.perform(using: policy, check: {}, status: { .notRegistered }) {
+                    throw Probe.reachedRegistration
+                }
+                XCTFail("Unexpected registration result")
+            } catch SecurityPolicyError.operationDenied(.installPrivilegedHelper, _) {
+                XCTAssertEqual(disposition, .deny)
+            } catch SecurityPolicyError.approvalRequired(.installPrivilegedHelper, _) {
+                XCTAssertEqual(disposition, .ask)
+            } catch Probe.reachedRegistration {
+                XCTAssertEqual(disposition, .allow)
+            }
+        }
+        try await policy.setDisposition(.ask, for: .installPrivilegedHelper, in: .secure)
+        try await policy.grantApproval(for: .installPrivilegedHelper, scope: HelperRegistration.scope,
+                                       expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        for status in [HelperRegistrationStatus.enabled, .requiresApproval, .notFound, .unknown] {
+            let result = try await HelperRegistration.perform(using: policy, check: {}, status: { status }) {
+                XCTFail("Registration must not be repeated")
+            }
+            XCTAssertEqual(result, status)
+        }
+        do {
+            _ = try await HelperRegistration.perform(using: policy, check: {}, status: { .notRegistered }) {
+                throw Probe.reachedRegistration
+            }
+            XCTFail("Expected registration probe")
+        } catch Probe.reachedRegistration {}
+        let snapshot = await policy.snapshot()
+        XCTAssertTrue(snapshot.approvals.isEmpty)
+    }
+
     func testCurrentTestProcessCannotBootstrapEitherApplicationRole() {
         XCTAssertThrowsError(try HelperTrustConfiguration.currentApp())
         XCTAssertThrowsError(try HelperTrustConfiguration.currentHelper())

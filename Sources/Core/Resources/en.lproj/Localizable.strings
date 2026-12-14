@@ -255,10 +255,10 @@
 "Partially connected" = "Partially connected";
 "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit" = "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit";
 "Not connected yet" = "Not connected yet";
-"Authentication modes, network and IP configuration, helper installation, and system-wide network isolation" = "Authentication modes, network and IP configuration, helper installation, and system-wide network isolation";
+"Authentication modes, network and IP configuration, and system-wide network isolation" = "Authentication modes, network and IP configuration, and system-wide network isolation";
 "macOS permission boundary" = "macOS permission boundary";
 "App policy cannot grant macOS permissions or override signing and trust requirements." = "App policy cannot grant macOS permissions or override signing and trust requirements.";
-"macOS blocking guidance" = "Packet capture uses the current macOS user's permissions. The privileged helper is not installed in this build. Review Capture Readiness and the Setup Wizard for the supported permission and sharing steps; app policy cannot bypass a macOS denial.";
+"macOS blocking guidance" = "Check the helper signature and macOS registration under Install privileged helper. See the Setup Wizard for capture permissions and sharing requirements.";
 "Policy file is unreadable or invalid. Changes are blocked; safe stop remains available." = "The policy file is unreadable or invalid. Changes are blocked; safe stop remains available.";
 "Policy storage issue" = "Policy storage issue";
 "Each change requires macOS administrator authorization. Unconnected actions save a future rule but do not enforce it yet." = "Each change requires macOS administrator authorization. Unconnected actions save a future rule but do not enforce it yet.";
@@ -481,3 +481,8 @@
 "No tools available" = "No tools available";
 "Cancelled" = "Cancelled";
 "Remove permission" = "Remove permission";
+"App policy" = "App policy";
+"Open Login Items" = "Open Login Items";
+"Register helper" = "Register helper";
+"Register the privileged capture helper with macOS?" = "Register the privileged capture helper with macOS?";
+"Use an Apple-signed app and helper from the same team. Capture with current permissions is available when the helper is unregistered." = "Use an Apple-signed app and helper from the same team. Capture with current permissions is available when the helper is unregistered.";

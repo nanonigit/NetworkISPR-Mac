@@ -255,10 +255,10 @@
 "Partially connected" = "一部接続済み";
 "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit" = "透過共有、プロキシ待受の隔離、通信解析、証明書と通信データの管理、ポリシー監査";
 "Not connected yet" = "未接続";
-"Authentication modes, network and IP configuration, helper installation, and system-wide network isolation" = "認証モード、ネットワークとIPの設定、ヘルパー導入、システム全体のネットワーク隔離";
+"Authentication modes, network and IP configuration, and system-wide network isolation" = "認証モード、ネットワークとIPの設定、システム全体のネットワーク隔離";
 "macOS permission boundary" = "macOSの権限境界";
 "App policy cannot grant macOS permissions or override signing and trust requirements." = "アプリのポリシーでmacOS権限、署名、信頼設定の要件を上書きすることはできません。";
-"macOS blocking guidance" = "パケット取得は現在のmacOSユーザー権限で動作します。このビルドでは特権ヘルパーを導入していません。対応する権限と共有手順は「取得準備」と「セットアップウィザード」で確認してください。アプリのポリシーでmacOSの拒否を回避することはできません。";
+"macOS blocking guidance" = "ヘルパーの署名と登録状態は「特権ヘルパーの導入」で確認できます。取得権限と共有の準備手順はセットアップウィザードを参照してください。";
 "Policy file is unreadable or invalid. Changes are blocked; safe stop remains available." = "ポリシーファイルを読み込めないか、形式が無効です。変更を停止しています。安全停止は引き続き利用できます。";
 "Policy storage issue" = "ポリシー保存の問題";
 "Each change requires macOS administrator authorization. Unconnected actions save a future rule but do not enforce it yet." = "変更にはmacOS管理者認証が必要です。未接続の操作はルールを保存しますが、現時点では強制しません。";
@@ -481,3 +481,8 @@
 "No tools available" = "利用可能なツールはありません";
 "Cancelled" = "キャンセルしました";
 "Remove permission" = "許可を取り消す";
+"App policy" = "アプリのポリシー";
+"Open Login Items" = "ログイン項目を開く";
+"Register helper" = "ヘルパーを登録";
+"Register the privileged capture helper with macOS?" = "パケット取得用の特権ヘルパーをmacOSに登録しますか？";
+"Use an Apple-signed app and helper from the same team. Capture with current permissions is available when the helper is unregistered." = "同じチームのApple証明書で署名したアプリとヘルパーが必要です。未登録時は現在の利用者の権限で取得できます。";

@@ -1,9 +1,13 @@
 import SwiftUI
+import ServiceManagement
 import NetworkISPRCore
 
 struct SecuritySettingsView: View {
     @Bindable var model: AppModel
 
+    @State private var helperIssue: String?
+    @State private var checkingHelper = true
+    @State private var confirmRegistration = false
     @State private var page: SecuritySettingsPage = .overview
     @State private var snapshot: SecurityPolicySnapshot?
     @State private var errorMessage: String?
@@ -44,7 +48,10 @@ struct SecuritySettingsView: View {
                 }
             }
         }
-        .task { await reload() }
+        .task {
+            await reload()
+            await refreshHelper()
+        }
         .alert(
             model.localization.text("Security action needed"),
             isPresented: Binding(
@@ -85,6 +92,55 @@ struct SecuritySettingsView: View {
         }
     }
 
+    private func refreshHelper() async {
+        checkingHelper = true
+        helperIssue = await Task.detached {
+            do {
+                try HelperRegistration.verifyPackage()
+                return nil as String?
+            } catch {
+                return error.localizedDescription
+            }
+        }.value
+        model.helperRegistrationStatus = HelperRegistrationStatus.read()
+        checkingHelper = false
+    }
+
+    private func helperSection(_ snapshot: SecurityPolicySnapshot) -> some View {
+        Section(LocalizedStringKey("Install privileged helper")) {
+            let disposition = snapshot.disposition(for: .installPrivilegedHelper)
+            LabeledContent("App policy", value: model.localization.text(disposition.rawValue.capitalized))
+            LabeledContent("macOS", value: model.helperRegistrationStatus?.localizedDescription ?? "…")
+            if let helperIssue {
+                Text(helperIssue)
+                Text(LocalizedStringKey("Use an Apple-signed app and helper from the same team. Capture with current permissions is available when the helper is unregistered."))
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Refresh") { Task { await refreshHelper() } }
+                    .disabled(checkingHelper || model.isBusy)
+                if model.helperRegistrationStatus == .requiresApproval {
+                    Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                } else if model.helperRegistrationStatus == .notRegistered {
+                    Button("Register helper") { confirmRegistration = true }
+                        .disabled(checkingHelper || helperIssue != nil || disposition == .deny ||
+                                  snapshot.configurationIssue != nil || model.isBusy || model.capture.isRunning)
+                }
+            }
+            .confirmationDialog(model.localization.text("Register the privileged capture helper with macOS?"),
+                                isPresented: $confirmRegistration, titleVisibility: .visible) {
+                Button("Register helper") {
+                    Task {
+                        do { try await model.registerCaptureHelper() } catch { present(error) }
+                        await refreshHelper()
+                        await reload()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+        }
+    }
+
     private func overview(_ snapshot: SecurityPolicySnapshot) -> some View {
         Form {
             Section(LocalizedStringKey("Active security profile")) {
@@ -113,8 +169,10 @@ struct SecuritySettingsView: View {
             Section(LocalizedStringKey("Policy coverage")) {
                 coverageRow("Connected decision points", detail: "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning", connected: true)
                 coverageRow("Partially connected", detail: "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit", connected: nil)
-                coverageRow("Not connected yet", detail: "Authentication modes, network and IP configuration, helper installation, and system-wide network isolation", connected: false)
+                coverageRow("Not connected yet", detail: "Authentication modes, network and IP configuration, and system-wide network isolation", connected: false)
             }
+
+            helperSection(snapshot)
 
             Section(LocalizedStringKey("Encrypted flow database")) {
                 Text(LocalizedStringKey("Save a separate encrypted copy of the HTTP flows. The original database stays selected."))
@@ -797,10 +855,10 @@ private extension SecurityOperation {
     var coverage: (titleKey: String, symbol: String, color: Color) {
         switch self {
         case .packetCapture, .tlsDecryption, .cloudAITransmission, .localLLMUse,
-             .mcpServerAccess, .externalMCPCall, .activeScan, .usePrivilegedHelper, .configureFlowStorage:
+             .mcpServerAccess, .externalMCPCall, .activeScan, .usePrivilegedHelper, .configureFlowStorage, .approveOperation:
             ("Enforced in this build", "checkmark.circle", .green)
         case .networkSharing, .manageCertificates, .exportTrafficData, .deleteTrafficData, .manageAuditLog,
-             .trafficAnalysis, .networkIsolation:
+             .trafficAnalysis, .networkIsolation, .installPrivilegedHelper, .selectNetworkInterface:
             ("Partially enforced", "circle.lefthalf.filled", .orange)
         case .automaticStopAndRecovery:
             ("Emergency stop stays available", "checkmark.circle", .green)

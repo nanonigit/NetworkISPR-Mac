@@ -500,3 +500,9 @@ Five focused tests passed with a substitute authorizer and mock transport. Only 
 - NETWORKISPR_TEST_MCP_KEYCHAIN=1 で対象6件成功。実stdioのAsk・単発承認消費・Allow・Deny、タイムアウト、取消し、早期終了、実Keychainへの一時設定保存と起動・削除、日英カタログ、登録と許可リストを確認。管理者認証はテスト用。BLK-05の署名済みDB共有は別途必要。
 
 The native client initialized a separate bundled server over stdio and displayed a successful list_flows response. The test used an isolated registration. Third-party servers and native administrator prompts remain unverified.
+
+### 2026-12-14 B8 / G26・G27 ヘルパー登録の境界
+
+Workflowyの権限一覧を参考に、アプリのルールとOS状態を別々に表示。対象9件成功。登録処理を試験用に差し替え、Allow・Ask・Deny、承認消費、再登録防止を確認。日本語の隔離版アプリでAsk、構成未検出、ad hoc署名の拒否理由、通常権限の代替案を確認。同じアプリで外部MCP接続、list_flows、isError false、切断を確認した。
+
+The Japanese UI showed the helper policy and signature issue. Registration tests substituted the OS operation. Actual SMAppService registration requires BLK-01 and explicit approval. No helper was installed.

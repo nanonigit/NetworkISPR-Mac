@@ -351,6 +351,13 @@ final class AppModel {
         )
     }
 
+    func registerCaptureHelper() async throws {
+        guard !capture.isRunning, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        helperRegistrationStatus = try await HelperRegistration.register(using: securityPolicy)
+    }
+
     func securityPolicySnapshot() async -> SecurityPolicySnapshot {
         await securityPolicy.snapshot()
     }
