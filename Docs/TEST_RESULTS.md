@@ -506,3 +506,10 @@ The native client initialized a separate bundled server over stdio and displayed
 Workflowyの権限一覧を参考に、アプリのルールとOS状態を別々に表示。対象9件成功。登録処理を試験用に差し替え、Allow・Ask・Deny、承認消費、再登録防止を確認。日本語の隔離版アプリでAsk、構成未検出、ad hoc署名の拒否理由、通常権限の代替案を確認。同じアプリで外部MCP接続、list_flows、isError false、切断を確認した。
 
 The Japanese UI showed the helper policy and signature issue. Registration tests substituted the OS operation. Actual SMAppService registration requires BLK-01 and explicit approval. No helper was installed.
+
+### 2026-12-14 B8 / G13・G25 FastMCP相互接続と実行中の拒否
+
+- 公式Python SDK mcp 1.23.1のFastMCPを別プロセスで起動。隔離した英語版Macアプリの接続テストでechoを取得し、日本語を含むJSON入力がcontentとstructuredContentに一致、isError false、切断後のプロセス終了を確認。ユーザーの実データは使用していない。
+- NETWORKISPR_TEST_MCP_PYTHON にSDK導入済みのPythonを指定。関連5件成功。8秒待つツールの開始を確認後、別のPolicy EngineでDenyに変更し、3秒以内の拒否、監査記録、切断を確認。管理者認証は試験用。設定変更前にサーバーで生じた副作用は復旧対象外。
+
+The native client exchanged Unicode JSON with the official Python SDK server. An in-flight policy denial interrupted the pending call and withheld its result.

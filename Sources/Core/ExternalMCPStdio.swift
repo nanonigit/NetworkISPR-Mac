@@ -51,14 +51,18 @@ actor ExternalMCPStdio: ExternalMCPTransport {
     private var input: FileHandle?
     private var output: FileHandle?
     private var buffer = Data()
+    private var launchingServer: ExternalMCPServerConfig?
     private var connectedServer: ExternalMCPServerConfig?
     private var environmentValues: [String] = []
     private var serial = 0
     private var busy = false
+    private let securityPolicy: SecurityPolicyEngine?
+    private var nextPolicyCheck = ContinuousClock.now
     private let timeout: Duration
     private let maxFrame = 8 * 1024 * 1024
 
-    init(timeout: Duration = .seconds(20)) {
+    init(timeout: Duration = .seconds(20), securityPolicy: SecurityPolicyEngine? = nil) {
+        self.securityPolicy = securityPolicy
         self.timeout = timeout
     }
 
@@ -67,6 +71,7 @@ actor ExternalMCPStdio: ExternalMCPTransport {
     }
 
     func disconnect() {
+        launchingServer = nil
         connectedServer = nil
         try? input?.close()
         try? output?.close()
@@ -108,6 +113,8 @@ actor ExternalMCPStdio: ExternalMCPTransport {
         child.standardOutput = outgoing
         child.standardError = FileHandle.nullDevice
         do {
+            launchingServer = server
+            try await verifyAccess()
             try child.run()
             process = child
             input = incoming.fileHandleForWriting
@@ -149,6 +156,7 @@ actor ExternalMCPStdio: ExternalMCPTransport {
             guard Set(tools.map(\.name)).count == tools.count else {
                 throw ExternalMCPError.executionFailed("Duplicate tool name")
             }
+            launchingServer = nil
             connectedServer = server
             return tools
         } catch {
@@ -184,10 +192,25 @@ actor ExternalMCPStdio: ExternalMCPTransport {
         return text
     }
 
-    private func check(_ deadline: ContinuousClock.Instant) throws {
+    private func verifyAccess() async throws {
+        guard let securityPolicy else { return }
+        guard let server = launchingServer ?? connectedServer else { throw CancellationError() }
+        let snapshot = await securityPolicy.snapshot()
+        try Task.checkCancellation()
+        guard launchingServer == server || connectedServer == server else { throw CancellationError() }
+        guard snapshot.configurationIssue == nil else { throw SecurityPolicyError.configurationUnreadable }
+        guard server.isRegistered(in: snapshot) else { throw ExternalMCPError.registrationChanged }
+        guard snapshot.disposition(for: .externalMCPCall) != .deny else {
+            throw SecurityPolicyError.operationDenied(operation: .externalMCPCall, scope: ExternalMCPClient.connectionScope(server))
+        }
+        nextPolicyCheck = .now + .milliseconds(250)
+    }
+
+    private func check(_ deadline: ContinuousClock.Instant) async throws {
         try Task.checkCancellation()
         guard ContinuousClock.now < deadline else { throw ExternalMCPError.executionFailed("Timeout") }
         guard process != nil else { throw CancellationError() }
+        if ContinuousClock.now >= nextPolicyCheck { try await verifyAccess() }
     }
 
     private func send(_ object: [String: Any], deadline: ContinuousClock.Instant) async throws {
@@ -195,7 +218,7 @@ actor ExternalMCPStdio: ExternalMCPTransport {
         data.append(10)
         var offset = 0
         while offset < data.count {
-            try check(deadline)
+            try await check(deadline)
             guard let input else { throw CancellationError() }
             let count = data.withUnsafeBytes { bytes in
                 Darwin.write(input.fileDescriptor, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
@@ -212,7 +235,7 @@ actor ExternalMCPStdio: ExternalMCPTransport {
         try await send(["jsonrpc": "2.0", "id": id, "method": method, "params": params], deadline: deadline)
         var bytes = [UInt8](repeating: 0, count: 16384)
         while true {
-            try check(deadline)
+            try await check(deadline)
             if let end = buffer.firstIndex(of: 10) {
                 let line = buffer.prefix(upTo: end)
                 buffer.removeSubrange(...end)
@@ -232,6 +255,7 @@ actor ExternalMCPStdio: ExternalMCPTransport {
                 guard frame["id"] as? Int == id, let result = frame["result"] as? [String: Any] else {
                     throw ExternalMCPError.executionFailed("Invalid response or JSON-RPC error (\(method))")
                 }
+                try await verifyAccess()
                 return result
             }
             guard let output else { throw CancellationError() }

@@ -103,7 +103,7 @@ public actor ExternalMCPClient {
     public init(governance: MCPGovernanceStore, securityPolicy: SecurityPolicyEngine, timeout: Duration = .seconds(20)) {
         self.governance = governance
         self.securityPolicy = securityPolicy
-        self.transport = ExternalMCPStdio(timeout: timeout)
+        self.transport = ExternalMCPStdio(timeout: timeout, securityPolicy: securityPolicy)
     }
 
     public func disconnect() async {
@@ -303,7 +303,17 @@ public actor ExternalMCPClient {
         guard latest.disposition(for: .externalMCPCall) != .deny, server.isRegistered(in: latest) else {
             throw ExternalMCPError.registrationChanged
         }
-        let output = try await transport.callTool(server: server, toolName: toolName, argumentsJSON: argumentsJSON)
+        let output: String
+        do {
+            output = try await transport.callTool(server: server, toolName: toolName, argumentsJSON: argumentsJSON)
+        } catch {
+            await governance.recordAudit(MCPAuditEntry(
+                timestamp: Date(), sessionID: sessionID, direction: .outboundClient,
+                toolName: label, category: .activeAction, decision: .denied,
+                detail: "External MCP call interrupted or failed."
+            ))
+            throw error
+        }
         await governance.recordAudit(MCPAuditEntry(
             timestamp: now,
             sessionID: sessionID,

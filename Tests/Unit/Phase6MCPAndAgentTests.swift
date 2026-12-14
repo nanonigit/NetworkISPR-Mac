@@ -829,6 +829,68 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         await client.disconnect()
     }
 
+    func testLiveMCPPythonSDKStopsOnPolicyChange() async throws {
+        guard let python = ProcessInfo.processInfo.environment["NETWORKISPR_TEST_MCP_PYTHON"] else {
+            throw XCTSkip("Provide a Python interpreter with the official mcp package")
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("fixture.py")
+        let marker = folder.appendingPathComponent("started")
+        try """
+        import asyncio
+        from pathlib import Path
+        from mcp.server.fastmcp import FastMCP
+
+        server = FastMCP("NetworkISPR interoperability")
+
+        @server.tool()
+        async def echo(message: str, delayed: bool = False) -> str:
+            if delayed:
+                Path(__file__).with_name("started").touch()
+                await asyncio.sleep(8)
+            return message
+
+        server.run(transport="stdio")
+        """.write(to: script, atomically: true, encoding: .utf8)
+        let file = folder.appendingPathComponent("policy.json")
+        let settings = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: SecurityPolicyTestAuthorizer())
+        let reader = SecurityPolicyEngine(fileURL: file)
+        let server = ExternalMCPServerConfig(name: "SDK", command: python, arguments: [script.path],
+                                             enabled: true, allowedTools: ["echo"])
+        try await settings.changeExternalMCPServer(from: nil, to: server)
+        try await settings.setDisposition(.allow, for: .externalMCPCall, in: .secure)
+        let governance = MCPGovernanceStore(securityPolicy: reader)
+        let client = ExternalMCPClient(governance: governance, securityPolicy: reader)
+        let tools = try await client.connect(server: server, sessionID: "sdk")
+        XCTAssertEqual(tools.map(\.name), ["echo"])
+        let result = try await client.callTool(server: server, toolName: "echo",
+                                                argumentsJSON: #"{"message":"NetworkISPR SDK test"}"#, sessionID: "sdk")
+        XCTAssertTrue(result.contains("NetworkISPR SDK test"))
+        let pending = Task {
+            try await client.callTool(server: server, toolName: "echo",
+                                      argumentsJSON: #"{"message":"withheld","delayed":true}"#, sessionID: "sdk")
+        }
+        defer { pending.cancel() }
+        for _ in 0..<100 {
+            if FileManager.default.fileExists(atPath: marker.path) { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        let start = ContinuousClock.now
+        try await settings.setDisposition(.deny, for: .externalMCPCall, in: .secure)
+        do {
+            _ = try await pending.value
+            XCTFail("Returned a result after Deny")
+        } catch SecurityPolicyError.operationDenied(.externalMCPCall, _) {}
+        XCTAssertLessThan(start.duration(to: .now), .seconds(3))
+        let audit = await governance.recentAuditEntries()
+        XCTAssertEqual(audit.first?.decision, .denied)
+        let connected = await client.isConnected(to: server)
+        XCTAssertFalse(connected)
+    }
+
     func testLiveMCPKeychainLaunch() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["NETWORKISPR_TEST_MCP_KEYCHAIN"] == "1")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
