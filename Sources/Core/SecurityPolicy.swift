@@ -197,6 +197,7 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
     public var profileRules: [SecurityProfile: [SecurityOperation: SecurityDisposition]]
     public var approvals: [SecurityPolicyApproval]
     public var auditLoggingEnabled: Bool
+    public fileprivate(set) var mcpToolPolicy: MCPPolicyConfig?
     public fileprivate(set) var mcpAuditRetentionDays: Int?
     public fileprivate(set) var encryptedFlowDatabasePath: String?
     fileprivate var mcpAuditRetentionLastRun: Date?
@@ -226,6 +227,7 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
         case profileRules
         case approvals
         case auditLoggingEnabled
+        case mcpToolPolicy
         case mcpAuditRetentionDays
         case encryptedFlowDatabasePath
         case mcpAuditRetentionLastRun
@@ -271,6 +273,11 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
             throw DecodingError.dataCorruptedError(forKey: .mcpAuditRetentionDays, in: container,
                                                    debugDescription: "Invalid MCP audit retention period.")
         }
+        mcpToolPolicy = try container.decodeIfPresent(MCPPolicyConfig.self, forKey: .mcpToolPolicy)
+        if let limit = mcpToolPolicy?.defaultBodyMaxBytes, !(256...32_768).contains(limit) {
+            throw DecodingError.dataCorruptedError(forKey: .mcpToolPolicy, in: container,
+                                                   debugDescription: "Invalid MCP body limit.")
+        }
         mcpAuditRetentionLastRun = try container.decodeIfPresent(Date.self, forKey: .mcpAuditRetentionLastRun)
         encryptedFlowDatabasePath = try container.decodeIfPresent(String.self, forKey: .encryptedFlowDatabasePath)
         if let path = encryptedFlowDatabasePath, !Self.isValidFlowDatabasePath(path) {
@@ -288,6 +295,7 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
         try container.encode(profileRules, forKey: .profileRules)
         try container.encode(approvals, forKey: .approvals)
         try container.encode(auditLoggingEnabled, forKey: .auditLoggingEnabled)
+        try container.encodeIfPresent(mcpToolPolicy, forKey: .mcpToolPolicy)
         try container.encodeIfPresent(mcpAuditRetentionDays, forKey: .mcpAuditRetentionDays)
         try container.encodeIfPresent(mcpAuditRetentionLastRun, forKey: .mcpAuditRetentionLastRun)
         try container.encodeIfPresent(encryptedFlowDatabasePath, forKey: .encryptedFlowDatabasePath)
@@ -836,6 +844,27 @@ public actor SecurityPolicyEngine {
             return false
         }) {
             throw SecurityPolicyError.approvalRequired(operation: required.operation, scope: required.scope)
+        }
+    }
+
+    func updateMCPToolPolicy(defaults: MCPPolicyConfig, change: @Sendable (inout MCPPolicyConfig) -> Void) async throws {
+        try await authorizePolicyChange()
+        try Task.checkCancellation()
+        try withLockedState {
+            try ensureConfigurationWritable()
+            var updated = state
+            var tools = state.mcpToolPolicy ?? defaults
+            change(&tools)
+            guard (256...32_768).contains(tools.defaultBodyMaxBytes) else {
+                throw SecurityPolicyError.configurationUnreadable
+            }
+            updated.mcpToolPolicy = tools
+            let scope = "MCP read=\(tools.allowReadOnlyTools) active=\(tools.allowActiveTools) bytes=\(tools.defaultBodyMaxBytes)"
+            Self.appendAuditEvent(SecurityPolicyAuditEvent(
+                timestamp: Date(), kind: .ruleChanged, operation: .mcpServerAccess, scope: scope, profile: state.activeProfile
+            ), to: &updated)
+            try persist(updated)
+            state = updated
         }
     }
 

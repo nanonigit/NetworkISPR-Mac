@@ -442,8 +442,19 @@ final class AppModel {
         activeUnmaskApprovals = await mcpGovernance.activeUnmaskApprovals()
     }
 
-    func syncMCPPolicy() async {
-        await mcpGovernance.updatePolicy(mcpPolicy)
+    private(set) var savingMCPPolicy = false
+
+    func setMCPToolAccess(_ group: MCPGovernanceStore.ToolGroup, enabled: Bool) async {
+        guard !savingMCPPolicy else { return }
+        savingMCPPolicy = true
+        defer { savingMCPPolicy = false }
+        do {
+            try await mcpGovernance.setToolAccess(group, enabled: enabled)
+        } catch let error as SecurityPolicyError {
+            errorMessage = error.localizedErrorDescription(using: localization)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
         await refreshMCPState()
     }
 

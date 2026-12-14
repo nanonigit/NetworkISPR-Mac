@@ -510,6 +510,39 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertFalse(unmask)
     }
 
+    func testMCPToolSettingsPersistAndRefreshAcrossProcesses() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("policy.json")
+        let admin = SecurityPolicyTestAuthorizer()
+        let writer = MCPGovernanceStore(securityPolicy: SecurityPolicyEngine(fileURL: file, administratorAuthorizer: admin))
+        let reader = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: admin)
+        let store = MCPGovernanceStore(securityPolicy: reader)
+        let server = MCPServer(database: try FlowDatabase(fileURL: nil), governance: store, securityPolicy: reader)
+        let request = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_flows","arguments":{}}}"#
+        try await writer.setToolAccess(.readOnly, enabled: false)
+        try await store.setToolAccess(.active, enabled: true)
+        let blocked = await server.handleJSONRPCLine(request, sessionID: "open")
+        XCTAssertTrue(blocked?.contains("Read-only tools disabled") == true)
+        let other = MCPGovernanceStore(securityPolicy: SecurityPolicyEngine(
+            fileURL: file, administratorAuthorizer: SecurityPolicyTestAuthorizer(allowed: false)
+        ))
+        do {
+            try await other.updatePolicy(MCPPolicyConfig())
+            XCTFail("An unauthorized process changed tool permissions")
+        } catch SecurityPolicyError.administratorAuthorizationRequired {}
+        let saved = await other.currentPolicy()
+        XCTAssertFalse(saved.allowReadOnlyTools)
+        XCTAssertTrue(saved.allowActiveTools)
+        try await writer.setToolAccess(.readOnly, enabled: true)
+        let allowed = await server.handleJSONRPCLine(request, sessionID: "open")
+        XCTAssertTrue(allowed?.contains("Metadata only") == true)
+        try Data("invalid".utf8).write(to: file)
+        let closed = await store.currentPolicy()
+        XCTAssertFalse(closed.allowReadOnlyTools)
+        XCTAssertFalse(closed.allowActiveTools)
+    }
+
     func testMCPSessionGrantsRequireAdminAndRespectApprovalDeny() async throws {
         for authorized in [false, true] {
             let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityPolicyTestAuthorizer(allowed: authorized))
@@ -770,7 +803,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertTrue(blocked.contains("Read-Only mode"))
 
         // Enable active policy -> still requires per-call Human-in-the-Loop approval
-        await gov.updatePolicy(MCPPolicyConfig(allowReadOnlyTools: true, allowActiveTools: true))
+        try await gov.updatePolicy(MCPPolicyConfig(allowReadOnlyTools: true, allowActiveTools: true))
         let rawNeedApproval = await server.handleJSONRPCLine(activeReq, sessionID: "agent-x")
         let needApproval = try XCTUnwrap(rawNeedApproval)
         XCTAssertTrue(needApproval.contains("approval_required"))
@@ -787,7 +820,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         )
         let rawAllowed = await server.handleJSONRPCLine(activeReq, sessionID: "agent-x")
         let allowed = try XCTUnwrap(rawAllowed)
-        XCTAssertTrue(allowed.contains("approved_and_executed"))
+        XCTAssertTrue(allowed.contains("approval_granted"))
 
         // External MCP client allowlist & approval
         let transport = MockExternalMCPTransport()

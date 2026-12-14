@@ -480,3 +480,9 @@ Six focused tests passed. A separate stdio process honored changes to a temporar
 MCPの一時承認が共通の発行制限を参照していなかった。マスク解除とツール承認の両方で管理者認証の前後にDenyを判定し、一括取消し時に認証中の発行も無効化。認証拒否、Deny、取消し競合、既存の単発承認を含む対象6件成功。認証は試験用。LazywebのHPアクセス拒否画面を参考に、拒否時にエラーを表示し入力を保持する。実画面は未検証。
 
 All six focused tests passed with a test authorizer. Both temporary grant APIs now enforce administrator authorization and the approval policy. Native prompts and input retention still require interactive verification.
+
+### 2026-12-14 B8 / G25・G27 MCPツール権限
+
+アプリ内メモリだけに保存していた権限を共通ポリシーに移した。管理者認証後に変更対象だけをロック内で更新。旧設定読込、日英カタログ、権限変更拒否、再読込、破損時の両グループ拒否を含む9件成功。LazywebのFrontegg設定例を参考に独立したスイッチを維持した。実画面とOS認証は未検証。
+
+A separate debug stdio process with a temporary home and empty database accepted, rejected, accepted and rejected four list calls as the temporary policy changed. Tests used a substitute authorizer. Active requests report approval only.

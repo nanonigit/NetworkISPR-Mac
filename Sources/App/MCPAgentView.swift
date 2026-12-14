@@ -58,17 +58,22 @@ struct MCPAgentView: View {
 
     private var serverSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            GroupBox("権限境界ポリシー（Read-Only / Active 分離）") {
+            GroupBox(model.localization.text("MCP tool permissions")) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("観測系ツール（Read-Only：メタデータ要約・パッシブ診断・ベースライン比較）を許可", isOn: $model.mcpPolicy.allowReadOnlyTools)
-                        .onChange(of: model.mcpPolicy.allowReadOnlyTools) { Task { await model.syncMCPPolicy() } }
-                    Toggle("Active操作ツールを許可（既定OFF・有効時も毎回人間承認が必須）", isOn: $model.mcpPolicy.allowActiveTools)
-                        .foregroundStyle(.orange)
-                        .onChange(of: model.mcpPolicy.allowActiveTools) { Task { await model.syncMCPPolicy() } }
-                    Text("一覧・検索系は生ボディを返さず（注入対策）、生ボディ取得は別ツールでサイズ上限＋既定マスクを強制します。")
+                    Toggle(model.localization.text("Allow read-only tools"), isOn: Binding(
+                        get: { model.mcpPolicy.allowReadOnlyTools },
+                        set: { enabled in Task { await model.setMCPToolAccess(.readOnly, enabled: enabled) } }
+                    ))
+                    Toggle(model.localization.text("Allow active tool requests"), isOn: Binding(
+                        get: { model.mcpPolicy.allowActiveTools },
+                        set: { enabled in Task { await model.setMCPToolAccess(.active, enabled: enabled) } }
+                    ))
+                    .foregroundStyle(.orange)
+                    Text(model.localization.text("Changes apply to this app and the stdio server. Body access and active requests have additional policy checks."))
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(8)
             }
+            .disabled(model.savingMCPPolicy)
 
             GroupBox("Flow ID 単位の時限アンマスク承認（セッション全体の恒久解除は不可）") {
                 VStack(alignment: .leading, spacing: 10) {

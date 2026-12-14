@@ -116,7 +116,11 @@ public struct MCPPolicyConfig: Codable, Sendable, Equatable {
 }
 
 public actor MCPGovernanceStore {
-    public var policy: MCPPolicyConfig
+    public var policy: MCPPolicyConfig {
+        get async { await currentPolicy() }
+    }
+
+    private let defaults: MCPPolicyConfig
     private var unmaskApprovals: [ScopedUnmaskApproval] = []
     private var reservedUnmaskApprovalIDs = Set<String>()
     private var activeApprovals: [ActiveActionApproval] = []
@@ -144,7 +148,7 @@ public actor MCPGovernanceStore {
         reportAuditFailure: @escaping @Sendable () -> Void = {},
         reportRetentionFailure: @escaping @Sendable () -> Void = {}
     ) {
-        self.policy = policy
+        self.defaults = policy
         self.auditLogURL = auditLogURL
         self.securityPolicy = securityPolicy
         self.automaticAuditRetention = automaticAuditRetention
@@ -152,12 +156,29 @@ public actor MCPGovernanceStore {
         self.reportAuditFailure = reportAuditFailure
     }
 
-    public func updatePolicy(_ newPolicy: MCPPolicyConfig) {
-        self.policy = newPolicy
+    public func updatePolicy(_ newPolicy: MCPPolicyConfig) async throws {
+        try await securityPolicy.updateMCPToolPolicy(defaults: defaults) { $0 = newPolicy }
     }
 
-    public func currentPolicy() -> MCPPolicyConfig {
-        policy
+    public enum ToolGroup: Sendable {
+        case readOnly, active
+    }
+
+    public func setToolAccess(_ group: ToolGroup, enabled: Bool) async throws {
+        try await securityPolicy.updateMCPToolPolicy(defaults: defaults) { tools in
+            switch group {
+            case .readOnly: tools.allowReadOnlyTools = enabled
+            case .active: tools.allowActiveTools = enabled
+            }
+        }
+    }
+
+    public func currentPolicy() async -> MCPPolicyConfig {
+        let snapshot = await securityPolicy.snapshot()
+        guard snapshot.configurationIssue == nil else {
+            return MCPPolicyConfig(allowReadOnlyTools: false, allowActiveTools: false)
+        }
+        return snapshot.mcpToolPolicy ?? defaults
     }
 
     private var approvalGeneration = UUID()
@@ -216,7 +237,7 @@ public actor MCPGovernanceStore {
         defer { reservedUnmaskApprovalIDs.remove(approval.id) }
         try await requireExport()
         try Task.checkCancellation()
-        guard policy.allowReadOnlyTools, let index = unmaskApprovals.firstIndex(where: { $0.id == approval.id }) else {
+        guard await currentPolicy().allowReadOnlyTools, let index = unmaskApprovals.firstIndex(where: { $0.id == approval.id }) else {
             return false
         }
         if approval.oneShot { unmaskApprovals.remove(at: index) }

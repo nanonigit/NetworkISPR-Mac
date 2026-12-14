@@ -531,7 +531,7 @@ public actor MCPServer {
                 decision: .allowed,
                 detail: "Approved active action gate passed."
             ))
-            return wrapTextContent(["status": "approved_and_executed", "tool": name])
+            return wrapTextContent(["status": "approval_granted", "tool": name])
 
         default:
             return await deny(sessionID: sessionID, tool: name, category: .activeAction, reason: "Unknown tool: \(name)")

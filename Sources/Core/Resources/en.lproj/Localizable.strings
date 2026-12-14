@@ -450,3 +450,7 @@
 "Restore CA" = "Restore CA";
 "Restore CA…" = "Restore CA…";
 "The archived CA was restored." = "The archived CA was restored.";
+"MCP tool permissions" = "MCP tool permissions";
+"Allow read-only tools" = "Allow read-only tools";
+"Allow active tool requests" = "Allow active tool requests";
+"Changes apply to this app and the stdio server. Body access and active requests have additional policy checks." = "Changes apply to this app and the stdio server. Body access and active requests have additional policy checks.";

@@ -450,3 +450,7 @@
 "Restore CA" = "CAを復元";
 "Restore CA…" = "CAを復元…";
 "The archived CA was restored." = "退避していたCAを復元しました。";
+"MCP tool permissions" = "MCPツールの権限";
+"Allow read-only tools" = "観測系ツールを許可";
+"Allow active tool requests" = "Active操作の要求を許可";
+"Changes apply to this app and the stdio server. Body access and active requests have additional policy checks." = "このアプリとstdioサーバーに反映されます。本文の取得とActive操作の要求には追加のポリシー判定があります。";
