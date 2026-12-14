@@ -81,14 +81,17 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: false)
         try "ssl_verify_upstream_trusted_ca: \"\(ca.path)\"\n"
             .write(to: configDirectory.appendingPathComponent("config.yaml"), atomically: true, encoding: .utf8)
-        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: Administrator())
-        try await policy.setActiveProfile(.testing)
-        try await policy.setDisposition(.allow, for: .manageCertificates, in: .testing)
+        let policyURL = directory.appendingPathComponent("policy.json")
+        let administrator = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: Administrator())
+        try await administrator.setActiveProfile(.testing)
+        try await administrator.setDisposition(.allow, for: .manageCertificates, in: .testing)
+        let policy = SecurityPolicyEngine(fileURL: policyURL)
         let database = try FlowDatabase(fileURL: directory.appendingPathComponent("flows.sqlite"), securityPolicy: policy)
         let service = MitmproxyService(database: database, securityPolicy: policy)
-        try await service.start(config: MitmproxyConfig(
+        let config = MitmproxyConfig(
             listenPort: ports.proxy, configDirectory: configDirectory, binaryPathOverride: executable
-        ))
+        )
+        try await service.start(config: config)
 
         let proxy = ["--proxy", "http://127.0.0.1:\(ports.proxy)", "--noproxy", ""]
         let http = "http://127.0.0.1:\(ports.http)/verify-http"
@@ -173,6 +176,46 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             "-I", "-c", Self.verifyHARSource, harURL.path, h2Port == nil ? "http1" : "http2"
         ])
         XCTAssertEqual(validation.status, 0, validation.output)
+
+        let policyProbe = "http://127.0.0.1:\(ports.http)/verify-policy-stop"
+        try await service.start(config: config)
+        do {
+            var response = (status: Int32(-1), output: "")
+            for _ in 0..<50 {
+                response = try curl(proxy + [policyProbe])
+                if response.status == 0 { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertEqual(response.status, 0, response.output)
+            XCTAssertEqual(response.output, "NetworkISPR loopback fixture")
+
+            var recorded = false
+            for _ in 0..<50 {
+                recorded = try await database.fetchFlows().contains { $0.path == "/verify-policy-stop" && $0.statusCode == 200 }
+                if recorded { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertTrue(recorded, "The proxied request must reach storage before the policy changes.")
+
+            try await administrator.setDisposition(.deny, for: .trafficAnalysis, in: .testing)
+            for _ in 0..<60 {
+                if await service.status().isRunning == false { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let policyStopped = await service.status()
+            XCTAssertFalse(policyStopped.isRunning)
+            XCTAssertEqual(policyStopped.lastError, Localization.current.text(
+                "The proxy stopped because the security policy denied an active operation."
+            ))
+            XCTAssertEqual(try curl(proxy + [policyProbe]).status, 7)
+            XCTAssertEqual(try curl(["--proxy", "", "--noproxy", "*", policyProbe]).output, "NetworkISPR loopback fixture")
+            let afterPolicyStop = try await database.fetchFlows()
+            XCTAssertEqual(Set(afterPolicyStop.map(\.path)), expectedPaths.union(["/verify-policy-stop"]))
+        } catch {
+            await service.stop()
+            throw error
+        }
+        await service.stop()
     }
 
     private func curl(_ arguments: [String]) throws -> (status: Int32, output: String) {
