@@ -462,3 +462,9 @@ Google Workspaceの退避確認（Lazyweb `screens:e748a62b483cab4b9af395ad`）�
 - CA保管・退避、日英カタログ、実mitmdumpのループバックを含む対象7件が成功。稼働中、現行CAあり、Ask未承認で復元を拒否。単発承認で旧CAを復元し、SHA-256一致と旧公開証明書を使ったHTTPS応答を確認。再起動時の生成承認は不要だった。
 - 管理画面の証明書管理ルールをサービスAPIで判定する。MCPにCA復元用の入口はない。画面操作、OSと端末の信頼設定、異常中断時の手動復旧は未検証。画面設計はLazywebのMegaバックアップとAppsmith確認画面を参照。
 - アプリビルドと厳格な署名整合性確認に成功。アプリとMCPはともにad hoc、チームIDなし。有効な署名IDはWebTPDF Localのみ。共有キーチェーンと暗号化DB切替の実機受入条件はBLK-05に記載。
+
+### 2026-12-14 B8 / SEC-02 操作の承認
+
+管理画面から呼ぶ grantApproval / updateApproval が対象操作のAskだけを確認し、approveOperationのDenyを見落としていた。認証前とファイルロック内の保存直前に判定を追加。独立したエンジン間の設定反映、認証中のDeny変更、拒否時の既存承認保持、取消し、Allow復帰を含む承認関連14件成功。認証はテスト用。MCPに承認変更の入口はなく、実画面とOS認証は未検証。
+
+The grant and edit APIs now check approveOperation before authentication and again under lock. All 14 focused tests passed with a test authorizer, including concurrent denial and revocation. Native administrator prompts remain unverified.

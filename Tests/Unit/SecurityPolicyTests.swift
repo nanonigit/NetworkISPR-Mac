@@ -201,6 +201,66 @@ final class SecurityPolicyTests: XCTestCase {
         }
     }
 
+    func testApprovalRechecksDenyAfterAdministratorPrompt() async throws {
+        struct ChangingAuthorizer: SecurityPolicyAdminAuthorizing {
+            let settings: SecurityPolicyEngine
+
+            func authorizePolicyChange() async -> Bool {
+                do {
+                    try await settings.setDisposition(.deny, for: .approveOperation, in: .secure)
+                    return true
+                } catch {
+                    return false
+                }
+            }
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("policy.json")
+        let settings = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true))
+        let api = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: ChangingAuthorizer(settings: settings))
+        do {
+            try await api.grantApproval(for: .manageCertificates, scope: "original", expiresAt: Date().addingTimeInterval(600))
+            XCTFail("A concurrent Deny must prevent saving the grant")
+        } catch {
+            XCTAssertEqual(error as? SecurityPolicyError, .operationDenied(operation: .approveOperation, scope: "approveOperation"))
+        }
+        let snapshot = await settings.snapshot()
+        XCTAssertTrue(snapshot.approvals.isEmpty)
+    }
+
+    func testApprovalDenyBlocksGrantsAndEditsAcrossEnginesButPermitsRevocation() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("policy.json")
+        let admin = FixedAdminAuthorizer(grantsAuthorization: true)
+        let settings = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: admin)
+        let api = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: admin)
+        let expiry = Date().addingTimeInterval(600)
+        let original = try await api.grantApproval(for: .manageCertificates, scope: "original", expiresAt: expiry)
+        try await settings.setDisposition(.deny, for: .approveOperation, in: .secure)
+        let denied = SecurityPolicyError.operationDenied(operation: .approveOperation, scope: "approveOperation")
+        do {
+            try await api.grantApproval(for: .manageCertificates, scope: "another", expiresAt: expiry)
+            XCTFail("Grant succeeded despite Deny")
+        } catch {
+            XCTAssertEqual(error as? SecurityPolicyError, denied)
+        }
+        do {
+            try await api.updateApproval(id: original.id, for: .manageCertificates, scope: "edited", expiresAt: expiry, oneShot: false)
+            XCTFail("Edit succeeded despite Deny")
+        } catch {
+            XCTAssertEqual(error as? SecurityPolicyError, denied)
+        }
+        let snapshot = await settings.snapshot()
+        XCTAssertEqual(snapshot.approvals, [original])
+        try await api.revokeApproval(id: original.id)
+        let revoked = await api.snapshot()
+        XCTAssertTrue(revoked.approvals.isEmpty)
+        try await settings.setDisposition(.allow, for: .approveOperation, in: .secure)
+        try await api.grantApproval(for: .manageCertificates, scope: "another", expiresAt: expiry)
+    }
+
     func testScopedApprovalCanBeReplacedAndRevoked() async throws {
         let policy = SecurityPolicyEngine(
             fileURL: nil,

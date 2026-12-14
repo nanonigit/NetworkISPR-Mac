@@ -839,6 +839,14 @@ public actor SecurityPolicyEngine {
         }
     }
 
+    private func ensureApprovalChangesAllowed() throws {
+        try ensureConfigurationWritable()
+        // The administrator's explicit grant satisfies Ask without a recursive approval.
+        guard state.disposition(for: .approveOperation) != .deny else {
+            throw SecurityPolicyError.operationDenied(operation: .approveOperation, scope: "approveOperation")
+        }
+    }
+
     @discardableResult
     public func grantApproval(
         for operation: SecurityOperation,
@@ -847,6 +855,7 @@ public actor SecurityPolicyEngine {
         oneShot: Bool = false,
         now: Date = Date()
     ) async throws -> SecurityPolicyApproval {
+        try withLockedState { try ensureApprovalChangesAllowed() }
         try await authorizePolicyChange()
         let trimmedScope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedScope.isEmpty, trimmedScope.count <= 512 else {
@@ -860,7 +869,7 @@ public actor SecurityPolicyEngine {
             throw SecurityPolicyError.invalidApprovalExpiry
         }
         return try withLockedState {
-            try ensureConfigurationWritable()
+            try ensureApprovalChangesAllowed()
             guard state.disposition(for: operation) == .ask else {
                 throw SecurityPolicyError.approvalOnlyForAskPolicy
             }
@@ -903,6 +912,7 @@ public actor SecurityPolicyEngine {
         oneShot: Bool,
         now: Date = Date()
     ) async throws -> SecurityPolicyApproval {
+        try withLockedState { try ensureApprovalChangesAllowed() }
         try await authorizePolicyChange()
         let trimmedScope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedScope.isEmpty, trimmedScope.count <= 512 else {
@@ -916,7 +926,7 @@ public actor SecurityPolicyEngine {
             throw SecurityPolicyError.invalidApprovalExpiry
         }
         return try withLockedState {
-            try ensureConfigurationWritable()
+            try ensureApprovalChangesAllowed()
             guard let previous = state.approvals.first(where: { $0.id == id }) else {
                 throw SecurityPolicyError.approvalNotFound
             }
