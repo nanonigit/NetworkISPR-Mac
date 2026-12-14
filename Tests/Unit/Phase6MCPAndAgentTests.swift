@@ -509,6 +509,41 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertEqual(audit.first?.decision, .denied)
     }
 
+    func testPassiveAnalysisSharesApprovalAcrossNativeAndMCPAndDeniesBoth() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policyURL = directory.appendingPathComponent("policy.json")
+        let db = try FlowDatabase(fileURL: nil)
+        try await db.upsert(HTTPFlow(id: "fixture-503", method: "GET", scheme: "https", host: "iot.test",
+                                     port: 443, path: "/", statusCode: 503))
+        let policy = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: SecurityPolicyTestAuthorizer())
+        let serverPolicy = SecurityPolicyEngine(fileURL: policyURL)
+        let governance = MCPGovernanceStore(securityPolicy: serverPolicy)
+        let server = MCPServer(database: db, governance: governance, securityPolicy: serverPolicy)
+        let request = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_passive_scan","arguments":{}}}"#
+        let scope = PassiveScanner.analysisScope
+        try await policy.setDisposition(.ask, for: .trafficAnalysis, in: .secure)
+        let unapproved = await server.handleJSONRPCLine(request, sessionID: "fixture")
+        XCTAssertTrue(unapproved?.contains("\"isError\":true") == true)
+        XCTAssertFalse(unapproved?.contains("fixture-503") == true)
+
+        try await policy.grantApproval(for: .trafficAnalysis, scope: scope, expiresAt: Date().addingTimeInterval(60))
+        try await PassiveScanner.authorize(using: policy)
+        let approved = await server.handleJSONRPCLine(request, sessionID: "fixture")
+        XCTAssertTrue(approved?.contains("fixture-503") == true)
+
+        try await policy.setDisposition(.deny, for: .trafficAnalysis, in: .secure)
+        do {
+            try await PassiveScanner.authorize(using: policy)
+            XCTFail("The native analysis entry point must respect Deny.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .trafficAnalysis, scope: scope))
+        }
+        let denied = await server.handleJSONRPCLine(request, sessionID: "fixture")
+        XCTAssertTrue(denied?.contains("\"isError\":true") == true)
+        XCTAssertFalse(denied?.contains("fixture-503") == true)
+    }
+
     func testListFlowsSeparatesMetadataFromRawBodyForInjectionSafety() async throws {
         let db = try FlowDatabase(fileURL: nil)
         let flow = HTTPFlow(

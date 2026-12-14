@@ -15,6 +15,10 @@ final class LocalizationTests: XCTestCase {
         let bundle = try XCTUnwrap(Localization.enclosingAppResources(startingAt: helperDirectory))
         XCTAssertEqual(bundle.bundleURL.standardizedFileURL, expected.standardizedFileURL)
         XCTAssertNotNil(bundle.path(forResource: "en", ofType: "lproj"))
+        let nestedMCP = app.appendingPathComponent("Contents/Helpers/NetworkISPRMCP.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: nestedMCP, withIntermediateDirectories: true)
+        let nestedResources = try XCTUnwrap(Localization.enclosingAppResources(startingAt: nestedMCP))
+        XCTAssertEqual(nestedResources.bundleURL.standardizedFileURL, expected.standardizedFileURL)
         XCTAssertNil(Localization.enclosingAppResources(startingAt: directory))
     }
 

@@ -794,7 +794,7 @@ private extension SecurityOperation {
         case .packetCapture, .tlsDecryption, .cloudAITransmission, .localLLMUse,
              .mcpServerAccess, .externalMCPCall, .activeScan, .usePrivilegedHelper, .configureFlowStorage:
             ("Enforced in this build", "checkmark.circle", .green)
-        case .networkSharing, .manageCertificates, .exportTrafficData, .deleteTrafficData, .manageAuditLog:
+        case .networkSharing, .manageCertificates, .exportTrafficData, .deleteTrafficData, .manageAuditLog, .trafficAnalysis:
             ("Partially enforced", "circle.lefthalf.filled", .orange)
         case .automaticStopAndRecovery:
             ("Emergency stop stays available", "checkmark.circle", .green)

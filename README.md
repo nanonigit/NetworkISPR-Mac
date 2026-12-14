@@ -85,7 +85,7 @@ README.md and README.ja.md are maintained together as part of the development ru
 
 ### Encrypted database selection and migration
 
-A signed build whose app and MCP executable are both entitled to the same data protection keychain access group accepts these launch variables:
+A signed build whose app and MCP bundle are both provisioned and entitled to the same data protection Keychain access group accepts these launch variables. The packaged MCP executable is at `Contents/Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP` inside the Mac app. The existing `Contents/MacOS/NetworkISPRMCP` path points to it. The MCP bundle has its own identifier, `com.nanonigit.NetworkISPRMac.MCP`, for its provisioning profile.
 
 - `NETWORKISPR_FLOW_DB` selects the database. Use the same absolute path for both processes.
 - `NETWORKISPR_FLOW_KEYCHAIN_GROUP` selects the authorized group. With it set, normal startup rejects a plaintext database.
@@ -97,6 +97,10 @@ With `NETWORKISPR_FLOW_DB` unset, administrators can choose or clear an existing
 ### HAR and cURL export
 
 The HTTP Flows screen uses the same masking switch for HAR files and cURL copies. With masking enabled, both redact recognized sensitive query values and remove URL credentials and fragments. Copying cURL checks the **Export traffic data** policy before writing to the clipboard. Under Ask, use `cURL export` for masked copies or `unmasked cURL export` for unmasked copies.
+
+### Passive analysis permissions
+
+The Mac app and MCP use **Analyze traffic** with scope `passive HTTP flow analysis` for passive analysis of stored HTTP flows. This also applies to the app's offline and AI reports. MCP still evaluates its server access rule, and AI providers still apply the configured transmission policy. The HTTP proxy checks the analysis rule for its configured listen address before startup.
 
 ### Flow retention
 

@@ -89,7 +89,7 @@ HTTPフロー画面では、HAR保存とcURLコピーに共通のマスキング
 
 ### 暗号化DBの選択と移行
 
-アプリとMCP実行ファイルの両方が同じデータ保護キーチェーンのアクセスグループを持つ署名済みビルドで、以下を起動時に指定できます。
+アプリとMCPバンドルが、同じデータ保護キーチェーンのアクセスグループを許可するプロファイルと権限を持つ署名済みビルドで、以下を起動時に指定できます。同梱のMCP実行ファイルはMacアプリ内の `Contents/Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP` にあり、従来の `Contents/MacOS/NetworkISPRMCP` からも起動できます。MCPのプロファイルに使うバンドルIDは `com.nanonigit.NetworkISPRMac.MCP` です。
 
 - `NETWORKISPR_FLOW_DB` でDBを指定します。両方に同じ絶対パスを指定してください。
 - `NETWORKISPR_FLOW_KEYCHAIN_GROUP` で署名に含まれるグループを指定します。通常起動では、この指定があると平文DBを開きません。
@@ -97,6 +97,10 @@ HTTPフロー画面では、HAR保存とcURLコピーに共通のマスキング
 既存DBを移行する場合は、キャプチャを停止し、両項目を設定して `NETWORKISPR_FLOW_DB` に既存DBを指定します。Macアプリの **セキュリティ設定 → 概要 → HTTPフローの暗号化** で、コピーを新しいファイルに保存します。CLIでは `NetworkISPRMCP --copy-to-encrypted /absolute/new.sqlite` を実行できます。どちらも出力ポリシーの `encrypted flow database copy` スコープを使います。新しいファイルの保存前にコピーが失敗した場合は、そのコピー用に作成した鍵を削除し、削除にも失敗した場合はエラーを表示します。成功後に切り替える場合は、`NETWORKISPR_FLOW_DB` を新しいDBに変更してアプリとMCPを再起動します。元のDBは元の場所に残ります。コピーに必要な共有キーチェーン権限は開発ビルドに含まれていません。
 
 `NETWORKISPR_FLOW_DB` を指定しない場合は、同じ設定画面で管理者が既存の暗号化DBを選択・解除できます。macOSの管理者認証と「HTTPフローの暗号化ストレージ設定」の許可が必要で、承認範囲は `encrypted flow database selection` です。アプリとMCPは次回起動時に保存したDBを使います。ファイルや鍵を利用できない場合は、選択したDBを開かずにエラーを返します。起動時の `NETWORKISPR_FLOW_DB` がある場合はそちらが優先されます。
+
+### パッシブ診断の権限
+
+保存済みHTTPフローのパッシブ診断には、MacアプリとMCPが共通の「通信解析」ルールと `passive HTTP flow analysis` スコープを使います。オフラインレポートとAIレポートの生成時にも適用します。MCPのアクセス権限とAI送信のポリシーも引き続き適用します。HTTPプロキシの起動前には待受アドレスを対象に「通信解析」を判定します。
 
 ### 通信ログの保持期間
 

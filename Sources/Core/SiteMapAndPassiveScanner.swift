@@ -89,6 +89,14 @@ public struct PassiveFinding: Identifiable, Codable, Sendable, Equatable {
 }
 
 public enum PassiveScanner {
+    public static let analysisScope = "passive HTTP flow analysis"
+
+    public static func authorize(using policy: SecurityPolicyEngine) async throws {
+        try Task.checkCancellation()
+        try await policy.require(.trafficAnalysis, scope: analysisScope)
+        try Task.checkCancellation()
+    }
+
     public static func scan(_ flows: [HTTPFlow]) -> [PassiveFinding] {
         var findings: [PassiveFinding] = []
         for flow in flows {

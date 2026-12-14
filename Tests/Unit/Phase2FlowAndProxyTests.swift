@@ -1199,6 +1199,28 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
     }
 
+    func testMitmproxyTrafficAnalysisDenyKeepsTLSApprovalAndPreventsStartup() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        let scope = "127.0.0.1:8080"
+        let approval = try await policy.grantApproval(
+            for: .tlsDecryption, scope: scope, expiresAt: Date().addingTimeInterval(60), oneShot: true
+        )
+        try await policy.setDisposition(.deny, for: .trafficAnalysis, in: .secure)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        do {
+            try await service.start(config: MitmproxyConfig(configDirectory: dir, binaryPathOverride: "/usr/bin/true"))
+            await service.stop()
+            XCTFail("Analysis Deny must prevent proxy startup.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .trafficAnalysis, scope: scope))
+        }
+        let snapshot = await policy.snapshot()
+        XCTAssertTrue(snapshot.approvals.contains { $0.id == approval.id })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+    }
+
     func testMitmproxyRequiresCertificateManagementBeforeFirstCAGeneration() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

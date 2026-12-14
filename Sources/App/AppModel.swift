@@ -317,13 +317,26 @@ final class AppModel {
         return try await aiClient.listLocalModels(config: aiConfig)
     }
 
+    func runPassiveFlowAnalysis() async throws -> [PassiveFinding] {
+        try await PassiveScanner.authorize(using: securityPolicy)
+        return PassiveScanner.scan(flows)
+    }
+
+    func generateOfflineFlowReport(baselineReport: BaselineEvaluationReport?) async throws -> String {
+        try await PassiveScanner.authorize(using: securityPolicy)
+        return AITrafficReportGenerator.generateOfflineReport(
+            flows: flows, passiveFindings: PassiveScanner.scan(flows), baselineReport: baselineReport,
+            language: localization.resolvedLanguage
+        )
+    }
+
     func runAIAnalysis(
         question: String,
         baselineReport: BaselineEvaluationReport?,
         onTextChunk: (@MainActor @Sendable (String) -> Void)? = nil
     ) async throws -> AICompletionResult {
-        try Task.checkCancellation()
         let configuration = aiConfig
+        try await PassiveScanner.authorize(using: securityPolicy)
         let selectedFlows = flows
         let prompt = AITrafficReportGenerator.generateProviderPrompt(
             flows: selectedFlows, passiveFindings: PassiveScanner.scan(selectedFlows), baselineReport: baselineReport,

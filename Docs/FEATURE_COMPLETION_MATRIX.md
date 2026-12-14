@@ -2,7 +2,22 @@
 
 棚卸し日 2026-12-02。実装の確認対象はこのブランチの作業内容。要件と正式な合格証拠は [GOAL.md](GOAL.md) の G01〜G27 を参照。工程の進行は [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)、実機結果と未検証条件は [TEST_RESULTS.md](TEST_RESULTS.md) と [TECHNICAL_DEBT_BACKLOG.md](TECHNICAL_DEBT_BACKLOG.md) に記録する。
 
-**進捗概算 33%（14.5 / 44点）**。必須機能ごとに重要度を1または2とし、状態の係数を掛けて合計した値。Mac/iPhone経路、主要な解析・連携、データ保護、提供条件と3用途の実機受入を重要度2とした。工程数やテスト合格数による換算ではない。
+**Feature Completion 33%（14.5 / 44点）**。必須機能ごとに重要度を1または2とし、状態の係数を掛けて合計した値。Mac/iPhone経路、主要な解析・連携、データ保護、提供条件と3用途の実機受入を重要度2とした。実装途中の点は進捗を示す。全受入条件の確認を示す「検証済み」は0 / 27件。
+
+**B8 35%（3.5 / 10点）**。同じ係数をG23〜G27に限定。G23/G24は各1点、G25〜G27は各0.5点。SEC-01とSEC-02の終了条件は未達。
+
+**Product Readiness 12.5%（1 / 8項目）**。製品受入を8項目に分け、条件の確認が済んだ項目のみを等分で計上する。
+
+| 製品受入項目 | 状態 |
+| --- | --- |
+| 対象M2でのネイティブビルド・起動 | 確認済み。開発ビルドの実機記録あり |
+| 全必須機能の基本動作 | 未達。G01〜G27の残件を参照 |
+| 実環境での3用途 | 未達。対象端末を含む受入が残る |
+| 実管理者認証・耐改ざん・鍵共有 | 未達。SEC-01/02とBLK-05 |
+| 障害時の停止と復旧・ネットワーク継続 | 未達。実機シナリオが残る |
+| M2での8時間性能・安定性 | 未達。TD-04 |
+| 主要操作の日英・アクセシビリティ | 未達。G17/G21の実画面受入が残る |
+| 署名・公証・配布と手順の再現 | 未達。BLK-03 |
 
 | 状態 | 基準 | 係数 |
 | --- | --- | ---: |
@@ -40,7 +55,7 @@
 | G22 | 3つの製品用途を実機で利用 | 2 | ブロック中 | ローカル試験とMac単体のUSB疎通の記録あり。実IoT操作と観測の照合、許可ソースとの参照、対象端末込みの独立Wi-Fi経路を通した受入が残る（BLK-02/04）。 |
 | G23 | 管理可能なSecure/Testing/Customプロファイルと管理画面 | 2 | 実装済み未検証 | 4区分の管理画面にプロファイル切替と選択プロファイルのルール編集を追加。設定保持の単体試験と日英カタログ照合あり。実画面での編集・再起動後の表示、実macOS管理者認証は未確認。 |
 | G24 | 操作別Allow/Ask/Denyと再利用可能な範囲・期限付き承認 | 2 | 実装済み未検証 | 共通判定、範囲・期限・単発/再利用承認、承認の追加/編集/取消しを管理画面に実装。編集は一度の保存で置換し、監査に取消しと追加を記録する単体試験あり。実画面操作と各実行入口からのAsk承認体験が未確認。 |
-| G25 | UI/API/MCP/AI Agent共通Policy Engineと自己権限拡張拒否 | 2 | 実装中 | Capture開始時の`selectNetworkInterface`/`packetCapture`/`trafficAnalysis`を一括評価し、オフラインPCAP/HAR読込、Traffic Rulesとベースライン保存、通常/透過ProxyのTLS復号、透過モードの共有、初回CA生成、USB HTTPS検証の`generateTestEvidence`と選択回線スコープの`selectNetworkInterface`の一括評価、Repeater/Intruder、Active Scanner、AI、MCP Server/Client、Flow削除、期限切れFlow/PCAPリングバッファ削除、HAR/CA出力へ判定を接続。HARのAsk承認はマスクの有無で別スコープを使う。ルール/ベースライン保存のAsk/Deny・単発承認・破損データ保持・ファイル権限を単体試験。Fault Simulation緊急解除は通常の`trafficAnalysis`とは別に`automaticStopAndRecovery`で判定し、安全に解除を保存できない場合はProxyを停止する。複数前提のAsk/Deny時は単発承認を消費せず、最大512件の判定メタデータを保存する。ネットワーク構成、ヘルパー、隔離等のDecision Pointと同一ユーザー別プロセスへの耐改ざんが残る。 |
+| G25 | UI/API/MCP/AI Agent共通Policy Engineと自己権限拡張拒否 | 2 | 実装中 | Capture開始時の`selectNetworkInterface`/`packetCapture`/`trafficAnalysis`を一括評価し、オフラインPCAP/HAR読込、Traffic Rulesとベースライン保存、通常/透過ProxyのTLS復号、透過モードの共有、初回CA生成、USB HTTPS検証の`generateTestEvidence`と選択回線スコープの`selectNetworkInterface`の一括評価、Repeater/Intruder、Active Scanner、AI、MCP Server/Client、Flow削除、期限切れFlow/PCAPリングバッファ削除、HAR/CA出力へ判定を接続。HARのAsk承認はマスクの有無で別スコープを使う。ルール/ベースライン保存のAsk/Deny・単発承認・破損データ保持・ファイル権限を単体試験。Fault Simulation緊急解除は通常の`trafficAnalysis`とは別に`automaticStopAndRecovery`で判定し、安全に解除を保存できない場合はProxyを停止する。複数前提のAsk/Deny時は単発承認を消費せず、最大512件の判定メタデータを保存する。MacとMCPのパッシブ診断は共通の通信解析スコープを持ち、同じポリシーファイルの承認と拒否を両経路で検証した。プロキシ起動は通信解析ルールも一括判定する。ネットワーク構成、ヘルパー、隔離等のDecision Pointと同一ユーザー別プロセスへの耐改ざんが残る。 |
 | G26 | 管理者限定のポリシー変更とOS認証・権限境界の明示 | 2 | 実装中 | Authorization Servicesを使う変更認証と、製品APIからの認証差替え防止を実装。署名済み管理権限サービス、動的なOS拒否案内、実際の管理者/非管理者試験が残る。 |
 | G27 | セキュリティ設定の一元管理と操作への実反映 | 2 | 実装中 | 概要・ルール・承認・監査の管理画面を追加し、macOS境界と接続状況を表示。インターフェースを使った取得、PCAP/HAR読込とライブ取得、Traffic Rulesとベースライン保存、ProxyのTLS復号と初回CA生成、USB HTTPS検証、期限切れFlow/リングバッファ削除、Flow削除、HAR/CA出力で該当ポリシーを実処理前に評価する。ルールとベースライン保存には既存の`trafficAnalysis`設定を適用し、Fault Simulation緊急解除は別操作の`automaticStopAndRecovery`で判定する。HTTPフローのcURLコピーはマスク付き・マスクなしを別スコープとし、共通の出力ポリシーで判定する。管理画面の適用状況表示の一部は今回のDecision Point追加を反映しておらず、UI根拠に基づく更新が残る。ネットワーク設定、ヘルパー、隔離、保存時暗号化などが残る。HTTPフロー画面から期限切れ削除の確認・手動実行・保持設定が可能で、自動整理には管理者の明示設定と削除ポリシーのAllowが必要。 |
 

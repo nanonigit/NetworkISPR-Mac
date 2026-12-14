@@ -331,7 +331,13 @@ struct SecurityToolsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Button {
-                    findings = PassiveScanner.scan(model.flows)
+                    Task {
+                        do {
+                            findings = try await model.runPassiveFlowAnalysis()
+                        } catch {
+                            model.errorMessage = error.localizedDescription
+                        }
+                    }
                 } label: {
                     Label("収集フローをパッシブ診断 (\(model.flows.count)件)", systemImage: "shield.lefthalf.filled")
                 }

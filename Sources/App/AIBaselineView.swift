@@ -23,6 +23,7 @@ struct AIBaselineView: View {
     @State private var aiDraft = ""
     @State private var aiIsStopping = false
     @State private var aiWasCancelled = false
+    @State private var isGeneratingOfflineReport = false
 
     enum SectionTab: String, CaseIterable, Identifiable {
         case baseline = "機器ベースライン・異常候補 (G20)"
@@ -216,18 +217,21 @@ struct AIBaselineView: View {
 
             HStack(spacing: 12) {
                 Button("オフライン根拠レポート生成（外部送信なし）") {
-                    let passive = PassiveScanner.scan(model.flows)
-                    reportText = AITrafficReportGenerator.generateOfflineReport(
-                        flows: model.flows,
-                        passiveFindings: passive,
-                        baselineReport: evaluationReport,
-                        language: model.localization.resolvedLanguage
-                    )
-                    lastUsage = nil
-                    aiWasCancelled = false
+                    isGeneratingOfflineReport = true
+                    let baselineReport = evaluationReport
+                    Task {
+                        defer { isGeneratingOfflineReport = false }
+                        do {
+                            reportText = try await model.generateOfflineFlowReport(baselineReport: baselineReport)
+                            lastUsage = nil
+                            aiWasCancelled = false
+                        } catch {
+                            model.errorMessage = error.localizedDescription
+                        }
+                    }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(aiTask != nil)
+                .disabled(aiTask != nil || isGeneratingOfflineReport)
 
                 if aiTask != nil {
                     Button(role: .cancel) {
@@ -241,7 +245,7 @@ struct AIBaselineView: View {
                     Button(action: startAIAnalysis) {
                         Label("AIで深掘り解析を実行", systemImage: "sparkles")
                     }
-                    .disabled(!model.aiConfig.kind.isLocal && !model.aiConfig.explicitSendApproved)
+                    .disabled(isGeneratingOfflineReport || (!model.aiConfig.kind.isLocal && !model.aiConfig.explicitSendApproved))
                 }
 
                 Spacer()

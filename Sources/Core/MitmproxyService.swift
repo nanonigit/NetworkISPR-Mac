@@ -528,7 +528,10 @@ public actor MitmproxyService {
 
         let caManager = ProxyCAManager(configDirectory: config.configDirectory)
         let proxyScope = "\(config.listenHost):\(config.listenPort)"
-        var requirements = [SecurityPolicyRequirement(.tlsDecryption, scope: proxyScope)]
+        var requirements = [
+            SecurityPolicyRequirement(.tlsDecryption, scope: proxyScope),
+            SecurityPolicyRequirement(.trafficAnalysis, scope: proxyScope)
+        ]
         if config.mode == .transparent {
             requirements.append(SecurityPolicyRequirement(.networkSharing, scope: proxyScope))
         }

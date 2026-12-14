@@ -51,8 +51,9 @@ public struct Localization: Sendable {
     static func enclosingAppResources(startingAt origin: URL) -> Bundle? {
         var location = origin.standardizedFileURL
         for _ in 0..<8 {
-            if location.pathExtension == "app" {
-                return Bundle(url: location.appendingPathComponent("Contents/Resources/NetworkISPR_NetworkISPRCore.bundle"))
+            if location.pathExtension == "app",
+               let bundle = Bundle(url: location.appendingPathComponent("Contents/Resources/NetworkISPR_NetworkISPRCore.bundle")) {
+                return bundle
             }
             let parent = location.deletingLastPathComponent()
             guard parent != location else { return nil }

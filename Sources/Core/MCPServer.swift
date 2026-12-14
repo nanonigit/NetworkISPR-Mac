@@ -207,22 +207,28 @@ public actor MCPServer {
         let policy = await governance.currentPolicy()
 
         if name != "request_active_action" {
+            let analysisScope: String?
+            switch name {
+            case "check_device_baseline": analysisScope = DeviceBaselineEngine.evaluationScope
+            case "run_passive_scan": analysisScope = PassiveScanner.analysisScope
+            default: analysisScope = nil
+            }
             let target: String
-            if name == "check_device_baseline" {
+            if analysisScope != nil {
                 guard policy.allowReadOnlyTools else {
                     return await deny(sessionID: sessionID, tool: name, category: .readOnlyMetadata,
                                       reason: "Read-only tools disabled by policy.")
                 }
-                target = (arguments["device_id"] as? String) ?? "*"
+                target = name == "check_device_baseline" ? (arguments["device_id"] as? String) ?? "*" : "*"
             } else {
                 target = (arguments["flow_id"] as? String) ?? (arguments["device_id"] as? String) ?? "*"
             }
             do {
                 let scope = "\(name):\(target)"
-                if name == "check_device_baseline" {
+                if let analysisScope {
                     try await securityPolicy.requireAll([
                         SecurityPolicyRequirement(.mcpServerAccess, scope: scope),
-                        SecurityPolicyRequirement(.trafficAnalysis, scope: DeviceBaselineEngine.evaluationScope)
+                        SecurityPolicyRequirement(.trafficAnalysis, scope: analysisScope)
                     ], now: now)
                 } else {
                     try await securityPolicy.require(.mcpServerAccess, scope: scope, now: now)
@@ -378,10 +384,8 @@ public actor MCPServer {
             }
 
         case "run_passive_scan":
-            guard policy.allowReadOnlyTools else {
-                return await deny(sessionID: sessionID, tool: name, category: .readOnlyMetadata, reason: "Read-only tools disabled by policy.")
-            }
             do {
+                try Task.checkCancellation()
                 let flows = try await database.fetchFlows(query: FlowQuery(limit: 500))
                 let findings = PassiveScanner.scan(flows)
                 let serialized: [[String: Any]] = findings.map { f in
