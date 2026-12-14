@@ -57,6 +57,10 @@ struct SecurityPolicyRequirement: Sendable {
     }
 }
 
+enum RunningPolicyDenial: Sendable {
+    case unreadable, denied
+}
+
 public enum SecurityPolicyAuditKind: String, Codable, Sendable, Equatable {
     case operationEvaluated
     case profileChanged
@@ -481,6 +485,12 @@ public actor SecurityPolicyEngine {
         } catch {
             return SecurityPolicySnapshot(configurationIssue: "Policy file could not be read.")
         }
+    }
+
+    func runningDenial(for operations: [SecurityOperation]) -> RunningPolicyDenial? {
+        let current = snapshot()
+        if current.configurationIssue != nil { return .unreadable }
+        return operations.contains { current.disposition(for: $0) == .deny } ? .denied : nil
     }
 
     public func evaluate(

@@ -429,3 +429,5 @@
 "The proxy listen address is invalid." = "プロキシの待受アドレスが無効です。";
 "The proxy stopped because the security policy could not be read." = "セキュリティポリシーを読み込めないため、プロキシを停止しました。";
 "The proxy stopped because the security policy denied an active operation." = "実行中の操作がセキュリティポリシーで拒否されたため、プロキシを停止しました。";
+"Capture stopped because the security policy could not be read." = "セキュリティポリシーを読み込めないため、パケット取得を停止しました。";
+"Capture stopped because the security policy denied an active operation." = "実行中の操作がセキュリティポリシーで拒否されたため、パケット取得を停止しました。";

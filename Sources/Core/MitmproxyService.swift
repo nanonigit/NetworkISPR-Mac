@@ -639,14 +639,15 @@ public actor MitmproxyService {
 
     private func checkRunningPolicy(request: UUID, operations: [SecurityOperation]) async -> Bool {
         guard runningRequest == request, process?.isRunning == true else { return false }
-        let snapshot = await securityPolicy.snapshot()
+        let denial = await securityPolicy.runningDenial(for: operations)
         guard runningRequest == request, process?.isRunning == true, !Task.isCancelled else { return false }
         let message: String
-        if snapshot.configurationIssue != nil {
+        switch denial {
+        case .unreadable:
             message = "The proxy stopped because the security policy could not be read."
-        } else if operations.contains(where: { snapshot.disposition(for: $0) == .deny }) {
+        case .denied:
             message = "The proxy stopped because the security policy denied an active operation."
-        } else {
+        case nil:
             return true
         }
         // Release the monitor before stopping so the shutdown grace period can still run.

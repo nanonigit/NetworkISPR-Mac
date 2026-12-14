@@ -49,6 +49,9 @@ public actor CaptureService {
     private var generation: UUID?
     private var pendingStart: Task<Void, Error>?
     private var pendingStop: Task<Void, Error>?
+    private var policyMonitorTask: Task<Void, Never>?
+    private var monitoredCapture: UUID?
+    private var policyStopFailure: String?
 
     public init(securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)) {
         let engine = CaptureEngine(securityPolicy: securityPolicy)
@@ -115,11 +118,44 @@ public actor CaptureService {
             }
             throw primary
         }
+        policyStopFailure = nil
+        policyMonitorTask?.cancel()
+        monitoredCapture = token
+        let operations = requirements.map(\.operation)
+        policyMonitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard await self?.checkRunningPolicy(capture: token, operations: operations) == true else { return }
+            }
+        }
+    }
+
+    private func checkRunningPolicy(capture: UUID, operations: [SecurityOperation]) async -> Bool {
+        guard monitoredCapture == capture, await active.status().isRunning else { return false }
+        let denial = await securityPolicy.runningDenial(for: operations)
+        guard monitoredCapture == capture, !Task.isCancelled else { return false }
+        let message: String
+        switch denial {
+        case .unreadable: message = "Capture stopped because the security policy could not be read."
+        case .denied: message = "Capture stopped because the security policy denied an active operation."
+        case nil: return true
+        }
+        policyMonitorTask = nil
+        policyStopFailure = Localization.current.text(message)
+        do {
+            try await stop()
+        } catch {
+            policyStopFailure = Localization.current.text(message) + "\n" + error.localizedDescription
+        }
+        return false
     }
 
     public func stop() async throws {
         if let pendingStop { return try await pendingStop.value }
         generation = nil
+        monitoredCapture = nil
+        policyMonitorTask?.cancel()
+        policyMonitorTask = nil
         let start = pendingStart
         let backend = active
         start?.cancel()
@@ -141,5 +177,9 @@ public actor CaptureService {
         try await operation.value
     }
 
-    public func status() async -> CaptureStatus { await active.status() }
+    public func status() async -> CaptureStatus {
+        var status = await active.status()
+        if let policyStopFailure { status.failure = policyStopFailure }
+        return status
+    }
 }

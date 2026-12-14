@@ -429,3 +429,5 @@
 "The proxy listen address is invalid." = "The proxy listen address is invalid.";
 "The proxy stopped because the security policy could not be read." = "The proxy stopped because the security policy could not be read.";
 "The proxy stopped because the security policy denied an active operation." = "The proxy stopped because the security policy denied an active operation.";
+"Capture stopped because the security policy could not be read." = "Capture stopped because the security policy could not be read.";
+"Capture stopped because the security policy denied an active operation." = "Capture stopped because the security policy denied an active operation.";

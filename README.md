@@ -106,6 +106,8 @@ The Mac app and MCP use **Analyze traffic** with scope `passive HTTP flow analys
 
 The proxy also checks **Network isolation** when the listen address is anything other than a numeric loopback address. Hostnames and wildcard addresses use the same policy. The default Secure profile uses Ask with a scope such as `proxy listener 192.0.2.5:8080`. While running, the app checks the relevant rules once per second and stops its proxy if an applicable rule changes to Deny or the policy becomes unreadable. The check leaves approved Ask sessions running and does not consume approvals. System-wide isolation remains a separate requirement.
 
+Live packet capture uses the same runtime policy check for its selected interface, capture, analysis, and registered-helper rules. A denial or unreadable policy stops capture through its normal PCAP close routine. This stop runs independently of Internet Sharing.
+
 ### Flow retention
 
 Set `NETWORKISPR_FLOW_RETENTION_DAYS` to a positive number of days (default: 30). Use `NetworkISPRMCP --retention-preview` to count expired flows and `NetworkISPRMCP --prune-expired` to delete them. Use the same database and keychain settings for both commands. Deletion requires the `expired HTTP flow retention` scope under the Delete Traffic Data policy. Taking a preview does not reserve a set of records. The delete command evaluates the cutoff when it runs.

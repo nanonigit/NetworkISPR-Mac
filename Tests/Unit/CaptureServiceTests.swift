@@ -199,6 +199,43 @@ final class CaptureServiceTests: XCTestCase {
         XCTAssertEqual(localStarts, 0)
         XCTAssertEqual(helperStarts, 0)
     }
+    func testRunningCaptureStopsOnPolicyDenyWithOnlyTheSelectedBackendStopped() async throws {
+        for usesHelper in [false, true] {
+            let local = RoutingBackend(), helper = RoutingBackend()
+            let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: CaptureServicePolicyAuthorizer())
+            let service = CaptureService(local: local, helper: helper, registration: {
+                usesHelper ? .enabled : .notRegistered
+            }, securityPolicy: policy)
+            let operation: SecurityOperation = usesHelper ? .usePrivilegedHelper : .packetCapture
+            try await policy.setDisposition(.ask, for: operation, in: .secure)
+            try await policy.grantApproval(for: operation, scope: "lo0", expiresAt: Date().addingTimeInterval(60), oneShot: true)
+            try await service.start(interface: "lo0", directory: directory, authorized: true)
+
+            do {
+                try await service.start(interface: "lo0", directory: directory, authorized: true)
+                XCTFail("A duplicate start must not replace the active capture.")
+            } catch HelperClientError.busy {}
+
+            try await Task.sleep(for: .milliseconds(1200))
+            let allowed = await service.status()
+            XCTAssertTrue(allowed.isRunning)
+            XCTAssertNil(allowed.failure)
+            try await policy.setDisposition(.deny, for: operation, in: .secure)
+            for _ in 0..<60 {
+                if await service.status().isRunning == false { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let stopped = await service.status()
+            XCTAssertFalse(stopped.isRunning)
+            XCTAssertEqual(stopped.failure, Localization.current.text(
+                "Capture stopped because the security policy denied an active operation."))
+            let localStops = await local.stops, helperStops = await helper.stops
+            XCTAssertEqual(localStops, usesHelper ? 0 : 1)
+            XCTAssertEqual(helperStops, usesHelper ? 1 : 0)
+            if stopped.isRunning { try await service.stop() }
+        }
+    }
+
     func testStorageLimitModeIsSentToBothCaptureBackends() async {
         let local = RoutingBackend(), helper = RoutingBackend()
         let service = CaptureService(local: local, helper: helper, registration: { .notRegistered })

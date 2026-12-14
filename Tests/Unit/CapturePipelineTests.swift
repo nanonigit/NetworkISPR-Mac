@@ -36,6 +36,34 @@ final class CapturePipelineTests: XCTestCase {
         XCTAssertEqual((fileAttributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
     }
 
+    func testPolicySafetyStopPreservesAlreadySavedPCAPFrames() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let frames = [frame(), frame(8)]
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: frames) }, automaticPolling: false)
+        let policyURL = directory.appendingPathComponent("policy.json")
+        let policy = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: CaptureDataPolicyAuthorizer())
+        try await policy.setDisposition(.allow, for: .packetCapture, in: .secure)
+        let service = CaptureService(local: engine, helper: engine, registration: { .notRegistered }, securityPolicy: policy)
+        try await service.start(interface: "lo0", directory: directory, authorized: true)
+        let processed = await engine.processAvailablePackets()
+        XCTAssertTrue(processed)
+        let invalidPolicy = Data("unreadable test policy".utf8)
+        try invalidPolicy.write(to: policyURL)
+
+        for _ in 0..<60 {
+            if await service.status().isRunning == false { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let stopped = await service.status()
+        if stopped.isRunning { try await service.stop() }
+        XCTAssertFalse(stopped.isRunning)
+        XCTAssertEqual(stopped.failure, Localization.current.text("Capture stopped because the security policy could not be read."))
+        XCTAssertEqual(try Data(contentsOf: policyURL), invalidPolicy)
+        let saved = try PCAPReader.read(url: XCTUnwrap(stopped.files.first))
+        XCTAssertEqual(saved.packets.map(\.data), frames.map(\.data))
+    }
+
     func testRotationIncludesNewGlobalHeaderInSessionBudget() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
