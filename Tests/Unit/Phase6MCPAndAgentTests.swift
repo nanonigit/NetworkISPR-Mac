@@ -485,6 +485,60 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["mcp_audit.jsonl"])
     }
 
+    func testMCPSessionRevokeAllCancelsPendingGrant() async throws {
+        actor RevokingAuthorizer: SecurityPolicyAdminAuthorizing {
+            weak var store: MCPGovernanceStore?
+
+            func observe(_ store: MCPGovernanceStore) {
+                self.store = store
+            }
+
+            func authorizePolicyChange() async -> Bool {
+                await store?.revokeAllApprovals()
+                return true
+            }
+        }
+        let authorizer = RevokingAuthorizer()
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: authorizer)
+        let store = MCPGovernanceStore(securityPolicy: policy)
+        await authorizer.observe(store)
+        do {
+            try await store.grantUnmaskApproval(sessionID: "session", flowID: "flow")
+            XCTFail("Pending grant survived revocation")
+        } catch is CancellationError {}
+        let unmask = await store.consumeUnmaskApproval(sessionID: "session", flowID: "flow")
+        XCTAssertFalse(unmask)
+    }
+
+    func testMCPSessionGrantsRequireAdminAndRespectApprovalDeny() async throws {
+        for authorized in [false, true] {
+            let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityPolicyTestAuthorizer(allowed: authorized))
+            let store = MCPGovernanceStore(securityPolicy: policy)
+            if authorized {
+                try await policy.setDisposition(.deny, for: .approveOperation, in: .secure)
+            }
+            let expected: SecurityPolicyError = authorized
+                ? .operationDenied(operation: .approveOperation, scope: "approveOperation")
+                : .administratorAuthorizationRequired
+            do {
+                try await store.grantUnmaskApproval(sessionID: "session", flowID: "flow")
+                XCTFail("Unexpected unmask grant")
+            } catch {
+                XCTAssertEqual(error as? SecurityPolicyError, expected)
+            }
+            do {
+                try await store.grantActiveApproval(sessionID: "session", toolName: "tool", targetSummary: "fixture")
+                XCTFail("Unexpected tool grant")
+            } catch {
+                XCTAssertEqual(error as? SecurityPolicyError, expected)
+            }
+            let unmask = await store.consumeUnmaskApproval(sessionID: "session", flowID: "flow")
+            let active = await store.consumeActiveApproval(sessionID: "session", toolName: "tool")
+            XCTAssertFalse(unmask)
+            XCTAssertFalse(active)
+        }
+    }
+
     func testMCPListScopeAndRevocationOnOpenSession() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -654,7 +708,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
 
         // 3. Grant one-shot approval ONLY for (sess-1, flow-A)
         let now = Date()
-        let approval = await gov.grantUnmaskApproval(sessionID: "sess-1", flowID: "flow-A", ttlSeconds: 60, oneShot: true, now: now)
+        let approval = try await gov.grantUnmaskApproval(sessionID: "sess-1", flowID: "flow-A", ttlSeconds: 60, oneShot: true, now: now)
 
         let blockedUnmasked = await server.handleJSONRPCLine(unmaskAReq, sessionID: "sess-1", now: now)
         XCTAssertTrue(blockedUnmasked?.contains("\"isError\":true") == true)
@@ -721,7 +775,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         let needApproval = try XCTUnwrap(rawNeedApproval)
         XCTAssertTrue(needApproval.contains("approval_required"))
 
-        _ = await gov.grantActiveApproval(sessionID: "agent-x", toolName: "request_active_action", targetSummary: "test")
+        _ = try await gov.grantActiveApproval(sessionID: "agent-x", toolName: "request_active_action", targetSummary: "test")
         try await securityPolicy.setDisposition(.deny, for: .mcpServerAccess, in: .secure)
         let denied = await server.handleJSONRPCLine(activeReq, sessionID: "agent-x")
         XCTAssertTrue(denied?.contains("\"isError\":true") == true)
@@ -758,7 +812,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
 
         let scope = try ExternalMCPClient.approvalScope(server: serverCfg, toolName: "read_symbol")
         let target = try ExternalMCPClient.approvalTarget(argumentsJSON: "{}")
-        _ = await gov.grantActiveApproval(sessionID: "agent-x", toolName: scope, targetSummary: target)
+        _ = try await gov.grantActiveApproval(sessionID: "agent-x", toolName: scope, targetSummary: target)
         var changedCommand = serverCfg
         changedCommand.arguments = ["different"]
         for (connection, arguments) in [(changedCommand, "{}"), (serverCfg, #"{"file":"other"}"#)] {

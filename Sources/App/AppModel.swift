@@ -447,14 +447,19 @@ final class AppModel {
         await refreshMCPState()
     }
 
-    func grantScopedUnmaskApproval(sessionID: String, flowID: String, ttlSeconds: TimeInterval, oneShot: Bool) async {
-        _ = await mcpGovernance.grantUnmaskApproval(
-            sessionID: sessionID,
-            flowID: flowID,
-            ttlSeconds: ttlSeconds,
-            oneShot: oneShot
-        )
-        await refreshMCPState()
+    func grantScopedUnmaskApproval(sessionID: String, flowID: String, ttlSeconds: TimeInterval, oneShot: Bool) async -> Bool {
+        do {
+            try await mcpGovernance.grantUnmaskApproval(
+                sessionID: sessionID, flowID: flowID, ttlSeconds: ttlSeconds, oneShot: oneShot
+            )
+            await refreshMCPState()
+            return true
+        } catch let error as SecurityPolicyError {
+            errorMessage = error.localizedErrorDescription(using: localization)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        return false
     }
 
     func revokeAllMCPApprovals() async {

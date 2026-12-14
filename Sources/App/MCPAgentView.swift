@@ -83,13 +83,13 @@ struct MCPAgentView: View {
                     HStack {
                         Button("このFlow IDのみアンマスク承認を発行") {
                             Task {
-                                await model.grantScopedUnmaskApproval(
+                                let granted = await model.grantScopedUnmaskApproval(
                                     sessionID: approvalSessionID,
                                     flowID: approvalFlowID,
                                     ttlSeconds: TimeInterval(approvalTTLSeconds),
                                     oneShot: approvalOneShot
                                 )
-                                approvalFlowID = ""
+                                if granted { approvalFlowID = "" }
                             }
                         }
                         .buttonStyle(.borderedProminent)

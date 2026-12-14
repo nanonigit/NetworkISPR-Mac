@@ -839,6 +839,13 @@ public actor SecurityPolicyEngine {
         }
     }
 
+    func authorizeMCPApproval() async throws {
+        try withLockedState { try ensureApprovalChangesAllowed() }
+        try await authorizePolicyChange()
+        try Task.checkCancellation()
+        try withLockedState { try ensureApprovalChangesAllowed() }
+    }
+
     private func ensureApprovalChangesAllowed() throws {
         try ensureConfigurationWritable()
         // The administrator's explicit grant satisfies Ask without a recursive approval.

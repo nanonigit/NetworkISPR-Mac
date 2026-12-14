@@ -160,6 +160,14 @@ public actor MCPGovernanceStore {
         policy
     }
 
+    private var approvalGeneration = UUID()
+
+    private func authorizeNewApproval() async throws {
+        let generation = approvalGeneration
+        try await securityPolicy.authorizeMCPApproval()
+        guard generation == approvalGeneration else { throw CancellationError() }
+    }
+
     /// Grants unmask approval strictly scoped to a single (sessionID, flowID) with a bounded TTL.
     @discardableResult
     public func grantUnmaskApproval(
@@ -168,7 +176,8 @@ public actor MCPGovernanceStore {
         ttlSeconds: TimeInterval = 120,
         oneShot: Bool = true,
         now: Date = Date()
-    ) -> ScopedUnmaskApproval {
+    ) async throws -> ScopedUnmaskApproval {
+        try await authorizeNewApproval()
         let clampedTTL = max(5, min(ttlSeconds, 600))
         let approval = ScopedUnmaskApproval(
             sessionID: sessionID,
@@ -221,7 +230,8 @@ public actor MCPGovernanceStore {
         targetSummary: String,
         ttlSeconds: TimeInterval = 120,
         now: Date = Date()
-    ) -> ActiveActionApproval {
+    ) async throws -> ActiveActionApproval {
+        try await authorizeNewApproval()
         let clampedTTL = max(5, min(ttlSeconds, 600))
         let approval = ActiveActionApproval(
             sessionID: sessionID,
@@ -259,6 +269,7 @@ public actor MCPGovernanceStore {
     }
 
     public func revokeAllApprovals() {
+        approvalGeneration = UUID()
         unmaskApprovals.removeAll()
         activeApprovals.removeAll()
     }

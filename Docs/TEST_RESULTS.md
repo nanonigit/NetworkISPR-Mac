@@ -474,3 +474,9 @@ The grant and edit APIs now check approveOperation before authentication and aga
 一覧で未使用のIDを承認範囲に使っていたため、一覧の範囲を固定。操作要求にもMCPアクセスと操作の一括判定を適用。関連6件成功。別途、デバッグ版NetworkISPRMCPを一時ホーム・空DBで起動し、同一stdio接続で初期許可、Ask拒否、承認後2回成功、取消し後拒否を確認。別プロセス試験は一時設定の差し替えで実施。管理画面の認証と署名済みDB共有は未検証。
 
 Six focused tests passed. A separate stdio process honored changes to a temporary policy across five requests without restarting. The action test covers authorization only.
+
+### 2026-12-14 B8 / G24 MCPセッション承認
+
+MCPの一時承認が共通の発行制限を参照していなかった。マスク解除とツール承認の両方で管理者認証の前後にDenyを判定し、一括取消し時に認証中の発行も無効化。認証拒否、Deny、取消し競合、既存の単発承認を含む対象6件成功。認証は試験用。LazywebのHPアクセス拒否画面を参考に、拒否時にエラーを表示し入力を保持する。実画面は未検証。
+
+All six focused tests passed with a test authorizer. Both temporary grant APIs now enforce administrator authorization and the approval policy. Native prompts and input retention still require interactive verification.
