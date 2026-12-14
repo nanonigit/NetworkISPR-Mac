@@ -253,9 +253,9 @@
 "Connected decision points" = "判定を接続済み";
 "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning" = "パケット取得、TLS復号、Cloud/Local AI、MCP Server/Client、アクティブスキャン";
 "Partially connected" = "一部接続済み";
-"Transparent sharing startup, certificate management beyond CA export, partial traffic data controls, and policy audit" = "透過共有の開始、CA出力に限られる証明書管理、一部の通信データ操作、ポリシー監査";
+"Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit" = "透過共有、プロキシ待受の隔離、通信解析、証明書と通信データの管理、ポリシー監査";
 "Not connected yet" = "未接続";
-"Authentication modes, interface and IP configuration, helper installation, general traffic analysis, test evidence, isolation, approval execution, PCAP management and retention" = "認証モード、インターフェース/IP設定、ヘルパー導入、一般通信解析、検証ログ、隔離、承認実行、PCAP管理、保持期間";
+"Authentication modes, network and IP configuration, helper installation, and system-wide network isolation" = "認証モード、ネットワークとIPの設定、ヘルパー導入、システム全体のネットワーク隔離";
 "macOS permission boundary" = "macOSの権限境界";
 "App policy cannot grant macOS permissions or override signing and trust requirements." = "アプリのポリシーでmacOS権限、署名、信頼設定の要件を上書きすることはできません。";
 "macOS blocking guidance" = "パケット取得は現在のmacOSユーザー権限で動作します。このビルドでは特権ヘルパーを導入していません。対応する権限と共有手順は「取得準備」と「セットアップウィザード」で確認してください。アプリのポリシーでmacOSの拒否を回避することはできません。";
@@ -289,6 +289,7 @@
 "Manage audit log" = "監査ログ管理";
 "Generate test evidence" = "検証用データ生成";
 "Network isolation" = "ネットワーク隔離";
+"Controls proxy listeners outside numeric loopback, including hostnames." = "ループバックIPアドレス以外でのプロキシ待受を制御します。ホスト名での待受も対象です。";
 "Send data to cloud AI" = "クラウドAIへのデータ送信";
 "Use local language model" = "ローカルLLMの利用";
 "MCP server access" = "MCPサーバーへのアクセス";
@@ -425,3 +426,4 @@
 "Clear saved database selection" = "DBの選択を解除";
 "Restart NetworkISPR and MCP to use the saved database selection." = "選択したDBを使うには、NetworkISPRとMCPを再起動してください。";
 "Configure encrypted flow storage" = "HTTPフローの暗号化ストレージ設定";
+"The proxy listen address is invalid." = "プロキシの待受アドレスが無効です。";

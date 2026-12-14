@@ -112,8 +112,8 @@ struct SecuritySettingsView: View {
 
             Section(LocalizedStringKey("Policy coverage")) {
                 coverageRow("Connected decision points", detail: "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning", connected: true)
-                coverageRow("Partially connected", detail: "Transparent sharing startup, certificate management beyond CA export, partial traffic data controls, and policy audit", connected: nil)
-                coverageRow("Not connected yet", detail: "Authentication modes, interface and IP configuration, helper installation, general traffic analysis, test evidence, isolation, approval execution, PCAP management and retention", connected: false)
+                coverageRow("Partially connected", detail: "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit", connected: nil)
+                coverageRow("Not connected yet", detail: "Authentication modes, network and IP configuration, helper installation, and system-wide network isolation", connected: false)
             }
 
             Section(LocalizedStringKey("Encrypted flow database")) {
@@ -193,6 +193,11 @@ struct SecuritySettingsView: View {
                                 )
                                 .font(.caption)
                                 .foregroundStyle(operation.coverage.color)
+                                if operation == .networkIsolation {
+                                    Text(LocalizedStringKey("Controls proxy listeners outside numeric loopback, including hostnames."))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                             Spacer(minLength: 12)
                             Picker(
@@ -794,7 +799,8 @@ private extension SecurityOperation {
         case .packetCapture, .tlsDecryption, .cloudAITransmission, .localLLMUse,
              .mcpServerAccess, .externalMCPCall, .activeScan, .usePrivilegedHelper, .configureFlowStorage:
             ("Enforced in this build", "checkmark.circle", .green)
-        case .networkSharing, .manageCertificates, .exportTrafficData, .deleteTrafficData, .manageAuditLog, .trafficAnalysis:
+        case .networkSharing, .manageCertificates, .exportTrafficData, .deleteTrafficData, .manageAuditLog,
+             .trafficAnalysis, .networkIsolation:
             ("Partially enforced", "circle.lefthalf.filled", .orange)
         case .automaticStopAndRecovery:
             ("Emergency stop stays available", "checkmark.circle", .green)

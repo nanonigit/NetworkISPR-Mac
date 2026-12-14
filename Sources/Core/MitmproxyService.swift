@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 public enum ProxyMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case regular = "regular"
@@ -28,6 +29,23 @@ public struct MitmproxyConfig: Codable, Sendable, Equatable {
         self.configDirectory = configDirectory
         self.binaryPathOverride = binaryPathOverride
         self.passthroughHosts = passthroughHosts
+    }
+
+    // A hostname may resolve to an address outside loopback. Only numeric loopback bypasses this check.
+    var listenerIsolationScope: String? {
+        var ipv4 = in_addr()
+        if listenHost.withCString({ inet_pton(AF_INET, $0, &ipv4) }) == 1,
+           UInt32(bigEndian: ipv4.s_addr) >> 24 == 127 {
+            return nil
+        }
+        var ipv6 = in6_addr()
+        if listenHost.withCString({ inet_pton(AF_INET6, $0, &ipv6) }) == 1,
+           withUnsafeBytes(of: ipv6, { $0.dropLast().allSatisfy { $0 == 0 } && $0.last == 1 }) {
+            return nil
+        }
+        let host = listenHost.isEmpty ? "*" : listenHost
+        let scopedHost = host.contains(":") ? "[\(host)]" : host
+        return "proxy listener \(scopedHost):\(listenPort)"
     }
 }
 
@@ -65,6 +83,7 @@ public struct ProxyStatus: Sendable, Equatable {
 public enum MitmproxyError: Error, LocalizedError, Sendable {
     case binaryNotFound
     case alreadyRunning
+    case invalidListenHost
     case launchFailed(String)
 
     public var errorDescription: String? {
@@ -73,6 +92,8 @@ public enum MitmproxyError: Error, LocalizedError, Sendable {
             return "mitmdump was not found. Install mitmproxy (e.g. `brew install mitmproxy`) or configure its path."
         case .alreadyRunning:
             return "mitmproxy is already running."
+        case .invalidListenHost:
+            return Localization.current.text("The proxy listen address is invalid.")
         case .launchFailed(let message):
             return "Failed to launch mitmdump: \(message)"
         }
@@ -514,6 +535,7 @@ public actor MitmproxyService {
     }
 
     public func start(config: MitmproxyConfig) async throws {
+        guard !config.listenHost.utf8.contains(0) else { throw MitmproxyError.invalidListenHost }
         guard startRequest == nil, !isStopping, process?.isRunning != true else {
             throw MitmproxyError.alreadyRunning
         }
@@ -528,7 +550,11 @@ public actor MitmproxyService {
 
         let caManager = ProxyCAManager(configDirectory: config.configDirectory)
         let proxyScope = "\(config.listenHost):\(config.listenPort)"
-        var requirements = [
+        var requirements: [SecurityPolicyRequirement] = []
+        if let scope = config.listenerIsolationScope {
+            requirements.append(SecurityPolicyRequirement(.networkIsolation, scope: scope))
+        }
+        requirements += [
             SecurityPolicyRequirement(.tlsDecryption, scope: proxyScope),
             SecurityPolicyRequirement(.trafficAnalysis, scope: proxyScope)
         ]

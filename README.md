@@ -104,6 +104,8 @@ Under Ask, copying an analysis report uses scope `traffic report copy`. The MCP 
 
 The Mac app and MCP use **Analyze traffic** with scope `passive HTTP flow analysis` for passive analysis of stored HTTP flows. This also applies to the app's offline and AI reports. MCP still evaluates its server access rule, and AI providers still apply the configured transmission policy. The HTTP proxy checks the analysis rule for its configured listen address before startup.
 
+The proxy also checks **Network isolation** when the listen address is anything other than a numeric loopback address. Hostnames and wildcard addresses use the same policy. The default Secure profile uses Ask with a scope such as `proxy listener 192.0.2.5:8080`. This controls the app's listener at startup. System-wide isolation remains a separate requirement.
+
 ### Flow retention
 
 Set `NETWORKISPR_FLOW_RETENTION_DAYS` to a positive number of days (default: 30). Use `NetworkISPRMCP --retention-preview` to count expired flows and `NetworkISPRMCP --prune-expired` to delete them. Use the same database and keychain settings for both commands. Deletion requires the `expired HTTP flow retention` scope under the Delete Traffic Data policy. Taking a preview does not reserve a set of records. The delete command evaluates the cutoff when it runs.

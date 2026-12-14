@@ -253,9 +253,9 @@
 "Connected decision points" = "Connected decision points";
 "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning" = "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning";
 "Partially connected" = "Partially connected";
-"Transparent sharing startup, certificate management beyond CA export, partial traffic data controls, and policy audit" = "Transparent sharing startup, certificate management beyond CA export, partial traffic data controls, and policy audit";
+"Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit" = "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit";
 "Not connected yet" = "Not connected yet";
-"Authentication modes, interface and IP configuration, helper installation, general traffic analysis, test evidence, isolation, approval execution, PCAP management and retention" = "Authentication modes, interface and IP configuration, helper installation, general traffic analysis, test evidence, isolation, approval execution, PCAP management and retention";
+"Authentication modes, network and IP configuration, helper installation, and system-wide network isolation" = "Authentication modes, network and IP configuration, helper installation, and system-wide network isolation";
 "macOS permission boundary" = "macOS permission boundary";
 "App policy cannot grant macOS permissions or override signing and trust requirements." = "App policy cannot grant macOS permissions or override signing and trust requirements.";
 "macOS blocking guidance" = "Packet capture uses the current macOS user's permissions. The privileged helper is not installed in this build. Review Capture Readiness and the Setup Wizard for the supported permission and sharing steps; app policy cannot bypass a macOS denial.";
@@ -289,6 +289,7 @@
 "Manage audit log" = "Manage audit log";
 "Generate test evidence" = "Generate test evidence";
 "Network isolation" = "Network isolation";
+"Controls proxy listeners outside numeric loopback, including hostnames." = "Controls proxy listeners outside numeric loopback, including hostnames.";
 "Send data to cloud AI" = "Send data to cloud AI";
 "Use local language model" = "Use local language model";
 "MCP server access" = "MCP server access";
@@ -425,3 +426,4 @@
 "Clear saved database selection" = "Clear saved database selection";
 "Restart NetworkISPR and MCP to use the saved database selection." = "Restart NetworkISPR and MCP to use the saved database selection.";
 "Configure encrypted flow storage" = "Configure encrypted flow storage";
+"The proxy listen address is invalid." = "The proxy listen address is invalid.";

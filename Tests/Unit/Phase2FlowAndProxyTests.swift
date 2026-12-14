@@ -1199,6 +1199,59 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
     }
 
+    func testMitmproxyChecksNetworkIsolationBeforeNonLoopbackStartup() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policy = try await policyAllowing(.manageCertificates)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        let config = MitmproxyConfig(listenHost: "192.0.2.5", configDirectory: directory, binaryPathOverride: "/usr/bin/true")
+        let scope = "proxy listener 192.0.2.5:8080"
+        let expiry = Date().addingTimeInterval(60)
+        let tlsApproval = try await policy.grantApproval(
+            for: .tlsDecryption, scope: "192.0.2.5:8080", expiresAt: expiry, oneShot: true
+        )
+
+        do {
+            try await service.start(config: config)
+            XCTFail("Ask must prevent a listener outside loopback from starting.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .networkIsolation, scope: scope))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        let beforeApproval = await policy.snapshot()
+        XCTAssertTrue(beforeApproval.approvals.contains { $0.id == tlsApproval.id })
+
+        let isolationApproval = try await policy.grantApproval(
+            for: .networkIsolation, scope: scope, expiresAt: expiry, oneShot: true
+        )
+        try await policy.setDisposition(.deny, for: .networkIsolation, in: .secure)
+        do {
+            try await service.start(config: config)
+            XCTFail("Deny must override an existing isolation approval.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .networkIsolation, scope: scope))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        let afterDeny = await policy.snapshot()
+        XCTAssertEqual(Set(afterDeny.approvals.map(\.id)), Set([tlsApproval.id, isolationApproval.id]))
+
+        try await policy.setDisposition(.ask, for: .networkIsolation, in: .secure)
+        try await service.start(config: config)
+        await service.stop()
+        let afterStart = await policy.snapshot()
+        XCTAssertTrue(afterStart.approvals.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("networkispr_bridge.py").path))
+    }
+
+    func testMitmproxyListenerClassificationRequiresApprovalForHostnamesAndWildcardAddresses() {
+        for address in ["127.0.0.1", "127.0.0.2", "::1", "0:0:0:0:0:0:0:1"] {
+            XCTAssertNil(MitmproxyConfig(listenHost: address).listenerIsolationScope, address)
+        }
+        for address in ["", "0.0.0.0", "::", "localhost", "127.example.test", "::ffff:127.0.0.1"] {
+            XCTAssertNotNil(MitmproxyConfig(listenHost: address).listenerIsolationScope, address)
+        }
+    }
+
     func testMitmproxyTrafficAnalysisDenyKeepsTLSApprovalAndPreventsStartup() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
