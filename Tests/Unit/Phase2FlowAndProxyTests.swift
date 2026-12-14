@@ -1243,6 +1243,70 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("networkispr_bridge.py").path))
     }
 
+    func testMitmproxyStopsRunningListenerWhenIsolationChangesToDeny() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = directory.appendingPathComponent("proxy-test")
+        try Data("#!/bin/sh\nexec /bin/sleep 30\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let policyURL = directory.appendingPathComponent("policy.json")
+        let administrator = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        let servicePolicy = SecurityPolicyEngine(fileURL: policyURL)
+        try await administrator.setDisposition(.allow, for: .tlsDecryption, in: .secure)
+        try await administrator.setDisposition(.allow, for: .manageCertificates, in: .secure)
+        try await administrator.grantApproval(for: .networkIsolation, scope: "proxy listener 192.0.2.5:8080",
+                                              expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: servicePolicy)
+        let config = MitmproxyConfig(listenHost: "192.0.2.5", configDirectory: directory, binaryPathOverride: executable.path)
+        try await service.start(config: config)
+        // Allow the monitor to observe Ask after the one-shot approval has been used.
+        try await Task.sleep(for: .milliseconds(1200))
+        let running = await service.status()
+        XCTAssertTrue(running.isRunning)
+        XCTAssertNil(running.lastError)
+
+        try await administrator.setDisposition(.deny, for: .networkIsolation, in: .secure)
+        for _ in 0..<60 {
+            if await service.status().isRunning == false { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let stopped = await service.status()
+        await service.stop()
+        XCTAssertFalse(stopped.isRunning)
+        XCTAssertEqual(stopped.lastError, Localization.current.text(
+            "The proxy stopped because the security policy denied an active operation."))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("networkispr_bridge.py").path))
+    }
+
+    func testMitmproxyStopsRunningProxyWhenPolicyBecomesUnreadable() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = directory.appendingPathComponent("proxy-test")
+        try Data("#!/bin/sh\nexec /bin/sleep 30\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let policyURL = directory.appendingPathComponent("policy.json")
+        let administrator = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        try await administrator.setDisposition(.allow, for: .tlsDecryption, in: .secure)
+        try await administrator.setDisposition(.allow, for: .manageCertificates, in: .secure)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil),
+                                      securityPolicy: SecurityPolicyEngine(fileURL: policyURL))
+        try await service.start(config: MitmproxyConfig(configDirectory: directory, binaryPathOverride: executable.path))
+        let invalidPolicy = Data("invalid policy fixture".utf8)
+        try invalidPolicy.write(to: policyURL)
+        for _ in 0..<60 {
+            if await service.status().isRunning == false { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let stopped = await service.status()
+        await service.stop()
+        XCTAssertFalse(stopped.isRunning)
+        XCTAssertEqual(stopped.lastError, Localization.current.text(
+            "The proxy stopped because the security policy could not be read."))
+        XCTAssertEqual(try Data(contentsOf: policyURL), invalidPolicy)
+    }
+
     func testMitmproxyListenerClassificationRequiresApprovalForHostnamesAndWildcardAddresses() {
         for address in ["127.0.0.1", "127.0.0.2", "::1", "0:0:0:0:0:0:0:1"] {
             XCTAssertNil(MitmproxyConfig(listenHost: address).listenerIsolationScope, address)

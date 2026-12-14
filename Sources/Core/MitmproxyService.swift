@@ -501,6 +501,7 @@ public actor MitmproxyService {
     private var startRequest: UUID?
     private var isStopping = false
     private var readerTask: Task<Void, Never>?
+    private var policyMonitorTask: Task<Void, Never>?
     private var currentConfig: MitmproxyConfig = MitmproxyConfig()
     private var capturedCount = 0
     private var lastRetentionCheck: Date?
@@ -561,6 +562,7 @@ public actor MitmproxyService {
         if config.mode == .transparent {
             requirements.append(SecurityPolicyRequirement(.networkSharing, scope: proxyScope))
         }
+        let runningOperations = requirements.map(\.operation)
         if caManager.requiresGenerationAuthorization {
             requirements.append(SecurityPolicyRequirement(.manageCertificates, scope: "CA certificate generation"))
         }
@@ -605,6 +607,14 @@ public actor MitmproxyService {
         self.runningRequest = request
         self.currentConfig = config
         self.lastError = nil
+        self.policyMonitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard await self?.checkRunningPolicy(request: request, operations: runningOperations) == true else {
+                    return
+                }
+            }
+        }
 
         let handle = stdoutPipe.fileHandleForReading
         self.readerTask = Task.detached(priority: .utility) { [weak self] in
@@ -627,10 +637,31 @@ public actor MitmproxyService {
         }
     }
 
+    private func checkRunningPolicy(request: UUID, operations: [SecurityOperation]) async -> Bool {
+        guard runningRequest == request, process?.isRunning == true else { return false }
+        let snapshot = await securityPolicy.snapshot()
+        guard runningRequest == request, process?.isRunning == true, !Task.isCancelled else { return false }
+        let message: String
+        if snapshot.configurationIssue != nil {
+            message = "The proxy stopped because the security policy could not be read."
+        } else if operations.contains(where: { snapshot.disposition(for: $0) == .deny }) {
+            message = "The proxy stopped because the security policy denied an active operation."
+        } else {
+            return true
+        }
+        // Release the monitor before stopping so the shutdown grace period can still run.
+        policyMonitorTask = nil
+        lastError = Localization.current.text(message)
+        await stop()
+        return false
+    }
+
     private func recordUnexpectedExit(request: UUID, status: Int32) {
         guard runningRequest == request, !isStopping else { return }
         runningRequest = nil
         process = nil
+        policyMonitorTask?.cancel()
+        policyMonitorTask = nil
         lastError = Localization.current.format("mitmdumpが終了しました（終了コード %@）。", String(status))
     }
 
@@ -640,6 +671,8 @@ public actor MitmproxyService {
         guard !isStopping else { return }
         isStopping = true
         defer { isStopping = false }
+        policyMonitorTask?.cancel()
+        policyMonitorTask = nil
         readerTask?.cancel()
         readerTask = nil
         guard let proc = process else { return }

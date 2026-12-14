@@ -104,7 +104,7 @@ Under Ask, copying an analysis report uses scope `traffic report copy`. The MCP 
 
 The Mac app and MCP use **Analyze traffic** with scope `passive HTTP flow analysis` for passive analysis of stored HTTP flows. This also applies to the app's offline and AI reports. MCP still evaluates its server access rule, and AI providers still apply the configured transmission policy. The HTTP proxy checks the analysis rule for its configured listen address before startup.
 
-The proxy also checks **Network isolation** when the listen address is anything other than a numeric loopback address. Hostnames and wildcard addresses use the same policy. The default Secure profile uses Ask with a scope such as `proxy listener 192.0.2.5:8080`. This controls the app's listener at startup. System-wide isolation remains a separate requirement.
+The proxy also checks **Network isolation** when the listen address is anything other than a numeric loopback address. Hostnames and wildcard addresses use the same policy. The default Secure profile uses Ask with a scope such as `proxy listener 192.0.2.5:8080`. While running, the app checks the relevant rules once per second and stops its proxy if an applicable rule changes to Deny or the policy becomes unreadable. The check leaves approved Ask sessions running and does not consume approvals. System-wide isolation remains a separate requirement.
 
 ### Flow retention
 
