@@ -91,6 +91,8 @@ HTTPフロー画面では、HAR保存とcURLコピーに共通のマスキング
 
 CAの書き出しでは、検証済みの公開X.509証明書1件をPEM形式で保存します。秘密鍵などのデータが混在するファイルや、プロキシ設定フォルダ内への書き出しは拒否します。Askの場合は「証明書管理」の `CA certificate export` スコープを承認します。
 
+プロキシ起動時に専用のCA保管フォルダを0700とし、PEMとPKCS #12の秘密鍵ファイルを所有者だけが読み書きできるようにします。リンクされたCAファイルは拒否します。起動承認中に鍵ファイルの有無が変わった場合は起動を中止し、次回の起動操作でCA生成の許可を判定し直します。
+
 ### 暗号化DBの選択と移行
 
 アプリとMCPバンドルが、同じデータ保護キーチェーンのアクセスグループを許可するプロファイルと権限を持つ署名済みビルドで、以下を起動時に指定できます。同梱のMCP実行ファイルはMacアプリ内の `Contents/Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP` にあり、従来の `Contents/MacOS/NetworkISPRMCP` からも起動できます。MCPのプロファイルに使うバンドルIDは `com.nanonigit.NetworkISPRMac.MCP` です。

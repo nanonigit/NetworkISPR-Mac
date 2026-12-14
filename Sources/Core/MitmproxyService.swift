@@ -563,13 +563,14 @@ public actor MitmproxyService {
             requirements.append(SecurityPolicyRequirement(.networkSharing, scope: proxyScope))
         }
         let runningOperations = requirements.map(\.operation)
-        if caManager.requiresGenerationAuthorization {
+        let needsCAGeneration = try caManager.needsGeneration()
+        if needsCAGeneration {
             requirements.append(SecurityPolicyRequirement(.manageCertificates, scope: "CA certificate generation"))
         }
         try await securityPolicy.requireAll(requirements)
         guard startRequest == request else { throw CancellationError() }
         try Task.checkCancellation()
-        try caManager.ensureConfigDirectory()
+        try caManager.prepareForStartup(authorizedGeneration: needsCAGeneration)
         let addonURL = config.configDirectory.appendingPathComponent("networkispr_bridge.py")
         try MitmproxyAddonScript.source.write(to: addonURL, atomically: true, encoding: .utf8)
 

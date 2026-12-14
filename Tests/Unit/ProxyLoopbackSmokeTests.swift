@@ -110,6 +110,9 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             XCTAssertEqual(response.output, "NetworkISPR loopback fixture")
 
             try await caManager.exportCertificate(to: proxyCA, securityPolicy: policy)
+            for key in [caManager.caKeyAndCertificateURL, configDirectory.appendingPathComponent("mitmproxy-ca.p12")] {
+                XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: key.path)[.posixPermissions] as? Int, 0o600)
+            }
             let tlsResponse = try curl(proxy + ["--cacert", proxyCA.path, https])
             XCTAssertEqual(tlsResponse.status, 0, tlsResponse.output)
             XCTAssertEqual(tlsResponse.output, "NetworkISPR loopback fixture")

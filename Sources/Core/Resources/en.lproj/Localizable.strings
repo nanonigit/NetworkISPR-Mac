@@ -434,3 +434,5 @@
 "The file must contain exactly one public X.509 certificate." = "The file must contain exactly one public X.509 certificate.";
 "Choose an export destination outside the proxy configuration directory." = "Choose an export destination outside the proxy configuration directory.";
 "公開CA証明書を読み込めません。mitmproxyの証明書ファイルを確認してください。" = "The public CA certificate could not be read. Check the mitmproxy certificate file.";
+"The proxy CA storage is unsafe or inaccessible. Check the file ownership, links, and permissions." = "The proxy CA storage is unsafe or inaccessible. Check the file ownership, links, and permissions.";
+"The proxy CA storage changed during approval. Start the proxy again to reevaluate the policy." = "The proxy CA storage changed during approval. Start the proxy again to reevaluate the policy.";

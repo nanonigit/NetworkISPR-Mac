@@ -12,6 +12,8 @@ public enum ProxyCAState: String, Codable, Sendable, Equatable {
 private enum ProxyCertificateError: LocalizedError {
     case invalidPublicCertificate
     case destinationInsideConfiguration
+    case unsafeStorage
+    case storageChanged
 
     var errorDescription: String? {
         switch self {
@@ -19,6 +21,10 @@ private enum ProxyCertificateError: LocalizedError {
             return Localization.current.text("The file must contain exactly one public X.509 certificate.")
         case .destinationInsideConfiguration:
             return Localization.current.text("Choose an export destination outside the proxy configuration directory.")
+        case .unsafeStorage:
+            return Localization.current.text("The proxy CA storage is unsafe or inaccessible. Check the file ownership, links, and permissions.")
+        case .storageChanged:
+            return Localization.current.text("The proxy CA storage changed during approval. Start the proxy again to reevaluate the policy.")
         }
     }
 }
@@ -64,15 +70,67 @@ public struct ProxyCAManager: Sendable {
     }
 
     public var requiresGenerationAuthorization: Bool {
-        !FileManager.default.fileExists(atPath: caKeyAndCertificateURL.path)
+        (try? needsGeneration()) ?? true
+    }
+
+    func needsGeneration() throws -> Bool {
+        try validateStorage(protectPermissions: false)
     }
 
     public func ensureConfigDirectory() throws {
+        _ = try prepareStorage()
+    }
+
+    private func prepareStorage() throws -> Bool {
         try FileManager.default.createDirectory(
             at: configDirectory,
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
+        return try validateStorage(protectPermissions: true)
+    }
+
+    func prepareForStartup(authorizedGeneration: Bool) throws {
+        guard try prepareStorage() == authorizedGeneration else { throw ProxyCertificateError.storageChanged }
+    }
+
+    /// Inspect only the files that mitmproxy owns for its CA and key material.
+    private func validateStorage(protectPermissions: Bool) throws -> Bool {
+        let directory = open(configDirectory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directory >= 0 else {
+            if errno == ENOENT && !protectPermissions { return true }
+            throw ProxyCertificateError.unsafeStorage
+        }
+        defer { _ = close(directory) }
+        var folder = stat()
+        guard fstat(directory, &folder) == 0, folder.st_uid == geteuid() else {
+            throw ProxyCertificateError.unsafeStorage
+        }
+        if protectPermissions, fchmod(directory, 0o700) != 0 { throw ProxyCertificateError.unsafeStorage }
+
+        let bundleName = caKeyAndCertificateURL.lastPathComponent
+        let privateFiles = [bundleName, "mitmproxy-ca.p12"]
+        let publicFiles = [certificatePEMURL.lastPathComponent, "mitmproxy-ca-cert.p12", "mitmproxy-ca-cert.cer",
+                           "mitmproxy-dhparam.pem"]
+        var needsGeneration = true
+        for name in privateFiles + publicFiles {
+            let descriptor = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+            guard descriptor >= 0 else {
+                if errno == ENOENT { continue }
+                throw ProxyCertificateError.unsafeStorage
+            }
+            defer { _ = close(descriptor) }
+            var item = stat()
+            guard fstat(descriptor, &item) == 0, item.st_mode & S_IFMT == S_IFREG,
+                  item.st_uid == geteuid(), item.st_nlink == 1 else {
+                throw ProxyCertificateError.unsafeStorage
+            }
+            if name == bundleName { needsGeneration = false }
+            if protectPermissions, privateFiles.contains(name), fchmod(descriptor, 0o600) != 0 {
+                throw ProxyCertificateError.unsafeStorage
+            }
+        }
+        return needsGeneration
     }
 
     public func inspect() -> ProxyCAStatus {

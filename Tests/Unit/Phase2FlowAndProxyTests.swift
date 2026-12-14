@@ -1371,6 +1371,70 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
     }
 
+    func testMitmproxyRejectsLinkedCAKeyWithoutLaunchingOrChangingLinkTarget() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let manager = ProxyCAManager(configDirectory: dir.appendingPathComponent("proxy"))
+        try manager.ensureConfigDirectory()
+        let other = dir.appendingPathComponent("fixture")
+        let marker = Data("unrelated fixture".utf8)
+        try marker.write(to: other)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: other.path)
+        let policy = try await policyAllowing(.manageCertificates)
+        try await policy.setDisposition(.allow, for: .tlsDecryption, in: .secure)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        let config = MitmproxyConfig(configDirectory: manager.configDirectory, binaryPathOverride: "/usr/bin/true")
+
+        for symbolic in [true, false] {
+            if symbolic {
+                try FileManager.default.createSymbolicLink(at: manager.caKeyAndCertificateURL, withDestinationURL: other)
+            } else {
+                try FileManager.default.linkItem(at: other, to: manager.caKeyAndCertificateURL)
+            }
+            do {
+                try await service.start(config: config)
+                await service.stop()
+                XCTFail("A linked CA key must prevent proxy startup.")
+            } catch {
+                XCTAssertEqual(error.localizedDescription, Localization.current.text(
+                    "The proxy CA storage is unsafe or inaccessible. Check the file ownership, links, and permissions."))
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: manager.configDirectory.appendingPathComponent("networkispr_bridge.py").path))
+            XCTAssertEqual(try Data(contentsOf: other), marker)
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: other.path)[.posixPermissions] as? Int, 0o644)
+            try FileManager.default.removeItem(at: manager.caKeyAndCertificateURL)
+        }
+    }
+
+    func testCAStorageRestrictsExistingKeysAndRejectsChangedGenerationState() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let manager = ProxyCAManager(configDirectory: directory)
+        XCTAssertTrue(try manager.needsGeneration())
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o755])
+        let marker = Data("key fixture".utf8)
+        let keys = [manager.caKeyAndCertificateURL, directory.appendingPathComponent("mitmproxy-ca.p12")]
+        for key in keys {
+            try marker.write(to: key)
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: key.path)
+        }
+        XCTAssertFalse(try manager.needsGeneration())
+        try manager.prepareForStartup(authorizedGeneration: false)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int, 0o700)
+        for key in keys {
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: key.path)[.posixPermissions] as? Int, 0o600)
+            XCTAssertEqual(try Data(contentsOf: key), marker)
+        }
+        try FileManager.default.removeItem(at: manager.caKeyAndCertificateURL)
+        XCTAssertThrowsError(try manager.prepareForStartup(authorizedGeneration: false)) { error in
+            XCTAssertEqual(error.localizedDescription, Localization.current.text(
+                "The proxy CA storage changed during approval. Start the proxy again to reevaluate the policy."))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manager.caKeyAndCertificateURL.path))
+    }
+
     func testMitmproxyRequiresCertificateManagementBeforeFirstCAGeneration() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
