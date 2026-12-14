@@ -454,3 +454,12 @@
 "Allow read-only tools" = "観測系ツールを許可";
 "Allow active tool requests" = "Active操作の要求を許可";
 "Changes apply to this app and the stdio server. Body access and active requests have additional policy checks." = "このアプリとstdioサーバーに反映されます。本文の取得とActive操作の要求には追加のポリシー判定があります。";
+"External MCP servers" = "外部MCPサーバー";
+"Server name" = "サーバー名";
+"Absolute executable path" = "実行ファイルの絶対パス";
+"Allowed tools, separated by commas" = "許可ツール名（カンマ区切り）";
+"Add server" = "サーバーを追加";
+"Enabled" = "有効";
+"Allow session approval for Ask" = "Askでセッション承認を許可";
+"Enter a server name and an absolute executable path without launch arguments." = "サーバー名と起動引数を含まない実行ファイルの絶対パスを入力してください。";
+"The MCP registration changed or was removed. Review the current settings." = "MCPの登録内容が変更または削除されました。現在の設定を確認してください。";

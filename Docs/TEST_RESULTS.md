@@ -486,3 +486,9 @@ All six focused tests passed with a test authorizer. Both temporary grant APIs n
 アプリ内メモリだけに保存していた権限を共通ポリシーに移した。管理者認証後に変更対象だけをロック内で更新。旧設定読込、日英カタログ、権限変更拒否、再読込、破損時の両グループ拒否を含む9件成功。LazywebのFrontegg設定例を参考に独立したスイッチを維持した。実画面とOS認証は未検証。
 
 A separate debug stdio process with a temporary home and empty database accepted, rejected, accepted and rejected four list calls as the temporary policy changed. Tests used a substitute authorizer. Active requests report approval only.
+
+### 2026-12-14 B8 / 外部MCP登録
+
+管理者認証、他のエンジンによる保存内容の再読込、古い編集の拒否、無効化・削除後の呼出拒否、起動引数の平文非保存、旧設定、日英カタログを含む対象5件成功。初回は古い編集の拒否が設定読込エラーに変換されたため、排他処理後に競合を報告するよう修正。LazywebのPendo連携一覧を参照し、登録ごとの管理を維持。実画面・OS認証は未検証。
+
+Five focused tests passed with a substitute authorizer and mock transport. Only the test target implements ExternalMCPTransport. G13 was reclassified as in progress, reducing the weighted total by 0.5 points to 14/44.

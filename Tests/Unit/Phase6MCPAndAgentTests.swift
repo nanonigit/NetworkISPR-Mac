@@ -790,6 +790,47 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertTrue(entries.contains { $0.sessionID == "sess-1" && $0.unmaskedFlowIDs == ["flow-A"] && $0.decision == .allowed })
     }
 
+    func testExternalMCPRegistrationRequiresAdminAndRejectsStaleCalls() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("policy.json")
+        let admin = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: SecurityPolicyTestAuthorizer())
+        let reader = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: SecurityPolicyTestAuthorizer(allowed: false))
+        let transport = MockExternalMCPTransport()
+        let client = ExternalMCPClient(governance: MCPGovernanceStore(securityPolicy: reader),
+                                       transport: transport, securityPolicy: reader)
+        let server = ExternalMCPServerConfig(name: "fixture", command: "/usr/bin/true", arguments: ["fixture-argument-789"], enabled: true, allowedTools: ["status"])
+        do {
+            try await reader.changeExternalMCPServer(from: nil, to: server)
+            XCTFail("Registration requires administrator authorization")
+        } catch SecurityPolicyError.administratorAuthorizationRequired {}
+        try await admin.setDisposition(.allow, for: .externalMCPCall, in: .secure)
+        try await admin.changeExternalMCPServer(from: nil, to: server)
+        let saved = await reader.snapshot()
+        let stored = try XCTUnwrap(saved.externalMCPServers.first)
+        XCTAssertTrue(stored.arguments.isEmpty)
+        XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("fixture-argument-789"))
+        XCTAssertFalse(try stored.matchesRegistration(in: saved))
+        XCTAssertTrue(try server.matchesRegistration(in: saved))
+        _ = try await client.callTool(server: server, toolName: "status", argumentsJSON: "{}", sessionID: "fixture")
+        var disabled = server
+        disabled.enabled = false
+        try await admin.changeExternalMCPServer(from: server, to: disabled)
+        do {
+            try await admin.changeExternalMCPServer(from: server, to: nil)
+            XCTFail("A stale edit must not remove the updated registration")
+        } catch ExternalMCPError.registrationChanged {}
+        for remove in [false, true] {
+            if remove { try await admin.changeExternalMCPServer(from: disabled, to: nil) }
+            do {
+                _ = try await client.callTool(server: server, toolName: "status", argumentsJSON: "{}", sessionID: "fixture")
+                XCTFail("Stale registration reached the transport")
+            } catch ExternalMCPError.registrationChanged {}
+        }
+        let calls = await transport.callCount()
+        XCTAssertEqual(calls, 1)
+    }
+
     func testActiveActionBoundaryAndExternalMCPClientEnforceAllowlistAndApproval() async throws {
         let db = try FlowDatabase(fileURL: nil)
         let gov = MCPGovernanceStore(securityPolicy: makeSecurityPolicy()) // allowActiveTools defaults to false
@@ -833,6 +874,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
             requireHumanApproval: true
         )
 
+        try await securityPolicy.changeExternalMCPServer(from: nil, to: serverCfg)
         do {
             _ = try await client.callTool(server: serverCfg, toolName: "delete_file", argumentsJSON: "{}", sessionID: "agent-x")
             XCTFail("Expected toolNotAllowed")
@@ -853,7 +895,8 @@ final class Phase6MCPAndAgentTests: XCTestCase {
                 _ = try await client.callTool(server: connection, toolName: "read_symbol",
                                               argumentsJSON: arguments, sessionID: "agent-x")
                 XCTFail("A changed command or request must need a new approval.")
-            } catch ExternalMCPError.approvalRequired {}
+            } catch ExternalMCPError.registrationChanged where connection != serverCfg {
+            } catch ExternalMCPError.approvalRequired where connection == serverCfg {}
         }
         let countBeforeApprovedCall = await transport.callCount()
         XCTAssertEqual(countBeforeApprovedCall, 0)
@@ -871,6 +914,7 @@ final class Phase6MCPAndAgentTests: XCTestCase {
             allowedTools: ["read_status"],
             requireHumanApproval: true
         )
+        try await securityPolicy.changeExternalMCPServer(from: nil, to: approvedServerConfig)
         _ = try await client.callTool(
             server: approvedServerConfig,
             toolName: "read_status",

@@ -197,6 +197,7 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
     public var profileRules: [SecurityProfile: [SecurityOperation: SecurityDisposition]]
     public var approvals: [SecurityPolicyApproval]
     public var auditLoggingEnabled: Bool
+    public fileprivate(set) var externalMCPServers: [ExternalMCPServerConfig] = []
     public fileprivate(set) var mcpToolPolicy: MCPPolicyConfig?
     public fileprivate(set) var mcpAuditRetentionDays: Int?
     public fileprivate(set) var encryptedFlowDatabasePath: String?
@@ -227,6 +228,7 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
         case profileRules
         case approvals
         case auditLoggingEnabled
+        case externalMCPServers
         case mcpToolPolicy
         case mcpAuditRetentionDays
         case encryptedFlowDatabasePath
@@ -273,6 +275,12 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
             throw DecodingError.dataCorruptedError(forKey: .mcpAuditRetentionDays, in: container,
                                                    debugDescription: "Invalid MCP audit retention period.")
         }
+        externalMCPServers = try container.decodeIfPresent([ExternalMCPServerConfig].self, forKey: .externalMCPServers) ?? []
+        guard Set(externalMCPServers.map(\.id)).count == externalMCPServers.count,
+              externalMCPServers.allSatisfy({ $0.isValidRegistration }) else {
+            throw DecodingError.dataCorruptedError(forKey: .externalMCPServers, in: container,
+                                                   debugDescription: "Invalid external MCP registration.")
+        }
         mcpToolPolicy = try container.decodeIfPresent(MCPPolicyConfig.self, forKey: .mcpToolPolicy)
         if let limit = mcpToolPolicy?.defaultBodyMaxBytes, !(256...32_768).contains(limit) {
             throw DecodingError.dataCorruptedError(forKey: .mcpToolPolicy, in: container,
@@ -295,6 +303,7 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
         try container.encode(profileRules, forKey: .profileRules)
         try container.encode(approvals, forKey: .approvals)
         try container.encode(auditLoggingEnabled, forKey: .auditLoggingEnabled)
+        try container.encode(externalMCPServers, forKey: .externalMCPServers)
         try container.encodeIfPresent(mcpToolPolicy, forKey: .mcpToolPolicy)
         try container.encodeIfPresent(mcpAuditRetentionDays, forKey: .mcpAuditRetentionDays)
         try container.encodeIfPresent(mcpAuditRetentionLastRun, forKey: .mcpAuditRetentionLastRun)
@@ -845,6 +854,42 @@ public actor SecurityPolicyEngine {
         }) {
             throw SecurityPolicyError.approvalRequired(operation: required.operation, scope: required.scope)
         }
+    }
+
+    public func changeExternalMCPServer(from previous: ExternalMCPServerConfig?, to next: ExternalMCPServerConfig?) async throws {
+        let previous = try previous?.registration()
+        let next = try next?.registration()
+        guard let id = previous?.id ?? next?.id, next?.isValidRegistration != false,
+              next == nil || next?.id == id else {
+            throw ExternalMCPError.invalidRegistration
+        }
+        try await authorizePolicyChange()
+        try Task.checkCancellation()
+        let saved = try withLockedState {
+            try ensureConfigurationWritable()
+            guard state.externalMCPServers.first(where: { $0.id == id }) == previous else {
+                return false
+            }
+            var updated = state
+            if let index = updated.externalMCPServers.firstIndex(where: { $0.id == id }) {
+                if let next {
+                    updated.externalMCPServers[index] = next
+                } else {
+                    updated.externalMCPServers.remove(at: index)
+                }
+            } else if let next {
+                updated.externalMCPServers.append(next)
+            }
+            let action = next == nil ? "removed" : (next?.enabled == true ? "enabled" : "disabled")
+            Self.appendAuditEvent(SecurityPolicyAuditEvent(
+                timestamp: Date(), kind: .ruleChanged, operation: .externalMCPCall,
+                scope: "MCP registration \(id) \(action)", profile: state.activeProfile
+            ), to: &updated)
+            try persist(updated)
+            state = updated
+            return true
+        }
+        guard saved else { throw ExternalMCPError.registrationChanged }
     }
 
     func updateMCPToolPolicy(defaults: MCPPolicyConfig, change: @Sendable (inout MCPPolicyConfig) -> Void) async throws {

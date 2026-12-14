@@ -157,54 +157,64 @@ struct MCPAgentView: View {
 
     private var externalClientsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            GroupBox("外部MCPサーバーを追加（既定無効・ツール許可リスト＆人間承認付き）") {
+            GroupBox(model.localization.text("External MCP servers")) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        TextField("サーバー名", text: $extName)
-                        TextField("起動コマンド (例: /usr/local/bin/mcp-tool)", text: $extCommand)
+                        TextField(model.localization.text("Server name"), text: $extName)
+                        TextField(model.localization.text("Absolute executable path"), text: $extCommand)
                     }
                     HStack {
-                        TextField("許可ツール名（カンマ区切り）", text: $extAllowedTools)
-                        Button("追加") {
-                            let tools = extAllowedTools.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                            let cfg = ExternalMCPServerConfig(
-                                name: extName.isEmpty ? "MCP Server \(model.externalMCPServers.count + 1)" : extName,
-                                command: extCommand,
-                                enabled: false,
-                                allowedTools: tools,
-                                requireHumanApproval: true
+                        TextField(model.localization.text("Allowed tools, separated by commas"), text: $extAllowedTools)
+                        Button(model.localization.text("Add server")) {
+                            let tools = extAllowedTools.split(separator: ",").map {
+                                $0.trimmingCharacters(in: .whitespaces)
+                            }.filter { !$0.isEmpty }
+                            let server = ExternalMCPServerConfig(
+                                name: extName, command: extCommand, allowedTools: tools
                             )
-                            model.externalMCPServers.append(cfg)
-                            extName = ""; extCommand = ""; extAllowedTools = ""
+                            Task {
+                                if await model.changeExternalMCPServer(from: nil, to: server) {
+                                    extName = ""
+                                    extCommand = ""
+                                    extAllowedTools = ""
+                                }
+                            }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(extCommand.isEmpty)
+                        .disabled(extName.isEmpty || extCommand.isEmpty || extAllowedTools.isEmpty)
                     }
                 }.padding(8)
             }
 
-            if model.externalMCPServers.isEmpty {
-                Text("登録済みの外部MCPサーバーはありません。").foregroundStyle(.secondary)
-            } else {
-                ForEach($model.externalMCPServers) { $srv in
-                    HStack {
-                        Toggle("", isOn: $srv.enabled).labelsHidden()
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(srv.name).font(.headline)
-                            Text("\(srv.command) · 許可ツール: \(srv.allowedTools.joined(separator: ", "))")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Toggle("毎回承認", isOn: $srv.requireHumanApproval).frame(width: 90)
-                        Button(role: .destructive) {
-                            model.externalMCPServers.removeAll { $0.id == srv.id }
-                        } label: { Image(systemName: "trash") }
+            ForEach(model.externalMCPServers) { server in
+                HStack {
+                    Toggle(model.localization.text("Enabled"), isOn: serverBinding(server, \.enabled))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(server.name).font(.headline)
+                        Text(verbatim: "\(server.command) · \(server.allowedTools.joined(separator: ", "))")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
-                    .padding(10)
-                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+                    Spacer()
+                    Toggle(model.localization.text("Allow session approval for Ask"),
+                           isOn: serverBinding(server, \.requireHumanApproval))
+                    Button(role: .destructive) {
+                        Task { await model.changeExternalMCPServer(from: server, to: nil) }
+                    } label: { Image(systemName: "trash") }
                 }
+                .padding(10)
+                .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
             }
         }
+        .disabled(model.savingMCPPolicy)
+    }
+
+    private func serverBinding(_ server: ExternalMCPServerConfig,
+                               _ field: WritableKeyPath<ExternalMCPServerConfig, Bool>) -> Binding<Bool> {
+        Binding(get: { server[keyPath: field] }, set: { value in
+            var updated = server
+            updated[keyPath: field] = value
+            Task { await model.changeExternalMCPServer(from: server, to: updated) }
+        })
     }
 
     private var auditLogSection: some View {

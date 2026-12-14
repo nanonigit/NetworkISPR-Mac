@@ -454,3 +454,12 @@
 "Allow read-only tools" = "Allow read-only tools";
 "Allow active tool requests" = "Allow active tool requests";
 "Changes apply to this app and the stdio server. Body access and active requests have additional policy checks." = "Changes apply to this app and the stdio server. Body access and active requests have additional policy checks.";
+"External MCP servers" = "External MCP servers";
+"Server name" = "Server name";
+"Absolute executable path" = "Absolute executable path";
+"Allowed tools, separated by commas" = "Allowed tools, separated by commas";
+"Add server" = "Add server";
+"Enabled" = "Enabled";
+"Allow session approval for Ask" = "Allow session approval for Ask";
+"Enter a server name and an absolute executable path without launch arguments." = "Enter a server name and an absolute executable path without launch arguments.";
+"The MCP registration changed or was removed. Review the current settings." = "The MCP registration changed or was removed. Review the current settings.";

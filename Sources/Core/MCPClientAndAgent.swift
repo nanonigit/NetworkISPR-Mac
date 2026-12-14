@@ -10,6 +10,30 @@ public struct ExternalMCPServerConfig: Identifiable, Codable, Sendable, Equatabl
     public var allowedTools: [String]
     public var requireHumanApproval: Bool
 
+    private(set) var argumentDigest: String?
+
+    func registration() throws -> Self {
+        guard !arguments.isEmpty else { return self }
+        var copy = self
+        let data = try JSONEncoder().encode(arguments)
+        copy.argumentDigest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        copy.arguments = []
+        return copy
+    }
+
+    // A saved digest alone cannot stand in for the actual launch arguments.
+    func matchesRegistration(in snapshot: SecurityPolicySnapshot) throws -> Bool {
+        guard snapshot.configurationIssue == nil, argumentDigest == nil || !arguments.isEmpty else { return false }
+        return snapshot.externalMCPServers.contains(try registration())
+    }
+
+    var isValidRegistration: Bool {
+        UUID(uuidString: id) != nil && arguments.isEmpty &&
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        command.hasPrefix("/") && !command.contains("\0") &&
+        allowedTools.allSatisfy { !$0.isEmpty && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
     public init(
         id: String = UUID().uuidString,
         name: String,
@@ -30,6 +54,8 @@ public struct ExternalMCPServerConfig: Identifiable, Codable, Sendable, Equatabl
 }
 
 public enum ExternalMCPError: Error, LocalizedError, Sendable, Equatable {
+    case invalidRegistration
+    case registrationChanged
     case serverDisabled(String)
     case toolNotAllowed(server: String, tool: String)
     case approvalRequired(server: String, tool: String)
@@ -37,6 +63,10 @@ public enum ExternalMCPError: Error, LocalizedError, Sendable, Equatable {
 
     public var errorDescription: String? {
         switch self {
+        case .invalidRegistration:
+            return Localization.current.text("Enter a server name and an absolute executable path without launch arguments.")
+        case .registrationChanged:
+            return Localization.current.text("The MCP registration changed or was removed. Review the current settings.")
         case .serverDisabled(let name): return "External MCP server '\(name)' is disabled."
         case .toolNotAllowed(let server, let tool): return "Tool '\(tool)' is not in allowlist for server '\(server)'."
         case .approvalRequired(let server, let tool): return "Human approval is required before calling '\(server).\(tool)'."
@@ -92,6 +122,15 @@ public actor ExternalMCPClient {
         sessionID: String,
         now: Date = Date()
     ) async throws -> String {
+        let snapshot = await securityPolicy.snapshot()
+        guard try server.matchesRegistration(in: snapshot) else {
+            await governance.recordAudit(MCPAuditEntry(
+                timestamp: now, sessionID: sessionID, direction: .outboundClient,
+                toolName: "external MCP", category: .activeAction, decision: .denied,
+                detail: "Blocked: no matching administrator registration."
+            ))
+            throw ExternalMCPError.registrationChanged
+        }
         guard server.enabled else {
             await governance.recordAudit(MCPAuditEntry(
                 timestamp: now,
@@ -187,6 +226,10 @@ public actor ExternalMCPClient {
             throw error
         }
 
+        let latest = await securityPolicy.snapshot()
+        guard try server.matchesRegistration(in: latest) else {
+            throw ExternalMCPError.registrationChanged
+        }
         let output = try await transport.callTool(server: server, toolName: toolName, argumentsJSON: argumentsJSON)
         await governance.recordAudit(MCPAuditEntry(
             timestamp: now,

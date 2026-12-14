@@ -428,10 +428,11 @@ final class AppModel {
     var mcpPolicy = MCPPolicyConfig()
     var mcpAuditEntries: [MCPAuditEntry] = []
     var activeUnmaskApprovals: [ScopedUnmaskApproval] = []
-    var externalMCPServers: [ExternalMCPServerConfig] = []
+    private(set) var externalMCPServers: [ExternalMCPServerConfig] = []
     private let mcpGovernance: MCPGovernanceStore
 
     func refreshMCPState() async {
+        externalMCPServers = await securityPolicy.snapshot().externalMCPServers
         mcpPolicy = await mcpGovernance.currentPolicy()
         mcpAuditEntries = await mcpGovernance.recentAuditEntries(limit: 200)
         if await mcpGovernance.auditWriteFailed {
@@ -443,6 +444,24 @@ final class AppModel {
     }
 
     private(set) var savingMCPPolicy = false
+
+    @discardableResult
+    func changeExternalMCPServer(from previous: ExternalMCPServerConfig?, to next: ExternalMCPServerConfig?) async -> Bool {
+        guard !savingMCPPolicy else { return false }
+        savingMCPPolicy = true
+        defer { savingMCPPolicy = false }
+        do {
+            try await securityPolicy.changeExternalMCPServer(from: previous, to: next)
+            await refreshMCPState()
+            return true
+        } catch let error as SecurityPolicyError {
+            errorMessage = error.localizedErrorDescription(using: localization)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        await refreshMCPState()
+        return false
+    }
 
     func setMCPToolAccess(_ group: MCPGovernanceStore.ToolGroup, enabled: Bool) async {
         guard !savingMCPPolicy else { return }
