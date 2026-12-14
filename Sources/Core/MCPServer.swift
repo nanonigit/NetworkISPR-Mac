@@ -206,7 +206,7 @@ public actor MCPServer {
     ) async -> [String: Any] {
         let policy = await governance.currentPolicy()
 
-        if name != "request_active_action" {
+        if name != "request_active_action" && name != "get_flow_body" {
             let analysisScope: String?
             switch name {
             case "check_device_baseline": analysisScope = DeviceBaselineEngine.evaluationScope
@@ -329,27 +329,51 @@ public actor MCPServer {
                 return wrapErrorContent("Missing required argument: flow_id")
             }
             let side = (arguments["side"] as? String ?? "response").lowercased()
+            guard side == "request" || side == "response" else {
+                return wrapErrorContent("Expected side to be request or response.")
+            }
             let requestedUnmask = arguments["unmask"] as? Bool ?? false
             let maxBytes = max(128, min(arguments["max_bytes"] as? Int ?? policy.defaultBodyMaxBytes, Self.hardBodyByteLimit))
 
-            if requestedUnmask {
-                let approved = await governance.consumeUnmaskApproval(sessionID: sessionID, flowID: flowID, now: now)
-                if !approved {
-                    await governance.recordAudit(MCPAuditEntry(
-                        timestamp: now,
-                        sessionID: sessionID,
-                        direction: .inboundServer,
-                        toolName: name,
-                        category: .readOnlyBody,
-                        referencedFlowIDs: [flowID],
-                        decision: .approvalRequired,
-                        detail: "Unmask denied: requires scoped per-Flow-ID human approval for (\(sessionID), \(flowID))."
-                    ))
-                    return wrapErrorContent("approval_required: Unmasking body for flow_id '\(flowID)' requires explicit scoped human approval.")
+            let exportScope = requestedUnmask ? "unmasked MCP body export" : "MCP body export"
+            let requireExport: @Sendable () async throws -> Void = { [securityPolicy] in
+                try Task.checkCancellation()
+                try await securityPolicy.requireAll([
+                    SecurityPolicyRequirement(.mcpServerAccess, scope: "get_flow_body:\(flowID)"),
+                    SecurityPolicyRequirement(.exportTrafficData, scope: exportScope)
+                ], now: now)
+            }
+            do {
+                if requestedUnmask {
+                    guard try await governance.authorizeUnmaskedBodyExport(
+                        sessionID: sessionID, flowID: flowID, now: now, requireExport: requireExport
+                    ) else {
+                        await governance.recordAudit(MCPAuditEntry(
+                            timestamp: now,
+                            sessionID: sessionID,
+                            direction: .inboundServer,
+                            toolName: name,
+                            category: .readOnlyBody,
+                            referencedFlowIDs: [flowID],
+                            decision: .approvalRequired,
+                            detail: "Unmask denied: requires scoped per-Flow-ID human approval."
+                        ))
+                        return wrapErrorContent("approval_required: Unmasking body for flow_id '\(flowID)' requires explicit scoped human approval.")
+                    }
+                } else {
+                    try await requireExport()
                 }
+            } catch let error as SecurityPolicyError {
+                let decision: MCPAuditDecision
+                if case .approvalRequired = error { decision = .approvalRequired } else { decision = .denied }
+                return await deny(sessionID: sessionID, tool: name, category: .readOnlyBody,
+                                  reason: error.localizedDescription, decision: decision)
+            } catch {
+                return await deny(sessionID: sessionID, tool: name, category: .readOnlyBody, reason: error.localizedDescription)
             }
 
             do {
+                try Task.checkCancellation()
                 guard let flow = try await database.fetchFlow(id: flowID) else {
                     return wrapErrorContent("Flow not found: \(flowID)")
                 }
@@ -509,13 +533,14 @@ public actor MCPServer {
         }
     }
 
-    private func deny(sessionID: String, tool: String, category: MCPToolCategory, reason: String) async -> [String: Any] {
+    private func deny(sessionID: String, tool: String, category: MCPToolCategory,
+                      reason: String, decision: MCPAuditDecision = .denied) async -> [String: Any] {
         await governance.recordAudit(MCPAuditEntry(
             sessionID: sessionID,
             direction: .inboundServer,
             toolName: tool,
             category: category,
-            decision: .denied,
+            decision: decision,
             detail: reason
         ))
         return wrapErrorContent(reason)

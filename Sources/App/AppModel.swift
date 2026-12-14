@@ -703,6 +703,20 @@ final class AppModel {
         }
     }
 
+    func copyTrafficReport(_ report: String) async {
+        guard !report.isEmpty else { return }
+        do {
+            try await securityPolicy.require(.exportTrafficData, scope: "traffic report copy")
+            try Task.checkCancellation()
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(report, forType: .string)
+        } catch let error as SecurityPolicyError {
+            errorMessage = error.localizedErrorDescription(using: localization)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func exportHAR() {
         guard !isChoosingFile, !flows.isEmpty, let window = NSApp.keyWindow else { return }
         let panel = NSSavePanel()

@@ -87,6 +87,8 @@ README.mdとREADME.ja.mdを同時に更新することを開発ルールにし�
 
 HTTPフロー画面では、HAR保存とcURLコピーに共通のマスキング設定を使います。有効時は既知の機密クエリ値を伏せ、URLの資格情報とフラグメントを取り除きます。cURLは「通信データの出力」ポリシーが許可した場合にクリップボードに書き込みます。Askの場合、マスク付きは `cURL export`、マスクなしは `unmasked cURL export` を承認範囲に指定します。
 
+解析レポートのコピーには、Askの場合は `traffic report copy` の承認が必要です。MCPの `get_flow_body` は、マスク付きで `MCP body export`、マスクなしで `unmasked MCP body export` を使います。マスクなしでは、既存のセッション・フロー単位の承認も必要です。
+
 ### 暗号化DBの選択と移行
 
 アプリとMCPバンドルが、同じデータ保護キーチェーンのアクセスグループを許可するプロファイルと権限を持つ署名済みビルドで、以下を起動時に指定できます。同梱のMCP実行ファイルはMacアプリ内の `Contents/Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP` にあり、従来の `Contents/MacOS/NetworkISPRMCP` からも起動できます。MCPのプロファイルに使うバンドルIDは `com.nanonigit.NetworkISPRMac.MCP` です。

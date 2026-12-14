@@ -602,11 +602,18 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let auditFile = dir.appendingPathComponent("mcp_audit.jsonl")
-        let gov = MCPGovernanceStore(auditLogURL: auditFile, securityPolicy: makeSecurityPolicy())
-        let server = MCPServer(database: db, governance: gov, securityPolicy: makeSecurityPolicy())
+        let policy = makeSecurityPolicy()
+        let gov = MCPGovernanceStore(auditLogURL: auditFile, securityPolicy: policy)
+        let server = MCPServer(database: db, governance: gov, securityPolicy: policy)
 
         // 1. Default masked call masks secret
         let maskedReq = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_flow_body","arguments":{"flow_id":"flow-A","side":"response"}}}"#
+        let blockedMasked = await server.handleJSONRPCLine(maskedReq, sessionID: "sess-1")
+        XCTAssertTrue(blockedMasked?.contains("\"isError\":true") == true)
+        XCTAssertFalse(blockedMasked?.contains("SECRET_A_999") == true)
+        try await policy.grantApproval(
+            for: .exportTrafficData, scope: "MCP body export", expiresAt: Date().addingTimeInterval(60)
+        )
         let rawMasked = await server.handleJSONRPCLine(maskedReq, sessionID: "sess-1")
         let maskedResp = try XCTUnwrap(rawMasked)
         XCTAssertFalse(maskedResp.contains("SECRET_A_999"))
@@ -620,7 +627,23 @@ final class Phase6MCPAndAgentTests: XCTestCase {
 
         // 3. Grant one-shot approval ONLY for (sess-1, flow-A)
         let now = Date()
-        _ = await gov.grantUnmaskApproval(sessionID: "sess-1", flowID: "flow-A", ttlSeconds: 60, oneShot: true, now: now)
+        let approval = await gov.grantUnmaskApproval(sessionID: "sess-1", flowID: "flow-A", ttlSeconds: 60, oneShot: true, now: now)
+
+        let blockedUnmasked = await server.handleJSONRPCLine(unmaskAReq, sessionID: "sess-1", now: now)
+        XCTAssertTrue(blockedUnmasked?.contains("\"isError\":true") == true)
+        XCTAssertFalse(blockedUnmasked?.contains("SECRET_A_999") == true)
+        let retained = await gov.activeUnmaskApprovals(now: now)
+        XCTAssertTrue(retained.contains(approval))
+        try await policy.grantApproval(
+            for: .exportTrafficData, scope: "unmasked MCP body export", expiresAt: now.addingTimeInterval(60)
+        )
+        try await policy.setDisposition(.deny, for: .exportTrafficData, in: .secure)
+        let deniedByPolicy = await server.handleJSONRPCLine(unmaskAReq, sessionID: "sess-1", now: now)
+        XCTAssertTrue(deniedByPolicy?.contains("\"isError\":true") == true)
+        XCTAssertFalse(deniedByPolicy?.contains("SECRET_A_999") == true)
+        let retainedAfterDeny = await gov.activeUnmaskApprovals(now: now)
+        XCTAssertTrue(retainedAfterDeny.contains(approval))
+        try await policy.setDisposition(.ask, for: .exportTrafficData, in: .secure)
 
         let claimedSession = #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_flow_body","arguments":{"flow_id":"flow-A","side":"response","unmask":true,"session_id":"sess-1"}}}"#
         let spoofed = await server.handleJSONRPCLine(claimedSession, sessionID: "different-session", now: now)
@@ -634,10 +657,12 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertTrue(deniedB.contains("approval_required"))
         XCTAssertFalse(deniedB.contains("SECRET_B_888"))
 
-        // 5. Approved flow-A succeeds once
-        let rawAllowedA = await server.handleJSONRPCLine(unmaskAReq, sessionID: "sess-1", now: now)
-        let allowedA = try XCTUnwrap(rawAllowedA)
-        XCTAssertTrue(allowedA.contains("SECRET_A_999"))
+        // Only one concurrent request can consume the scoped one-shot approval.
+        async let first = server.handleJSONRPCLine(unmaskAReq, sessionID: "sess-1", now: now)
+        async let second = server.handleJSONRPCLine(unmaskAReq, sessionID: "sess-1", now: now)
+        let responses = await [first, second].compactMap { $0 }
+        XCTAssertEqual(responses.count, 2)
+        XCTAssertEqual(responses.filter { $0.contains("SECRET_A_999") }.count, 1)
 
         // 6. Replay of flow-A after one-shot consumption MUST be denied!
         let rawReplayA = await server.handleJSONRPCLine(unmaskAReq, sessionID: "sess-1", now: now)

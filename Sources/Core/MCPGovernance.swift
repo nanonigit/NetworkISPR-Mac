@@ -118,6 +118,7 @@ public struct MCPPolicyConfig: Codable, Sendable, Equatable {
 public actor MCPGovernanceStore {
     public var policy: MCPPolicyConfig
     private var unmaskApprovals: [ScopedUnmaskApproval] = []
+    private var reservedUnmaskApprovalIDs = Set<String>()
     private var activeApprovals: [ActiveActionApproval] = []
     private static let maxAuditEntries = 2_000
     private static let maxAuditReadBytes = 4 * 1024 * 1024
@@ -182,13 +183,34 @@ public actor MCPGovernanceStore {
 
     public func consumeUnmaskApproval(sessionID: String, flowID: String, now: Date = Date()) -> Bool {
         unmaskApprovals.removeAll { $0.expiresAt <= now }
-        guard let idx = unmaskApprovals.firstIndex(where: { $0.sessionID == sessionID && $0.flowID == flowID }) else {
+        guard let idx = unmaskApprovals.firstIndex(where: {
+            $0.sessionID == sessionID && $0.flowID == flowID && !reservedUnmaskApprovalIDs.contains($0.id)
+        }) else {
             return false
         }
         let match = unmaskApprovals[idx]
         if match.oneShot {
             unmaskApprovals.remove(at: idx)
         }
+        return true
+    }
+
+    func authorizeUnmaskedBodyExport(
+        sessionID: String, flowID: String, now: Date, requireExport: @Sendable () async throws -> Void
+    ) async throws -> Bool {
+        unmaskApprovals.removeAll { $0.expiresAt <= now }
+        guard let approval = unmaskApprovals.first(where: {
+            $0.sessionID == sessionID && $0.flowID == flowID && !reservedUnmaskApprovalIDs.contains($0.id)
+        }) else { return false }
+
+        if approval.oneShot { reservedUnmaskApprovalIDs.insert(approval.id) }
+        defer { reservedUnmaskApprovalIDs.remove(approval.id) }
+        try await requireExport()
+        try Task.checkCancellation()
+        guard policy.allowReadOnlyTools, let index = unmaskApprovals.firstIndex(where: { $0.id == approval.id }) else {
+            return false
+        }
+        if approval.oneShot { unmaskApprovals.remove(at: index) }
         return true
     }
 

@@ -98,6 +98,8 @@ With `NETWORKISPR_FLOW_DB` unset, administrators can choose or clear an existing
 
 The HTTP Flows screen uses the same masking switch for HAR files and cURL copies. With masking enabled, both redact recognized sensitive query values and remove URL credentials and fragments. Copying cURL checks the **Export traffic data** policy before writing to the clipboard. Under Ask, use `cURL export` for masked copies or `unmasked cURL export` for unmasked copies.
 
+Under Ask, copying an analysis report uses scope `traffic report copy`. The MCP `get_flow_body` tool uses `MCP body export` for masked output and `unmasked MCP body export` for unmasked output. Unmasked MCP output also requires the existing per-session, per-flow approval.
+
 ### Passive analysis permissions
 
 The Mac app and MCP use **Analyze traffic** with scope `passive HTTP flow analysis` for passive analysis of stored HTTP flows. This also applies to the app's offline and AI reports. MCP still evaluates its server access rule, and AI providers still apply the configured transmission policy. The HTTP proxy checks the analysis rule for its configured listen address before startup.

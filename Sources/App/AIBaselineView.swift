@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 import NetworkISPRCore
 
 struct AIBaselineView: View {
@@ -252,8 +251,8 @@ struct AIBaselineView: View {
 
                 if !reportText.isEmpty && aiDraft.isEmpty {
                     Button("レポートをコピー") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(reportText, forType: .string)
+                        let report = reportText
+                        Task { await model.copyTrafficReport(report) }
                     }
                 }
             }
