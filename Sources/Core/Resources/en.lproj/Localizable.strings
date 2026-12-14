@@ -444,3 +444,9 @@
 "Archive CA" = "Archive CA";
 "The current CA is kept in a private archive. Before using a new CA, update trust on your test devices." = "The current CA is kept in a private archive. Before using a new CA, update trust on your test devices.";
 "CA archived at %@." = "CA archived at %@.";
+"Choose a NetworkISPR CA archive containing the public certificate and its key bundle." = "Choose a NetworkISPR CA archive containing the public certificate and its key bundle.";
+"Archive the current proxy CA before restoring another CA." = "Archive the current proxy CA before restoring another CA.";
+"Choose a proxy CA archive" = "Choose a proxy CA archive";
+"Restore CA" = "Restore CA";
+"Restore CA…" = "Restore CA…";
+"The archived CA was restored." = "The archived CA was restored.";

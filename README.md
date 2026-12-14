@@ -106,6 +106,8 @@ Proxy startup uses a dedicated CA directory with mode 0700 and owner-only access
 
 With the proxy stopped, **CA Certificate → Archive current CA** moves its active CA files to a private archive inside the proxy configuration directory. Under Ask, approve scope `CA certificate archive`. The next proxy start applies the separate `CA certificate generation` scope. Update trust on authorized test devices before using the new certificate. If an archive is interrupted, startup is blocked while `.ca-archive-in-progress` exists. That file identifies the archive whose contents an administrator should review and reconcile before clearing the marker.
 
+With the proxy stopped and no current CA, choose **Restore CA…** and select a `ca-archive-<UUID>` folder directly inside the proxy configuration folder. Ask uses `CA certificate restore`. Restoration moves the CA files back and removes the folder if empty. Archive any replacement CA first. Device trust settings are managed separately.
+
 ### Passive analysis permissions
 
 The Mac app and MCP use **Analyze traffic** with scope `passive HTTP flow analysis` for passive analysis of stored HTTP flows. This also applies to the app's offline and AI reports. MCP still evaluates its server access rule, and AI providers still apply the configured transmission policy. The HTTP proxy checks the analysis rule for its configured listen address before startup.

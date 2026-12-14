@@ -444,3 +444,9 @@
 "Archive CA" = "CAを退避";
 "The current CA is kept in a private archive. Before using a new CA, update trust on your test devices." = "現在のCAは非公開フォルダに保存されます。新しいCAを使う前に、検証機器の証明書の信頼設定を更新してください。";
 "CA archived at %@." = "CAを %@ に退避しました。";
+"Choose a NetworkISPR CA archive containing the public certificate and its key bundle." = "公開証明書と鍵を含むNetworkISPRのCA退避フォルダを選んでください。";
+"Archive the current proxy CA before restoring another CA." = "別のCAを復元する前に、現在のプロキシCAを退避してください。";
+"Choose a proxy CA archive" = "プロキシCAの退避フォルダを選択";
+"Restore CA" = "CAを復元";
+"Restore CA…" = "CAを復元…";
+"The archived CA was restored." = "退避していたCAを復元しました。";

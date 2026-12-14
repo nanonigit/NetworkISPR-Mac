@@ -95,6 +95,8 @@ CAの書き出しでは、検証済みの公開X.509証明書1件をPEM形式で
 
 プロキシ停止中に **CA証明書 → 現在のCAを退避** を選ぶと、使用中のCAファイルをプロキシ設定内の非公開フォルダに移します。Askの場合は `CA certificate archive` を承認します。次回の起動では新規生成に `CA certificate generation` が適用されます。新しい証明書を使う際は、許可済みの検証機器で信頼設定を更新してください。退避が中断された場合は `.ca-archive-in-progress` が残っている間は起動を止めます。管理者は記録された退避先と元のファイルを確認・整理した後で、この記録を解除してください。
 
+プロキシ停止中に現行CAがない状態で **CAを復元…** を選び、プロキシ設定直下の `ca-archive-<UUID>` を指定します。Askの場合は `CA certificate restore` を承認します。復元するとCAファイルが元に戻り、空になった退避フォルダは削除されます。別のCAがある場合は先に退避してください。端末の信頼設定は別途管理します。
+
 ### 暗号化DBの選択と移行
 
 アプリとMCPバンドルが、同じデータ保護キーチェーンのアクセスグループを許可するプロファイルと権限を持つ署名済みビルドで、以下を起動時に指定できます。同梱のMCP実行ファイルはMacアプリ内の `Contents/Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP` にあり、従来の `Contents/MacOS/NetworkISPRMCP` からも起動できます。MCPのプロファイルに使うバンドルIDは `com.nanonigit.NetworkISPRMac.MCP` です。

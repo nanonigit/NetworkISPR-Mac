@@ -208,6 +208,10 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             XCTAssertTrue(recorded, "The proxied request must reach storage before the policy changes.")
             let replacementFingerprint = try XCTUnwrap(caManager.inspect().sha256Fingerprint)
             XCTAssertNotEqual(replacementFingerprint, oldFingerprint)
+            do {
+                try await service.restoreLocalCA(from: archive)
+                XCTFail("Restoring a CA must be refused while the proxy is running.")
+            } catch MitmproxyError.alreadyRunning {}
 
             try await administrator.setDisposition(.deny, for: .trafficAnalysis, in: .testing)
             for _ in 0..<60 {
@@ -223,6 +227,47 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             XCTAssertEqual(try curl(["--proxy", "", "--noproxy", "*", policyProbe]).output, "NetworkISPR loopback fixture")
             let afterPolicyStop = try await database.fetchFlows()
             XCTAssertEqual(Set(afterPolicyStop.map(\.path)), expectedPaths.union(["/verify-policy-stop"]))
+        } catch {
+            await service.stop()
+            throw error
+        }
+        await service.stop()
+
+        do {
+            try await service.restoreLocalCA(from: archive)
+            XCTFail("Restoration must not replace the active CA files.")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, Localization.current.text("Archive the current proxy CA before restoring another CA."))
+            XCTAssertNotEqual(caManager.inspect().sha256Fingerprint, oldFingerprint)
+        }
+        let replacementArchive = try await service.archiveLocalCA()
+        try await administrator.setDisposition(.ask, for: .manageCertificates, in: .testing)
+        do {
+            try await service.restoreLocalCA(from: archive)
+            XCTFail("Restore must require its own policy approval.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .manageCertificates, scope: "CA certificate restore"))
+            XCTAssertEqual(ProxyCAManager(configDirectory: archive).inspect().sha256Fingerprint, oldFingerprint)
+            XCTAssertEqual(caManager.inspect().state, .notGenerated)
+        }
+        try await administrator.grantApproval(
+            for: .manageCertificates, scope: "CA certificate restore", expiresAt: Date().addingTimeInterval(60), oneShot: true
+        )
+        try await service.restoreLocalCA(from: archive)
+        XCTAssertEqual(caManager.inspect().sha256Fingerprint, oldFingerprint)
+        XCTAssertNotEqual(ProxyCAManager(configDirectory: replacementArchive).inspect().sha256Fingerprint, oldFingerprint)
+
+        try await administrator.setDisposition(.allow, for: .trafficAnalysis, in: .testing)
+        try await service.start(config: config)
+        do {
+            var response = (status: Int32(-1), output: "")
+            for _ in 0..<50 {
+                response = try curl(proxy + ["--cacert", proxyCA.path, https])
+                if response.status == 0 { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertEqual(response.status, 0, response.output)
+            XCTAssertEqual(response.output, "NetworkISPR loopback fixture")
         } catch {
             await service.stop()
             throw error

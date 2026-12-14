@@ -741,6 +741,23 @@ final class AppModel {
         }
     }
 
+    func restoreProxyCA() async throws -> Bool {
+        guard !isChoosingFile, let window = NSApp.keyWindow else { return false }
+        let panel = NSOpenPanel()
+        panel.title = localization.text("Choose a proxy CA archive")
+        panel.prompt = localization.text("Restore CA")
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.directoryURL = proxyStatus.caStatus.configDirectory
+        isChoosingFile = true
+        defer { isChoosingFile = false }
+        guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return false }
+        let (_, service) = try await ensureFlowServices()
+        try await service.restoreLocalCA(from: url)
+        proxyStatus = await service.status()
+        return true
+    }
+
     func archiveProxyCA() async throws -> URL {
         let (_, service) = try await ensureFlowServices()
         let archive = try await service.archiveLocalCA()

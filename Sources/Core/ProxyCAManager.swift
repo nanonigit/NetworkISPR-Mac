@@ -17,6 +17,8 @@ private enum ProxyCertificateError: LocalizedError {
     case noCAFiles
     case incompleteArchive(String)
     case archiveRecoveryRequired
+    case invalidArchive
+    case currentCAExists
 
     var errorDescription: String? {
         switch self {
@@ -34,6 +36,10 @@ private enum ProxyCertificateError: LocalizedError {
             return Localization.current.format("The CA archive could not be rolled back completely. Review %@ before starting the proxy.", path)
         case .archiveRecoveryRequired:
             return Localization.current.text("A CA archive was interrupted. Review the archive in the proxy configuration folder before restarting.")
+        case .invalidArchive:
+            return Localization.current.text("Choose a NetworkISPR CA archive containing the public certificate and its key bundle.")
+        case .currentCAExists:
+            return Localization.current.text("Archive the current proxy CA before restoring another CA.")
         }
     }
 }
@@ -83,6 +89,7 @@ public struct ProxyCAManager: Sendable {
         [certificatePEMURL.lastPathComponent, "mitmproxy-ca-cert.p12", "mitmproxy-ca-cert.cer"]
     }
     private static let archiveMarkerName = ".ca-archive-in-progress"
+    private static let archivePrefix = "ca-archive-"
 
     public var requiresGenerationAuthorization: Bool {
         (try? needsGeneration()) ?? true
@@ -159,35 +166,64 @@ public struct ProxyCAManager: Sendable {
         let existing = names.filter { manager.fileExists(atPath: configDirectory.appendingPathComponent($0).path) }
         guard !existing.isEmpty else { throw ProxyCertificateError.noCAFiles }
         _ = try validateStorage(protectPermissions: true)
-        let archive = configDirectory.appendingPathComponent("ca-archive-\(UUID().uuidString)", isDirectory: true)
+        let archive = configDirectory.appendingPathComponent(Self.archivePrefix + UUID().uuidString, isDirectory: true)
         try manager.createDirectory(at: archive, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        let marker = configDirectory.appendingPathComponent(Self.archiveMarkerName)
         do {
-            try Data(archive.lastPathComponent.utf8).write(to: marker, options: .withoutOverwriting)
+            try transferCAFiles(existing, from: configDirectory, to: archive, recoveryArchive: archive)
         } catch {
             _ = rmdir(archive.path)
             throw error
         }
+        return archive
+    }
+
+    func restoreLocalCA(from archive: URL) throws {
+        let archiveName = archive.lastPathComponent
+        guard archive.isFileURL, archiveName.hasPrefix(Self.archivePrefix),
+              UUID(uuidString: String(archiveName.dropFirst(Self.archivePrefix.count))) != nil,
+              archive.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path
+                == configDirectory.standardizedFileURL.resolvingSymlinksInPath().path else {
+            throw ProxyCertificateError.invalidArchive
+        }
+        _ = try validateStorage(protectPermissions: false)
+        let names = publicFileNames + Array(privateFileNames.reversed())
+        let manager = FileManager.default
+        guard names.allSatisfy({ !manager.fileExists(atPath: configDirectory.appendingPathComponent($0).path) }) else {
+            throw ProxyCertificateError.currentCAExists
+        }
+        let archivedCA = ProxyCAManager(configDirectory: archive)
+        guard try !archivedCA.needsGeneration(), try archivedCA.readPublicCertificate() != nil else {
+            throw ProxyCertificateError.invalidArchive
+        }
+        _ = try archivedCA.validateStorage(protectPermissions: true)
+        _ = try validateStorage(protectPermissions: true)
+        let existing = names.filter { manager.fileExists(atPath: archive.appendingPathComponent($0).path) }
+        try transferCAFiles(existing, from: archive, to: configDirectory, recoveryArchive: archive)
+        _ = rmdir(archive.path)
+    }
+
+    private func transferCAFiles(_ names: [String], from source: URL, to destination: URL, recoveryArchive: URL) throws {
+        let manager = FileManager.default
+        let marker = configDirectory.appendingPathComponent(Self.archiveMarkerName)
+        try Data(recoveryArchive.lastPathComponent.utf8).write(to: marker, options: .withoutOverwriting)
         var moved: [String] = []
         do {
-            for name in existing {
-                try manager.moveItem(at: configDirectory.appendingPathComponent(name), to: archive.appendingPathComponent(name))
+            for name in names {
+                try manager.moveItem(at: source.appendingPathComponent(name), to: destination.appendingPathComponent(name))
                 moved.append(name)
             }
             try manager.removeItem(at: marker)
-            return archive
         } catch {
             var allRestored = true
             for name in moved.reversed() {
                 do {
-                    try manager.moveItem(at: archive.appendingPathComponent(name), to: configDirectory.appendingPathComponent(name))
+                    try manager.moveItem(at: destination.appendingPathComponent(name), to: source.appendingPathComponent(name))
                 } catch {
                     allRestored = false
                 }
             }
-            guard allRestored else { throw ProxyCertificateError.incompleteArchive(archive.path) }
+            guard allRestored else { throw ProxyCertificateError.incompleteArchive(recoveryArchive.path) }
             try manager.removeItem(at: marker)
-            _ = rmdir(archive.path)
             throw error
         }
     }
