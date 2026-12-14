@@ -790,6 +790,101 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertTrue(entries.contains { $0.sessionID == "sess-1" && $0.unmaskedFlowIDs == ["flow-A"] && $0.decision == .allowed })
     }
 
+    func testLiveMCPStdioSessionAndPolicy() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".build/debug/NetworkISPRMCP")
+        let server = ExternalMCPServerConfig(name: "local", command: "/usr/bin/env", arguments: [
+            "CFFIXED_USER_HOME=" + directory.path, "NETWORKISPR_FLOW_DB=" + directory.appendingPathComponent("test.sqlite").path,
+            "NETWORKISPR_MCP_AUDIT_LOG=" + directory.appendingPathComponent("audit.jsonl").path, executable.path
+        ], enabled: true, allowedTools: ["list_flows"])
+        let policy = makeSecurityPolicy()
+        try await policy.changeExternalMCPServer(from: nil, to: server)
+        let client = ExternalMCPClient(governance: MCPGovernanceStore(securityPolicy: policy), securityPolicy: policy)
+        do {
+            _ = try await client.connect(server: server, sessionID: "live")
+            XCTFail("Expected approval")
+        } catch SecurityPolicyError.approvalRequired {}
+        try await client.approveOnce(server: server, tool: nil, arguments: "{}", sessionID: "live")
+        let tools = try await client.connect(server: server, sessionID: "live")
+        XCTAssertTrue(tools.contains { $0.name == "list_flows" })
+        try await client.approveOnce(server: server, tool: "list_flows", arguments: "{}", sessionID: "live")
+        let response = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
+        XCTAssertTrue(response.contains("Metadata only"))
+        do {
+            _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
+            XCTFail("One-shot grant reused")
+        } catch ExternalMCPError.approvalRequired {}
+        try await policy.setDisposition(.allow, for: .externalMCPCall, in: .secure)
+        _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
+        try await policy.setDisposition(.deny, for: .externalMCPCall, in: .secure)
+        do {
+            _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
+            XCTFail("Deny ignored")
+        } catch SecurityPolicyError.operationDenied {}
+        let connected = await client.isConnected(to: server)
+        XCTAssertFalse(connected)
+        await client.disconnect()
+    }
+
+    func testLiveMCPKeychainLaunch() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["NETWORKISPR_TEST_MCP_KEYCHAIN"] == "1")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".build/debug/NetworkISPRMCP")
+        var server = ExternalMCPServerConfig(name: "Keychain fixture", command: "/usr/bin/env", arguments: [executable.path],
+                                             enabled: true, allowedTools: ["list_flows"])
+        server.hasLaunchSettings = true
+        let settings = MCPLaunchSettings(arguments: server.arguments, environment: [
+            "CFFIXED_USER_HOME": directory.path,
+            "NETWORKISPR_FLOW_DB": directory.appendingPathComponent("fixture.sqlite").path,
+            "NETWORKISPR_MCP_AUDIT_LOG": directory.appendingPathComponent("audit.jsonl").path,
+            "FIXTURE_API_KEY": UUID().uuidString
+        ])
+        try settings.save(for: server)
+        defer { try? MCPLaunchSettings.remove(for: server) }
+        let policy = makeSecurityPolicy()
+        try await policy.changeExternalMCPServer(from: nil, to: server)
+        try await policy.setDisposition(.allow, for: .externalMCPCall, in: .secure)
+        let snapshot = await policy.snapshot()
+        let saved = try XCTUnwrap(snapshot.externalMCPServers.first)
+        XCTAssertTrue(saved.arguments.isEmpty)
+        let client = ExternalMCPClient(governance: MCPGovernanceStore(securityPolicy: policy), securityPolicy: policy)
+        _ = try await client.connect(server: saved, sessionID: "Keychain")
+        _ = try await client.callTool(server: saved, toolName: "list_flows", argumentsJSON: "{}", sessionID: "Keychain")
+        await client.disconnect()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("fixture.sqlite").path))
+        try MCPLaunchSettings.remove(for: saved)
+        XCTAssertThrowsError(try MCPLaunchSettings.load(for: saved))
+    }
+
+    func testLiveMCPStdioTimeoutCancellationAndExit() async throws {
+        let server = ExternalMCPServerConfig(name: "silent", command: "/bin/sleep", enabled: true)
+        let settings = MCPLaunchSettings(arguments: ["10"], environment: [:])
+        let transport = ExternalMCPStdio(timeout: .milliseconds(200))
+        do {
+            _ = try await transport.connect(server, settings: settings)
+            XCTFail("Silent process should time out")
+        } catch ExternalMCPError.executionFailed("Timeout") {}
+        let pending = Task { try await transport.connect(server, settings: settings) }
+        try await Task.sleep(for: .milliseconds(40))
+        pending.cancel()
+        do {
+            _ = try await pending.value
+            XCTFail("Cancelled process returned")
+        } catch is CancellationError {}
+        let exiting = ExternalMCPServerConfig(name: "exit", command: "/usr/bin/true", enabled: true)
+        do {
+            _ = try await transport.connect(exiting, settings: MCPLaunchSettings(arguments: [], environment: [:]))
+            XCTFail("Early exit accepted")
+        } catch ExternalMCPError.executionFailed {}
+        await transport.disconnect()
+    }
+
     func testExternalMCPRegistrationRequiresAdminAndRejectsStaleCalls() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

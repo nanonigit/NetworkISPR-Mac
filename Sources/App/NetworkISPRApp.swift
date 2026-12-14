@@ -95,6 +95,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
+            await AppModel.shared.externalClient.disconnect()
             await AppModel.shared.stop()
             sender.reply(toApplicationShouldTerminate: true)
         }

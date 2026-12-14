@@ -15,6 +15,9 @@ struct MCPAgentView: View {
     @State private var extName = ""
     @State private var extCommand = ""
     @State private var extAllowedTools = ""
+    @State private var launchArguments = ""
+    @State private var launchEnvironment = ""
+    @State private var selectedServer: String?
 
     // Quick JSON-RPC test console
     @State private var rpcRequestLine = #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#
@@ -31,7 +34,7 @@ struct MCPAgentView: View {
         VStack(spacing: 0) {
             Picker("MCP管理", selection: $section) {
                 ForEach(MCPSection.allCases) { s in
-                    Text(s.rawValue).tag(s)
+                    Text(s == .externalClients ? model.localization.text("External MCP client") : s.rawValue).tag(s)
                 }
             }
             .labelsHidden()
@@ -163,6 +166,8 @@ struct MCPAgentView: View {
                         TextField(model.localization.text("Server name"), text: $extName)
                         TextField(model.localization.text("Absolute executable path"), text: $extCommand)
                     }
+                    TextField(model.localization.text("Launch arguments · JSON array"), text: $launchArguments)
+                    SecureField(model.localization.text("Environment and API keys · JSON object"), text: $launchEnvironment)
                     HStack {
                         TextField(model.localization.text("Allowed tools, separated by commas"), text: $extAllowedTools)
                         Button(model.localization.text("Add server")) {
@@ -173,7 +178,9 @@ struct MCPAgentView: View {
                                 name: extName, command: extCommand, allowedTools: tools
                             )
                             Task {
-                                if await model.changeExternalMCPServer(from: nil, to: server) {
+                                if await model.registerExternalServer(server, arguments: launchArguments, environment: launchEnvironment) {
+                                    launchArguments = ""
+                                    launchEnvironment = ""
                                     extName = ""
                                     extCommand = ""
                                     extAllowedTools = ""
@@ -181,7 +188,7 @@ struct MCPAgentView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(extName.isEmpty || extCommand.isEmpty || extAllowedTools.isEmpty)
+                        .disabled(extName.isEmpty || extCommand.isEmpty)
                     }
                 }.padding(8)
             }
@@ -197,6 +204,10 @@ struct MCPAgentView: View {
                     Spacer()
                     Toggle(model.localization.text("Allow session approval for Ask"),
                            isOn: serverBinding(server, \.requireHumanApproval))
+                    Button(model.localization.text("Test connection")) {
+                        selectedServer = server.id
+                    }
+                    .disabled(!server.enabled)
                     Button(role: .destructive) {
                         Task { await model.changeExternalMCPServer(from: server, to: nil) }
                     } label: { Image(systemName: "trash") }
@@ -206,6 +217,11 @@ struct MCPAgentView: View {
             }
         }
         .disabled(model.savingMCPPolicy)
+        .sheet(isPresented: Binding(get: { selectedServer != nil }, set: { if !$0 { selectedServer = nil } })) {
+            if let server = model.externalMCPServers.first(where: { $0.id == selectedServer }) {
+                ExternalMCPConsole(model: model, serverID: server.id)
+            }
+        }
     }
 
     private func serverBinding(_ server: ExternalMCPServerConfig,

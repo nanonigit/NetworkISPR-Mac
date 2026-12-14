@@ -492,3 +492,11 @@ A separate debug stdio process with a temporary home and empty database accepted
 管理者認証、他のエンジンによる保存内容の再読込、古い編集の拒否、無効化・削除後の呼出拒否、起動引数の平文非保存、旧設定、日英カタログを含む対象5件成功。初回は古い編集の拒否が設定読込エラーに変換されたため、排他処理後に競合を報告するよう修正。LazywebのPendo連携一覧を参照し、登録ごとの管理を維持。実画面・OS認証は未検証。
 
 Five focused tests passed with a substitute authorizer and mock transport. Only the test target implements ExternalMCPTransport. G13 was reclassified as in progress, reducing the weighted total by 0.5 points to 14/44.
+
+### 2026-12-14 B8 / G13 外部MCP stdio
+
+- MASTER_PROMPT 13〜14の必須方式はstdio。認証付きローカルHTTPは必要時。AppsmithのAPI設定例を参考にツール選択、JSON入力、応答表示を同じ画面に配置した。
+- 一時ホームと空DBで分離した英語版Macアプリに検証用の登録とAllowを用意し、接続テストから別プロセスのNetworkISPRMCPを起動。Connected、list_flows、Run tool、count 0、isError false、切断を実画面で確認。画面での新規登録・管理者認証は未検証。
+- NETWORKISPR_TEST_MCP_KEYCHAIN=1 で対象6件成功。実stdioのAsk・単発承認消費・Allow・Deny、タイムアウト、取消し、早期終了、実Keychainへの一時設定保存と起動・削除、日英カタログ、登録と許可リストを確認。管理者認証はテスト用。BLK-05の署名済みDB共有は別途必要。
+
+The native client initialized a separate bundled server over stdio and displayed a successful list_flows response. The test used an isolated registration. Third-party servers and native administrator prompts remain unverified.

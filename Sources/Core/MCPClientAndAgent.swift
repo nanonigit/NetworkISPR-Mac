@@ -9,6 +9,7 @@ public struct ExternalMCPServerConfig: Identifiable, Codable, Sendable, Equatabl
     public var enabled: Bool
     public var allowedTools: [String]
     public var requireHumanApproval: Bool
+    public var hasLaunchSettings: Bool?
 
     private(set) var argumentDigest: String?
 
@@ -25,6 +26,11 @@ public struct ExternalMCPServerConfig: Identifiable, Codable, Sendable, Equatabl
     func matchesRegistration(in snapshot: SecurityPolicySnapshot) throws -> Bool {
         guard snapshot.configurationIssue == nil, argumentDigest == nil || !arguments.isEmpty else { return false }
         return snapshot.externalMCPServers.contains(try registration())
+    }
+
+    func isRegistered(in snapshot: SecurityPolicySnapshot) -> Bool {
+        guard snapshot.configurationIssue == nil, let saved = try? registration() else { return false }
+        return snapshot.externalMCPServers.contains(saved)
     }
 
     var isValidRegistration: Bool {
@@ -94,11 +100,76 @@ public actor ExternalMCPClient {
         self.securityPolicy = securityPolicy
     }
 
+    public init(governance: MCPGovernanceStore, securityPolicy: SecurityPolicyEngine, timeout: Duration = .seconds(20)) {
+        self.governance = governance
+        self.securityPolicy = securityPolicy
+        self.transport = ExternalMCPStdio(timeout: timeout)
+    }
+
+    public func disconnect() async {
+        await (transport as? ExternalMCPStdio)?.disconnect()
+    }
+
+    public func isConnected(to server: ExternalMCPServerConfig) async -> Bool {
+        guard let stdio = transport as? ExternalMCPStdio else { return false }
+        let snapshot = await securityPolicy.snapshot()
+        guard server.isRegistered(in: snapshot),
+              snapshot.disposition(for: .externalMCPCall) != .deny else {
+            await stdio.disconnect()
+            return false
+        }
+        return await stdio.isConnected(to: server)
+    }
+
+    public nonisolated static func connectionScope(_ server: ExternalMCPServerConfig) -> String {
+        "MCP connection " + digest(Data((server.id + "\n" + server.command + "\n" + (server.argumentDigest ?? "")).utf8))
+    }
+
+    public func connect(server: ExternalMCPServerConfig, sessionID: String) async throws -> [ExternalMCPTool] {
+        guard let stdio = transport as? ExternalMCPStdio else { throw ExternalMCPError.executionFailed("No stdio transport") }
+        guard server.enabled, server.isRegistered(in: await securityPolicy.snapshot()) else {
+            throw ExternalMCPError.registrationChanged
+        }
+        do {
+            try await securityPolicy.require(.externalMCPCall, scope: Self.connectionScope(server))
+            let settings = try MCPLaunchSettings.load(for: server)
+            try Task.checkCancellation()
+            var runtime = server
+            runtime.arguments = settings.arguments
+            let current = await securityPolicy.snapshot()
+            guard current.disposition(for: .externalMCPCall) != .deny, try runtime.matchesRegistration(in: current) else {
+                throw ExternalMCPError.registrationChanged
+            }
+            let tools = try await stdio.connect(server, settings: settings)
+            guard await isConnected(to: server) else { throw ExternalMCPError.registrationChanged }
+            await governance.recordAudit(MCPAuditEntry(timestamp: Date(), sessionID: sessionID, direction: .outboundClient,
+                toolName: "tools/list", category: .readOnlyMetadata, decision: .allowed, detail: "Connected to " + server.id))
+            return tools
+        } catch {
+            await governance.recordAudit(MCPAuditEntry(timestamp: Date(), sessionID: sessionID, direction: .outboundClient,
+                toolName: "tools/list", category: .readOnlyMetadata, decision: .denied, detail: "Connection unsuccessful: " + server.id))
+            throw error
+        }
+    }
+
+    public func approveOnce(server: ExternalMCPServerConfig, tool: String?, arguments: String, sessionID: String) async throws {
+        if let tool, server.requireHumanApproval {
+            try await governance.grantActiveApproval(sessionID: sessionID,
+                toolName: Self.approvalScope(server: server, toolName: tool),
+                targetSummary: Self.approvalTarget(argumentsJSON: arguments))
+        } else {
+            let scope = try tool.map { try Self.approvalScope(server: server, toolName: $0) } ?? Self.connectionScope(server)
+            try await securityPolicy.grantApproval(for: .externalMCPCall, scope: scope,
+                                                   expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        }
+    }
+
     /// Bind an administrator's scoped approval to this server registration and configured command.
     public nonisolated static func approvalScope(
         server: ExternalMCPServerConfig, toolName: String
     ) throws -> String {
-        let identity = try JSONEncoder().encode([server.id, server.command, toolName] + server.arguments)
+        let identity = try JSONEncoder().encode([server.id, server.command, toolName] + server.arguments +
+            (server.argumentDigest.map { [$0] } ?? []))
         return "external MCP " + digest(identity)
     }
 
@@ -123,7 +194,9 @@ public actor ExternalMCPClient {
         now: Date = Date()
     ) async throws -> String {
         let snapshot = await securityPolicy.snapshot()
-        guard try server.matchesRegistration(in: snapshot) else {
+        let live = transport as? ExternalMCPStdio
+        if let live, !(await live.isConnected(to: server)) { throw ExternalMCPError.executionFailed("Disconnected") }
+        guard server.isRegistered(in: snapshot), live != nil || server.argumentDigest == nil else {
             await governance.recordAudit(MCPAuditEntry(
                 timestamp: now, sessionID: sessionID, direction: .outboundClient,
                 toolName: "external MCP", category: .activeAction, decision: .denied,
@@ -227,7 +300,7 @@ public actor ExternalMCPClient {
         }
 
         let latest = await securityPolicy.snapshot()
-        guard try server.matchesRegistration(in: latest) else {
+        guard latest.disposition(for: .externalMCPCall) != .deny, server.isRegistered(in: latest) else {
             throw ExternalMCPError.registrationChanged
         }
         let output = try await transport.callTool(server: server, toolName: toolName, argumentsJSON: argumentsJSON)

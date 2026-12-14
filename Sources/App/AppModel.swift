@@ -430,6 +430,31 @@ final class AppModel {
     var activeUnmaskApprovals: [ScopedUnmaskApproval] = []
     private(set) var externalMCPServers: [ExternalMCPServerConfig] = []
     private let mcpGovernance: MCPGovernanceStore
+    @ObservationIgnored lazy var externalClient = ExternalMCPClient(governance: mcpGovernance, securityPolicy: securityPolicy)
+
+    func registerExternalServer(_ server: ExternalMCPServerConfig, arguments: String, environment: String) async -> Bool {
+        var config = server
+        do {
+            let args = try JSONDecoder().decode([String].self, from: Data((arguments.isEmpty ? "[]" : arguments).utf8))
+            let env = try JSONDecoder().decode([String: String].self, from: Data((environment.isEmpty ? "{}" : environment).utf8))
+            guard !args.contains(where: { $0.contains("\0") }),
+                  env.allSatisfy({ !$0.key.isEmpty && !$0.key.contains("=") && !$0.key.contains("\0") && !$0.value.contains("\0") }) else {
+                throw ExternalMCPError.invalidRegistration
+            }
+            if !args.isEmpty || !env.isEmpty {
+                config.arguments = args
+                config.hasLaunchSettings = true
+                try MCPLaunchSettings(arguments: args, environment: env).save(for: config)
+            }
+            if await changeExternalMCPServer(from: nil, to: config) { return true }
+            if config.hasLaunchSettings == true { try MCPLaunchSettings.remove(for: config) }
+        } catch is DecodingError {
+            errorMessage = localization.text("Use a JSON string array for arguments and a JSON string dictionary for environment variables.")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        return false
+    }
 
     func refreshMCPState() async {
         externalMCPServers = await securityPolicy.snapshot().externalMCPServers
@@ -452,6 +477,10 @@ final class AppModel {
         defer { savingMCPPolicy = false }
         do {
             try await securityPolicy.changeExternalMCPServer(from: previous, to: next)
+            if let previous {
+                await externalClient.disconnect()
+                if next == nil, previous.hasLaunchSettings == true { try MCPLaunchSettings.remove(for: previous) }
+            }
             await refreshMCPState()
             return true
         } catch let error as SecurityPolicyError {
