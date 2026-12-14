@@ -108,6 +108,8 @@ The proxy also checks **Network isolation** when the listen address is anything 
 
 Live packet capture uses the same runtime policy check for its selected interface, capture, analysis, and registered-helper rules. A denial or unreadable policy stops capture through its normal PCAP close routine. This stop runs independently of Internet Sharing.
 
+The local policy store rejects linked policy and lock files. An unreadable policy blocks governed operations and preserves the emergency stop. Policy updates are staged with owner-only permissions before publication. The signed, OS-protected policy service is still required to prevent direct edits by another process running as the same macOS user.
+
 ### Flow retention
 
 Set `NETWORKISPR_FLOW_RETENTION_DAYS` to a positive number of days (default: 30). Use `NetworkISPRMCP --retention-preview` to count expired flows and `NetworkISPRMCP --prune-expired` to delete them. Use the same database and keychain settings for both commands. Deletion requires the `expired HTTP flow retention` scope under the Delete Traffic Data policy. Taking a preview does not reserve a set of records. The delete command evaluates the cutoff when it runs.

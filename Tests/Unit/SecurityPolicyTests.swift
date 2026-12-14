@@ -566,6 +566,53 @@ final class SecurityPolicyTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: fileURL), corrupt)
     }
 
+    func testLinkedPolicyFilesAreRejectedAndPreserved() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policyURL = directory.appendingPathComponent("policy.json")
+        let original = directory.appendingPathComponent("fixture.json")
+        let data = try JSONEncoder().encode(SecurityPolicySnapshot(activeProfile: .testing))
+        try data.write(to: original)
+        let authorizer = FixedAdminAuthorizer(grantsAuthorization: true)
+
+        try FileManager.default.createSymbolicLink(at: policyURL, withDestinationURL: original)
+        let linked = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: authorizer)
+        let denied = try await linked.evaluate(.packetCapture, scope: "lo0")
+        XCTAssertEqual(denied, .denied)
+        try await linked.require(.automaticStopAndRecovery, scope: "capture")
+        try FileManager.default.removeItem(at: policyURL)
+
+        try FileManager.default.linkItem(at: original, to: policyURL)
+        do {
+            try await linked.setActiveProfile(.secure)
+            XCTFail("A linked policy file must not be replaced.")
+        } catch SecurityPolicyError.configurationUnreadable {}
+        XCTAssertEqual(try Data(contentsOf: policyURL), data)
+        XCTAssertEqual(try Data(contentsOf: original), data)
+    }
+
+    func testLinkedPolicyLockDoesNotChangeTheTargetPermissions() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policyURL = directory.appendingPathComponent("policy.json")
+        let unrelated = directory.appendingPathComponent("fixture.txt")
+        try Data("fixture".utf8).write(to: unrelated)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unrelated.path)
+        try FileManager.default.linkItem(at: unrelated, to: policyURL.appendingPathExtension("lock"))
+
+        let policy = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true))
+        do {
+            try await policy.require(.packetCapture, scope: "lo0")
+            XCTFail("A linked lock must stop regular operations.")
+        } catch SecurityPolicyError.configurationUnreadable {}
+        try await policy.require(.automaticStopAndRecovery, scope: "capture")
+        let attributes = try FileManager.default.attributesOfItem(atPath: unrelated.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o644)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: policyURL.path))
+    }
+
     func testSafeStopRemainsAvailableWhenPolicyStoreCannotBeOpened() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

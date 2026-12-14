@@ -463,19 +463,15 @@ public actor SecurityPolicyEngine {
     init(fileURL: URL?, administratorAuthorizer: any SecurityPolicyAdminAuthorizing) {
         self.fileURL = fileURL
         self.administratorAuthorizer = administratorAuthorizer
-        let hasPolicyFile = fileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
-        policyFileWasPresent = hasPolicyFile
-        if let fileURL, hasPolicyFile {
-            do {
-                state = try Self.loadPolicy(from: fileURL)
-                configurationUnreadable = false
-            } catch {
-                state = SecurityPolicySnapshot(configurationIssue: "Policy file is oversized, unsupported, or invalid.")
-                configurationUnreadable = true
-            }
-        } else {
-            state = SecurityPolicySnapshot()
+        do {
+            let loaded = try fileURL.flatMap { try Self.loadPolicy(from: $0) }
+            state = loaded ?? SecurityPolicySnapshot()
             configurationUnreadable = false
+            policyFileWasPresent = loaded != nil
+        } catch {
+            state = SecurityPolicySnapshot(configurationIssue: "Policy file is oversized, unsupported, or invalid.")
+            configurationUnreadable = true
+            policyFileWasPresent = true
         }
     }
 
@@ -1172,14 +1168,20 @@ public actor SecurityPolicyEngine {
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700]
             )
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o700],
-                ofItemAtPath: directory.path
-            )
-            let lockURL = fileURL.appendingPathExtension("lock")
-            let descriptor = open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, mode_t(0o600))
+            let directoryDescriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+            guard directoryDescriptor >= 0 else { throw SecurityPolicyError.configurationUnreadable }
+            defer { _ = close(directoryDescriptor) }
+            var directoryAttributes = stat()
+            guard fstat(directoryDescriptor, &directoryAttributes) == 0,
+                  directoryAttributes.st_uid == geteuid(), fchmod(directoryDescriptor, mode_t(0o700)) == 0 else {
+                throw SecurityPolicyError.configurationUnreadable
+            }
+            let lockName = fileURL.appendingPathExtension("lock").lastPathComponent
+            let descriptor = openat(directoryDescriptor, lockName,
+                                    O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, mode_t(0o600))
             guard descriptor >= 0 else { throw SecurityPolicyError.configurationUnreadable }
             defer { _ = close(descriptor) }
+            _ = try Self.regularOwnedFileAttributes(descriptor)
             guard fchmod(descriptor, mode_t(0o600)) == 0,
                   flock(descriptor, LOCK_EX) == 0 else {
                 throw SecurityPolicyError.configurationUnreadable
@@ -1197,23 +1199,22 @@ public actor SecurityPolicyEngine {
 
     private func refreshFromDisk() {
         guard let fileURL else { return }
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            if policyFileWasPresent {
+        do {
+            if let loaded = try Self.loadPolicy(from: fileURL) {
+                state = loaded
+                configurationUnreadable = false
+                policyFileWasPresent = true
+            } else if policyFileWasPresent {
                 state = SecurityPolicySnapshot(configurationIssue: "Policy file disappeared after initialization.")
                 configurationUnreadable = true
             } else {
                 state = SecurityPolicySnapshot()
                 configurationUnreadable = false
             }
-            return
-        }
-        policyFileWasPresent = true
-        do {
-            state = try Self.loadPolicy(from: fileURL)
-            configurationUnreadable = false
         } catch {
             state = SecurityPolicySnapshot(configurationIssue: "Policy file is oversized, unsupported, or invalid.")
             configurationUnreadable = true
+            policyFileWasPresent = true
         }
     }
 
@@ -1221,39 +1222,65 @@ public actor SecurityPolicyEngine {
         guard let fileURL else { return }
         do {
             let directory = fileURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(
-                at: directory,
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700]
-            )
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o700],
-                ofItemAtPath: directory.path
-            )
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             let data = try encoder.encode(snapshot)
             guard data.count <= Self.maximumPolicyFileBytes else {
                 throw SecurityPolicyError.persistenceFailed("Policy file exceeds the 1 MiB safety limit.")
             }
-            try data.write(to: fileURL, options: .atomic)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
-                ofItemAtPath: fileURL.path
-            )
+            var template = Array(directory.appendingPathComponent(".policy.XXXXXX").path.utf8CString)
+            let descriptor = mkstemp(&template)
+            guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
+            let temporaryPath = String(decoding: template.dropLast().map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            let stagedFile = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            var published = false
+            defer { if !published { _ = unlink(temporaryPath) } }
+            guard fchmod(descriptor, 0o600) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+            try stagedFile.write(contentsOf: data)
+            try stagedFile.synchronize()
+            try stagedFile.close()
+            guard rename(temporaryPath, fileURL.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+            published = true
             policyFileWasPresent = true
         } catch {
             throw SecurityPolicyError.persistenceFailed(error.localizedDescription)
         }
     }
 
-    private static func loadPolicy(from fileURL: URL) throws -> SecurityPolicySnapshot {
-        let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
-        guard let size = attributes[.size] as? NSNumber,
-              size.intValue <= maximumPolicyFileBytes else {
+    private static func regularOwnedFileAttributes(_ descriptor: Int32) throws -> stat {
+        var attributes = stat()
+        guard fstat(descriptor, &attributes) == 0, attributes.st_mode & S_IFMT == S_IFREG,
+              attributes.st_uid == geteuid(), attributes.st_nlink == 1 else {
             throw SecurityPolicyError.configurationUnreadable
         }
-        let loaded = try JSONDecoder().decode(SecurityPolicySnapshot.self, from: Data(contentsOf: fileURL))
+        return attributes
+    }
+
+    private static func loadPolicy(from fileURL: URL) throws -> SecurityPolicySnapshot? {
+        let directory = open(fileURL.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+        guard directory >= 0 else {
+            if errno == ENOENT { return nil }
+            throw SecurityPolicyError.configurationUnreadable
+        }
+        defer { _ = close(directory) }
+        let descriptor = openat(directory, fileURL.lastPathComponent, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else {
+            if errno == ENOENT { return nil }
+            throw SecurityPolicyError.configurationUnreadable
+        }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        let attributes = try regularOwnedFileAttributes(descriptor)
+        guard attributes.st_size <= maximumPolicyFileBytes else {
+            throw SecurityPolicyError.configurationUnreadable
+        }
+        var data = Data()
+        while data.count <= maximumPolicyFileBytes,
+              let chunk = try file.read(upToCount: min(65_536, maximumPolicyFileBytes + 1 - data.count)),
+              !chunk.isEmpty {
+            data.append(chunk)
+        }
+        guard data.count <= maximumPolicyFileBytes else { throw SecurityPolicyError.configurationUnreadable }
+        let loaded = try JSONDecoder().decode(SecurityPolicySnapshot.self, from: data)
         guard loaded.schemaVersion == SecurityPolicySnapshot.currentSchemaVersion else {
             throw SecurityPolicyError.configurationUnreadable
         }
