@@ -96,6 +96,8 @@ HTTPフロー画面では、HAR保存とcURLコピーに共通のマスキング
 
 既存DBを移行する場合は、キャプチャを停止し、両項目を設定して `NETWORKISPR_FLOW_DB` に既存DBを指定します。Macアプリの **セキュリティ設定 → 概要 → HTTPフローの暗号化** で、コピーを新しいファイルに保存します。CLIでは `NetworkISPRMCP --copy-to-encrypted /absolute/new.sqlite` を実行できます。どちらも出力ポリシーの `encrypted flow database copy` スコープを使います。新しいファイルの保存前にコピーが失敗した場合は、そのコピー用に作成した鍵を削除し、削除にも失敗した場合はエラーを表示します。成功後に切り替える場合は、`NETWORKISPR_FLOW_DB` を新しいDBに変更してアプリとMCPを再起動します。元のDBは元の場所に残ります。コピーに必要な共有キーチェーン権限は開発ビルドに含まれていません。
 
+`NETWORKISPR_FLOW_DB` を指定しない場合は、同じ設定画面で管理者が既存の暗号化DBを選択・解除できます。macOSの管理者認証と「HTTPフローの暗号化ストレージ設定」の許可が必要で、承認範囲は `encrypted flow database selection` です。アプリとMCPは次回起動時に保存したDBを使います。ファイルや鍵を利用できない場合は、選択したDBを開かずにエラーを返します。起動時の `NETWORKISPR_FLOW_DB` がある場合はそちらが優先されます。
+
 ### 通信ログの保持期間
 
 `NETWORKISPR_FLOW_RETENTION_DAYS` に正の整数で日数を指定できます（既定30日）。`NetworkISPRMCP --retention-preview` は期限切れ件数を確認し、`NetworkISPRMCP --prune-expired` は期限切れの通信を削除します。両コマンドには同じDBとキーチェーンを指定してください。削除には通信データ削除ポリシーの `expired HTTP flow retention` スコープの許可が必要です。削除時には、その時点の期限を改めて判定します。

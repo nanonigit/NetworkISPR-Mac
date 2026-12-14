@@ -114,6 +114,51 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         }
     }
 
+    func testSavedEncryptedDatabaseSelectionUsesConfiguredKeychainAndRequiresAnExistingFile() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("move-or-delete.sqlite").path
+        let policy = try await policyAllowing(.configureFlowStorage)
+        try await policy.setEncryptedFlowDatabasePath(path) {}
+        let keychain = ["NETWORKISPR_FLOW_KEYCHAIN_GROUP": "fixture.access.group"]
+        let fromSettings = try await FlowStorageConfiguration.load(securityPolicy: policy, environment: keychain)
+        XCTAssertEqual(fromSettings.databaseURL.path, path)
+        XCTAssertThrowsError(try fromSettings.open(securityPolicy: policy)) { error in
+            guard case FlowDatabaseError.openFailed = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+
+        let plaintextURL = root.appendingPathComponent("plaintext.sqlite")
+        let plaintext = try FlowDatabase(fileURL: plaintextURL, securityPolicy: policy)
+        try await plaintext.upsert(HTTPFlow(id: "source", method: "GET", scheme: "https",
+                                            host: "device.test", port: 443, path: "/"))
+        do {
+            try await fromSettings.saveEncryptedDatabaseSelection(at: plaintextURL, securityPolicy: policy)
+            XCTFail("The selection must contain an encrypted database.")
+        } catch FlowDatabaseError.payloadProtection {}
+        let afterPlaintext = await policy.snapshot()
+        XCTAssertEqual(afterPlaintext.encryptedFlowDatabasePath, path)
+        let emptyURL = root.appendingPathComponent("empty.sqlite")
+        try Data().write(to: emptyURL)
+        do {
+            try await fromSettings.saveEncryptedDatabaseSelection(at: emptyURL, securityPolicy: policy)
+            XCTFail("An empty existing file must not be initialized during selection.")
+        } catch FlowDatabaseError.payloadProtection {}
+        XCTAssertTrue(try Data(contentsOf: emptyURL).isEmpty)
+
+        do {
+            _ = try await FlowStorageConfiguration.load(securityPolicy: policy, environment: [:])
+            XCTFail("Missing shared keychain settings must not fall back to plaintext.")
+        } catch FlowDatabaseError.payloadProtection {}
+
+        let explicitPath = root.appendingPathComponent("override.sqlite").path
+        let explicit = try await FlowStorageConfiguration.load(
+            securityPolicy: policy, environment: ["NETWORKISPR_FLOW_DB": explicitPath]
+        )
+        XCTAssertEqual(explicit.databaseURL.path, explicitPath)
+    }
+
     func testConfiguredEncryptedCopyChecksPolicyBeforeOpeningSource() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let sourceURL = root.appendingPathComponent("source.sqlite")

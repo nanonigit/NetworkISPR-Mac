@@ -419,3 +419,9 @@
 "AI解析を停止" = "AI解析を停止";
 "AI解析を停止中" = "AI解析を停止中";
 "AI解析を停止しました。" = "AI解析を停止しました。";
+"NETWORKISPR_FLOW_DB overrides the saved database selection." = "起動時の NETWORKISPR_FLOW_DB が保存済みのDB選択より優先されます。";
+"Saved database for next launch" = "次回起動時に使用するDB";
+"Choose encrypted flow database" = "暗号化DBを選択";
+"Clear saved database selection" = "DBの選択を解除";
+"Restart NetworkISPR and MCP to use the saved database selection." = "選択したDBを使うには、NetworkISPRとMCPを再起動してください。";
+"Configure encrypted flow storage" = "HTTPフローの暗号化ストレージ設定";

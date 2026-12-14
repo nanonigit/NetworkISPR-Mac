@@ -92,6 +92,8 @@ A signed build whose app and MCP executable are both entitled to the same data p
 
 For a legacy database, stop capture and set both variables with `NETWORKISPR_FLOW_DB` pointing to the existing database. In the Mac app, open **Security Settings → Overview → Encrypted flow database** and save the copy to a new file. The CLI alternative is `NetworkISPRMCP --copy-to-encrypted /absolute/new.sqlite`. Both use the export policy scope `encrypted flow database copy`. If the copy fails before the new file is in place, NetworkISPR removes the key created for that copy and reports any cleanup error. To switch after a successful copy, relaunch both processes with `NETWORKISPR_FLOW_DB` pointing to the new file. The original database stays at its original path. The development build lacks the shared Keychain entitlement required for a successful copy.
 
+With `NETWORKISPR_FLOW_DB` unset, administrators can choose or clear an existing encrypted database in the same settings section. This requires macOS administrator authentication and the **Configure encrypted flow storage** policy with scope `encrypted flow database selection`. The Mac app and MCP use the saved selection on their next launch. A missing database or key stops the selected database from opening. An explicit `NETWORKISPR_FLOW_DB` takes precedence.
+
 ### HAR and cURL export
 
 The HTTP Flows screen uses the same masking switch for HAR files and cURL copies. With masking enabled, both redact recognized sensitive query values and remove URL credentials and fragments. Copying cURL checks the **Export traffic data** policy before writing to the clipboard. Under Ask, use `cURL export` for masked copies or `unmasked cURL export` for unmasked copies.

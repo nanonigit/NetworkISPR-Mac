@@ -65,7 +65,7 @@ struct NetworkISPRMCPMain {
                 stdoutWrite("Automatic MCP audit retention: \(days.map { "\($0) days" } ?? "off").\n")
                 return
             }
-            let storage = try FlowStorageConfiguration(environment: env)
+            let storage = try await FlowStorageConfiguration.load(securityPolicy: securityPolicy, environment: env)
             if arguments == ["--retention-preview"] || arguments == ["--prune-expired"] {
                 let db = try storage.open(securityPolicy: securityPolicy, createIfMissing: false)
                 if arguments == ["--retention-preview"] {

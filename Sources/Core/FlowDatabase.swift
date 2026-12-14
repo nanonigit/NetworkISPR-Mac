@@ -190,6 +190,12 @@ public actor FlowDatabase {
             throw FlowDatabaseError.openFailed(message)
         }
         let connection = ConnectionBox(opened)
+        if requireManagedProtection && !createIfMissing {
+            guard let protection = try Self.protectionState(db: opened),
+                  protection.hasVerifier, protection.hasKeyReference else {
+                throw FlowDatabaseError.payloadProtection("Select an existing database with a managed encryption key.")
+            }
+        }
         if fileURL != nil {
             try Self.protectSQLiteFiles(at: path)
             // Bound how much reusable WAL space SQLite retains after a reset.
@@ -860,12 +866,7 @@ public actor FlowDatabase {
         db: OpaquePointer, explicitKey: SymmetricKey?, keyStore: (any FlowPayloadKeyStoring)?,
         requireManagedProtection: Bool
     ) throws -> SymmetricKey? {
-        let schemaSQL = """
-        SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'flow_payload_protection'),
-               EXISTS(SELECT 1 FROM sqlite_master),
-               EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'flow_payload_key_reference');
-        """
-        guard let state = try protectionState(db: db, sql: schemaSQL) else {
+        guard let state = try protectionState(db: db) else {
             throw FlowDatabaseError.payloadProtection("Could not inspect the storage format.")
         }
         if state.hasKeyReference && !state.hasVerifier {
@@ -951,7 +952,12 @@ public actor FlowDatabase {
         return id
     }
 
-    private static func protectionState(db: OpaquePointer, sql: String) throws -> (hasVerifier: Bool, hasSchema: Bool, hasKeyReference: Bool)? {
+    private static func protectionState(db: OpaquePointer) throws -> (hasVerifier: Bool, hasSchema: Bool, hasKeyReference: Bool)? {
+        let sql = """
+        SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'flow_payload_protection'),
+               EXISTS(SELECT 1 FROM sqlite_master),
+               EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'flow_payload_key_reference');
+        """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
             throw FlowDatabaseError.prepareFailed(lastError(db))

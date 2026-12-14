@@ -63,6 +63,41 @@ final class SecurityPolicyTests: XCTestCase {
         XCTAssertEqual(snapshot.activeProfile, .secure)
     }
 
+    func testEncryptedDatabaseSelectionRequiresAdminAndPersistsOnlyAfterValidation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policyURL = directory.appendingPathComponent("policy.json")
+        let denied = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: false))
+        let selectedPath = directory.appendingPathComponent("protected.sqlite").path
+        do {
+            try await denied.setEncryptedFlowDatabasePath(selectedPath) { XCTFail("Denied change validated a file.") }
+            XCTFail("A regular user must not change the selected database.")
+        } catch SecurityPolicyError.administratorAuthorizationRequired {}
+
+        let admin = FixedAdminAuthorizer(grantsAuthorization: true)
+        let policy = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: admin)
+        do {
+            try await policy.setEncryptedFlowDatabasePath(selectedPath) { XCTFail("Unapproved change validated a file.") }
+            XCTFail("Secure Mode must ask before changing storage.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .configureFlowStorage, scope: "encrypted flow database selection"))
+        }
+        try await policy.setDisposition(.allow, for: .configureFlowStorage, in: .secure)
+        try await policy.setEncryptedFlowDatabasePath(selectedPath) {}
+        do {
+            try await policy.setEncryptedFlowDatabasePath(selectedPath + ".wrong") { throw POSIXError(.EINVAL) }
+            XCTFail("Invalid selection must keep the previous database.")
+        } catch is POSIXError {}
+
+        let reopened = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: admin)
+        let saved = await reopened.snapshot()
+        XCTAssertEqual(saved.encryptedFlowDatabasePath, selectedPath)
+        XCTAssertEqual(saved.auditEvents.last?.scope, "encrypted flow database selection")
+        try await reopened.setEncryptedFlowDatabasePath(nil) {}
+        let cleared = await policy.snapshot()
+        XCTAssertNil(cleared.encryptedFlowDatabasePath)
+    }
+
     func testAdminCanEditProfilesAndPersistPolicy() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

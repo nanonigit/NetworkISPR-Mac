@@ -150,6 +150,7 @@ final class AppModel {
     )
     private var flowDatabase: FlowDatabase?
     private var flowDatabaseOpening: Task<FlowDatabase, Error>?
+    private let flowStorageAtLaunch: Task<FlowStorageConfiguration, Error>
     private var mitmproxyService: MitmproxyService?
     private var proxyStartRequest: UUID?
     private(set) var isStoppingProxy = false
@@ -224,6 +225,7 @@ final class AppModel {
         let initialRules = TrafficRuleSet.load(from: rulesURL)
         let initialBaselines = DeviceBaselineEngine.loadProfiles(from: baselineURL)
         securityPolicy = policy
+        flowStorageAtLaunch = Task { try await FlowStorageConfiguration.load(securityPolicy: policy) }
         mcpGovernance = MCPGovernanceStore(
             auditLogURL: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("mcp_audit.jsonl"),
             securityPolicy: policy,
@@ -501,10 +503,11 @@ final class AppModel {
             opening = flowDatabaseOpening
             ownsOpening = false
         } else {
-            let configuration = try FlowStorageConfiguration()
+            let storage = flowStorageAtLaunch
             let policy = securityPolicy
             opening = Task.detached(priority: .userInitiated) {
-                try configuration.open(securityPolicy: policy)
+                let configuration = try await storage.value
+                return try configuration.open(securityPolicy: policy)
             }
             flowDatabaseOpening = opening
             ownsOpening = true
@@ -641,8 +644,28 @@ final class AppModel {
         (try? FlowStorageConfiguration().keychainAccessGroup) != nil
     }
 
+    var hasFlowDatabasePathOverride: Bool {
+        ProcessInfo.processInfo.environment["NETWORKISPR_FLOW_DB"] != nil
+    }
+
+    func chooseEncryptedFlowDatabase() async throws -> Bool {
+        guard !isChoosingFile, let window = NSApp.keyWindow else { return false }
+        let panel = NSOpenPanel()
+        panel.title = localization.text("Choose encrypted flow database")
+        panel.canChooseDirectories = false
+        isChoosingFile = true
+        defer { isChoosingFile = false }
+        guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return false }
+        try await saveEncryptedFlowDatabaseSelection(at: url)
+        return true
+    }
+
+    func saveEncryptedFlowDatabaseSelection(at url: URL?) async throws {
+        try await FlowStorageConfiguration().saveEncryptedDatabaseSelection(at: url, securityPolicy: securityPolicy)
+    }
+
     func copyEncryptedFlowDatabase() async throws -> Int? {
-        let storage = try FlowStorageConfiguration()
+        let storage = try await flowStorageAtLaunch.value
         guard !isChoosingFile, let window = NSApp.keyWindow else { return nil }
         let panel = NSSavePanel()
         panel.title = localization.text("Save encrypted flow database copy")

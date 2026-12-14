@@ -30,6 +30,7 @@ public enum SecurityOperation: String, Codable, CaseIterable, Identifiable, Send
     case trafficAnalysis
     case tlsDecryption
     case manageCertificates
+    case configureFlowStorage
     case exportTrafficData
     case deleteTrafficData
     case manageAuditLog
@@ -185,7 +186,7 @@ public struct SecurityPolicyApproval: Identifiable, Codable, Sendable, Equatable
 }
 
 public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
-    static let currentSchemaVersion = 2
+    static let currentSchemaVersion = 3
 
     public let schemaVersion: Int
     public var activeProfile: SecurityProfile
@@ -193,6 +194,7 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
     public var approvals: [SecurityPolicyApproval]
     public var auditLoggingEnabled: Bool
     public fileprivate(set) var mcpAuditRetentionDays: Int?
+    public fileprivate(set) var encryptedFlowDatabasePath: String?
     fileprivate var mcpAuditRetentionLastRun: Date?
     public var auditEvents: [SecurityPolicyAuditEvent]
     public let configurationIssue: String?
@@ -221,6 +223,7 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
         case approvals
         case auditLoggingEnabled
         case mcpAuditRetentionDays
+        case encryptedFlowDatabasePath
         case mcpAuditRetentionLastRun
         case auditEvents
         case configurationIssue
@@ -265,6 +268,11 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
                                                    debugDescription: "Invalid MCP audit retention period.")
         }
         mcpAuditRetentionLastRun = try container.decodeIfPresent(Date.self, forKey: .mcpAuditRetentionLastRun)
+        encryptedFlowDatabasePath = try container.decodeIfPresent(String.self, forKey: .encryptedFlowDatabasePath)
+        if let path = encryptedFlowDatabasePath, !Self.isValidFlowDatabasePath(path) {
+            throw DecodingError.dataCorruptedError(forKey: .encryptedFlowDatabasePath, in: container,
+                                                   debugDescription: "Invalid encrypted flow database path.")
+        }
         auditEvents = try container.decodeIfPresent([SecurityPolicyAuditEvent].self, forKey: .auditEvents) ?? []
         configurationIssue = try container.decodeIfPresent(String.self, forKey: .configurationIssue)
     }
@@ -278,12 +286,17 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
         try container.encode(auditLoggingEnabled, forKey: .auditLoggingEnabled)
         try container.encodeIfPresent(mcpAuditRetentionDays, forKey: .mcpAuditRetentionDays)
         try container.encodeIfPresent(mcpAuditRetentionLastRun, forKey: .mcpAuditRetentionLastRun)
+        try container.encodeIfPresent(encryptedFlowDatabasePath, forKey: .encryptedFlowDatabasePath)
         try container.encode(auditEvents, forKey: .auditEvents)
         try container.encodeIfPresent(configurationIssue, forKey: .configurationIssue)
     }
 
     public func disposition(for operation: SecurityOperation, in profile: SecurityProfile? = nil) -> SecurityDisposition {
         profileRules[profile ?? activeProfile]?[operation] ?? .ask
+    }
+
+    static func isValidFlowDatabasePath(_ path: String) -> Bool {
+        path.hasPrefix("/") && path != "/" && !path.utf8.contains(0)
     }
 
     public static var defaultRules: [SecurityProfile: [SecurityOperation: SecurityDisposition]] {
@@ -312,6 +325,7 @@ public struct SecurityPolicySnapshot: Codable, Sendable, Equatable {
         testing[.installPrivilegedHelper] = .ask
         testing[.usePrivilegedHelper] = .ask
         testing[.manageCertificates] = .ask
+        testing[.configureFlowStorage] = .ask
         testing[.cloudAITransmission] = .ask
         testing[.externalMCPCall] = .ask
         testing[.activeScan] = .ask
@@ -1008,6 +1022,22 @@ public actor SecurityPolicyEngine {
         try await authorizePolicyChange()
         try Task.checkCancellation()
         try require(.deleteTrafficData, scope: "HTTP flow retention configuration")
+    }
+
+    func setEncryptedFlowDatabasePath(_ path: String?, validate: @Sendable () throws -> Void) async throws {
+        if let path, !SecurityPolicySnapshot.isValidFlowDatabasePath(path) { throw POSIXError(.EINVAL) }
+        try await authorizePolicyChange()
+        try Task.checkCancellation()
+        try require(.configureFlowStorage, scope: "encrypted flow database selection")
+        try validate()
+        try Task.checkCancellation()
+        try withLockedState {
+            try ensureConfigurationWritable()
+            var updated = state
+            updated.encryptedFlowDatabasePath = path
+            try persist(updated)
+            state = updated
+        }
     }
 
     func allowsAutomaticFlowRetention(now: Date) throws -> Bool {

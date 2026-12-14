@@ -8,6 +8,7 @@ struct SecuritySettingsView: View {
     @State private var snapshot: SecurityPolicySnapshot?
     @State private var errorMessage: String?
     @State private var isCopyingDatabase = false
+    @State private var isChangingDatabaseSelection = false
     @State private var databaseCopyFeedback: String?
     @State private var isConfirmingAuditClear = false
     @State private var auditDeletion: AuditDeletion = .policyHistory
@@ -123,12 +124,28 @@ struct SecuritySettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Button("Save encrypted flow database copy", action: copyEncryptedDatabase)
-                    .disabled(!model.hasFlowEncryptionGroup || isCopyingDatabase || snapshot.configurationIssue != nil)
+                    .disabled(!model.hasFlowEncryptionGroup || isCopyingDatabase || isChangingDatabaseSelection || snapshot.configurationIssue != nil)
                 if isCopyingDatabase {
                     ProgressView(LocalizedStringKey("Creating encrypted copy"))
                 }
                 if let databaseCopyFeedback {
                     Text(databaseCopyFeedback)
+                }
+                if model.hasFlowDatabasePathOverride {
+                    Text(LocalizedStringKey("NETWORKISPR_FLOW_DB overrides the saved database selection."))
+                        .foregroundStyle(.secondary)
+                } else {
+                    if let path = snapshot.encryptedFlowDatabasePath {
+                        LabeledContent("Saved database for next launch", value: path)
+                    }
+                    Button("Choose encrypted flow database") { updateDatabaseSelection(clear: false) }
+                        .disabled(!model.hasFlowEncryptionGroup || isChangingDatabaseSelection || isCopyingDatabase || snapshot.configurationIssue != nil)
+                    if snapshot.encryptedFlowDatabasePath != nil {
+                        Button("Clear saved database selection") { updateDatabaseSelection(clear: true) }
+                            .disabled(isChangingDatabaseSelection || isCopyingDatabase || snapshot.configurationIssue != nil)
+                    }
+                    Text(LocalizedStringKey("Restart NetworkISPR and MCP to use the saved database selection."))
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -597,6 +614,23 @@ struct SecuritySettingsView: View {
         }
     }
 
+    private func updateDatabaseSelection(clear: Bool) {
+        isChangingDatabaseSelection = true
+        Task {
+            defer { isChangingDatabaseSelection = false }
+            do {
+                if clear {
+                    try await model.saveEncryptedFlowDatabaseSelection(at: nil)
+                } else {
+                    _ = try await model.chooseEncryptedFlowDatabase()
+                }
+            } catch {
+                present(error)
+            }
+            await reload()
+        }
+    }
+
     private func runAuditUpdate(_ update: @escaping @MainActor () async throws -> String?) {
         guard !isUpdatingAudit else { return }
         isUpdatingAudit = true
@@ -706,7 +740,8 @@ private enum SecurityRuleGroup: String, CaseIterable, Identifiable {
             [.authenticateAndAuthorize, .selectNetworkInterface, .networkConfiguration, .networkSharing,
              .installPrivilegedHelper, .usePrivilegedHelper]
         case .captureAndData:
-            [.packetCapture, .trafficAnalysis, .tlsDecryption, .manageCertificates, .exportTrafficData, .deleteTrafficData, .generateTestEvidence]
+            [.packetCapture, .trafficAnalysis, .tlsDecryption, .manageCertificates, .configureFlowStorage,
+             .exportTrafficData, .deleteTrafficData, .generateTestEvidence]
         case .integrations:
             [.cloudAITransmission, .localLLMUse, .mcpServerAccess, .externalMCPCall, .activeScan]
         case .auditAndRecovery:
@@ -738,6 +773,7 @@ private extension SecurityOperation {
         case .trafficAnalysis: "Analyze traffic"
         case .tlsDecryption: "Decrypt TLS traffic"
         case .manageCertificates: "Manage certificates"
+        case .configureFlowStorage: "Configure encrypted flow storage"
         case .exportTrafficData: "Export traffic data"
         case .deleteTrafficData: "Delete traffic data"
         case .manageAuditLog: "Manage audit log"
@@ -756,7 +792,7 @@ private extension SecurityOperation {
     var coverage: (titleKey: String, symbol: String, color: Color) {
         switch self {
         case .packetCapture, .tlsDecryption, .cloudAITransmission, .localLLMUse,
-             .mcpServerAccess, .externalMCPCall, .activeScan, .usePrivilegedHelper:
+             .mcpServerAccess, .externalMCPCall, .activeScan, .usePrivilegedHelper, .configureFlowStorage:
             ("Enforced in this build", "checkmark.circle", .green)
         case .networkSharing, .manageCertificates, .exportTrafficData, .deleteTrafficData, .manageAuditLog:
             ("Partially enforced", "circle.lefthalf.filled", .orange)
