@@ -7,6 +7,9 @@ struct HTTPFlowsView: View {
     @State private var detailTab: FlowDetailTab = .overview
     @State private var viewMode: FlowViewMode = .sequence
     @State private var showCASheet = false
+    @State private var confirmCAArchive = false
+    @State private var isArchivingCA = false
+    @State private var caArchiveMessage: String?
     @State private var showPinningSheet = false
     @State private var showRetentionSheet = false
 
@@ -449,13 +452,41 @@ struct HTTPFlowsView: View {
                     model.exportCACertificate()
                 }
                 .disabled(ca.state != .generated)
+                Button("Archive current CA…") { confirmCAArchive = true }
+                    .disabled(isArchivingCA || model.proxyStatus.isRunning || model.isStartingProxy || model.isStoppingProxy)
                 Spacer()
                 Button("閉じる") { showCASheet = false }
                     .keyboardShortcut(.cancelAction)
             }
+            if let caArchiveMessage {
+                Text(caArchiveMessage).font(.caption).textSelection(.enabled)
+            }
         }
         .padding(20)
         .frame(width: 520)
+        .confirmationDialog("Archive the current proxy CA?", isPresented: $confirmCAArchive, titleVisibility: .visible) {
+            Button("Archive CA") { archiveCA() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The current CA is kept in a private archive. Before using a new CA, update trust on your test devices.")
+        }
+    }
+
+    private func archiveCA() {
+        guard !isArchivingCA else { return }
+        isArchivingCA = true
+        caArchiveMessage = nil
+        Task {
+            defer { isArchivingCA = false }
+            do {
+                let archive = try await model.archiveProxyCA()
+                caArchiveMessage = model.localization.format("CA archived at %@.", archive.path)
+            } catch let error as SecurityPolicyError {
+                caArchiveMessage = error.localizedErrorDescription(using: model.localization)
+            } catch {
+                caArchiveMessage = error.localizedDescription
+            }
+        }
     }
 
     private var pinningSheet: some View {

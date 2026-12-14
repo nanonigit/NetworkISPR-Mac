@@ -1435,6 +1435,65 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: manager.caKeyAndCertificateURL.path))
     }
 
+    func testMitmproxyArchivesLocalCAOnlyAfterStopAndScopedPermission() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = directory.appendingPathComponent("proxy-test")
+        try Data("#!/bin/sh\nexec /bin/sleep 30\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let manager = ProxyCAManager(configDirectory: directory)
+        let marker = Data("synthetic key and certificate".utf8)
+        let files = [manager.caKeyAndCertificateURL, manager.certificatePEMURL]
+        for file in files { try marker.write(to: file) }
+        let policy = try await policyAllowing(.tlsDecryption)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        let config = MitmproxyConfig(configDirectory: directory, binaryPathOverride: executable.path)
+        try await service.start(config: config)
+        do {
+            _ = try await service.archiveLocalCA()
+            XCTFail("An active proxy must prevent CA retirement.")
+        } catch MitmproxyError.alreadyRunning {}
+        await service.stop()
+
+        do {
+            _ = try await service.archiveLocalCA()
+            XCTFail("CA archive must require its own approval.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .manageCertificates, scope: "CA certificate archive"))
+        }
+        for file in files { XCTAssertEqual(try Data(contentsOf: file), marker) }
+        try await policy.grantApproval(for: .manageCertificates, scope: "CA certificate archive",
+                                       expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        let archive = try await service.archiveLocalCA()
+        for file in files {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+            XCTAssertEqual(try Data(contentsOf: archive.appendingPathComponent(file.lastPathComponent)), marker)
+        }
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: archive.path)[.posixPermissions] as? Int, 0o700)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: executable.path))
+        do {
+            try await service.start(config: config)
+            await service.stop()
+            XCTFail("Archiving a CA must not authorize the creation of a new one.")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .manageCertificates, scope: "CA certificate generation"))
+        }
+    }
+
+    func testCAStorageStopsStartupWhileArchiveRecoveryIsPending() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let manager = ProxyCAManager(configDirectory: directory)
+        try manager.ensureConfigDirectory()
+        let marker = directory.appendingPathComponent(".ca-archive-in-progress")
+        let recovery = Data("ca-archive-test".utf8)
+        try recovery.write(to: marker)
+        XCTAssertThrowsError(try manager.prepareForStartup(authorizedGeneration: true))
+        XCTAssertEqual(try Data(contentsOf: marker), recovery)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manager.caKeyAndCertificateURL.path))
+    }
+
     func testMitmproxyRequiresCertificateManagementBeforeFirstCAGeneration() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

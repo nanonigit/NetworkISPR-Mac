@@ -436,3 +436,11 @@
 "公開CA証明書を読み込めません。mitmproxyの証明書ファイルを確認してください。" = "The public CA certificate could not be read. Check the mitmproxy certificate file.";
 "The proxy CA storage is unsafe or inaccessible. Check the file ownership, links, and permissions." = "The proxy CA storage is unsafe or inaccessible. Check the file ownership, links, and permissions.";
 "The proxy CA storage changed during approval. Start the proxy again to reevaluate the policy." = "The proxy CA storage changed during approval. Start the proxy again to reevaluate the policy.";
+"There are no proxy CA files to archive." = "There are no proxy CA files to archive.";
+"The CA archive could not be rolled back completely. Review %@ before starting the proxy." = "The CA archive could not be rolled back completely. Review %@ before starting the proxy.";
+"A CA archive was interrupted. Review the archive in the proxy configuration folder before restarting." = "A CA archive was interrupted. Review the archive in the proxy configuration folder before restarting.";
+"Archive current CA…" = "Archive current CA…";
+"Archive the current proxy CA?" = "Archive the current proxy CA?";
+"Archive CA" = "Archive CA";
+"The current CA is kept in a private archive. Before using a new CA, update trust on your test devices." = "The current CA is kept in a private archive. Before using a new CA, update trust on your test devices.";
+"CA archived at %@." = "CA archived at %@.";

@@ -500,6 +500,7 @@ public actor MitmproxyService {
     private var runningRequest: UUID?
     private var startRequest: UUID?
     private var isStopping = false
+    private var isArchivingCA = false
     private var readerTask: Task<Void, Never>?
     private var policyMonitorTask: Task<Void, Never>?
     private var currentConfig: MitmproxyConfig = MitmproxyConfig()
@@ -537,7 +538,7 @@ public actor MitmproxyService {
 
     public func start(config: MitmproxyConfig) async throws {
         guard !config.listenHost.utf8.contains(0) else { throw MitmproxyError.invalidListenHost }
-        guard startRequest == nil, !isStopping, process?.isRunning != true else {
+        guard startRequest == nil, !isStopping, !isArchivingCA, process?.isRunning != true else {
             throw MitmproxyError.alreadyRunning
         }
         try Task.checkCancellation()
@@ -636,6 +637,17 @@ public actor MitmproxyService {
                 await self?.ingestLine(line)
             }
         }
+    }
+
+    public func archiveLocalCA() async throws -> URL {
+        guard startRequest == nil, !isStopping, !isArchivingCA, process?.isRunning != true else {
+            throw MitmproxyError.alreadyRunning
+        }
+        isArchivingCA = true
+        defer { isArchivingCA = false }
+        try await securityPolicy.require(.manageCertificates, scope: "CA certificate archive")
+        try Task.checkCancellation()
+        return try ProxyCAManager(configDirectory: currentConfig.configDirectory).archiveLocalCA()
     }
 
     private func checkRunningPolicy(request: UUID, operations: [SecurityOperation]) async -> Bool {

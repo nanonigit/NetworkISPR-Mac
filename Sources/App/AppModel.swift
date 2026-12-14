@@ -741,6 +741,13 @@ final class AppModel {
         }
     }
 
+    func archiveProxyCA() async throws -> URL {
+        let (_, service) = try await ensureFlowServices()
+        let archive = try await service.archiveLocalCA()
+        proxyStatus = await service.status()
+        return archive
+    }
+
     func exportCACertificate() {
         guard !isChoosingFile, let window = NSApp.keyWindow else { return }
         let panel = NSSavePanel()

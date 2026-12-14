@@ -14,6 +14,9 @@ private enum ProxyCertificateError: LocalizedError {
     case destinationInsideConfiguration
     case unsafeStorage
     case storageChanged
+    case noCAFiles
+    case incompleteArchive(String)
+    case archiveRecoveryRequired
 
     var errorDescription: String? {
         switch self {
@@ -25,6 +28,12 @@ private enum ProxyCertificateError: LocalizedError {
             return Localization.current.text("The proxy CA storage is unsafe or inaccessible. Check the file ownership, links, and permissions.")
         case .storageChanged:
             return Localization.current.text("The proxy CA storage changed during approval. Start the proxy again to reevaluate the policy.")
+        case .noCAFiles:
+            return Localization.current.text("There are no proxy CA files to archive.")
+        case .incompleteArchive(let path):
+            return Localization.current.format("The CA archive could not be rolled back completely. Review %@ before starting the proxy.", path)
+        case .archiveRecoveryRequired:
+            return Localization.current.text("A CA archive was interrupted. Review the archive in the proxy configuration folder before restarting.")
         }
     }
 }
@@ -69,6 +78,12 @@ public struct ProxyCAManager: Sendable {
         configDirectory.appendingPathComponent("mitmproxy-ca.pem")
     }
 
+    private var privateFileNames: [String] { [caKeyAndCertificateURL.lastPathComponent, "mitmproxy-ca.p12"] }
+    private var publicFileNames: [String] {
+        [certificatePEMURL.lastPathComponent, "mitmproxy-ca-cert.p12", "mitmproxy-ca-cert.cer"]
+    }
+    private static let archiveMarkerName = ".ca-archive-in-progress"
+
     public var requiresGenerationAuthorization: Bool {
         (try? needsGeneration()) ?? true
     }
@@ -106,14 +121,16 @@ public struct ProxyCAManager: Sendable {
         guard fstat(directory, &folder) == 0, folder.st_uid == geteuid() else {
             throw ProxyCertificateError.unsafeStorage
         }
+        var marker = stat()
+        if fstatat(directory, Self.archiveMarkerName, &marker, AT_SYMLINK_NOFOLLOW) == 0 {
+            throw ProxyCertificateError.archiveRecoveryRequired
+        }
+        guard errno == ENOENT else { throw ProxyCertificateError.unsafeStorage }
         if protectPermissions, fchmod(directory, 0o700) != 0 { throw ProxyCertificateError.unsafeStorage }
 
         let bundleName = caKeyAndCertificateURL.lastPathComponent
-        let privateFiles = [bundleName, "mitmproxy-ca.p12"]
-        let publicFiles = [certificatePEMURL.lastPathComponent, "mitmproxy-ca-cert.p12", "mitmproxy-ca-cert.cer",
-                           "mitmproxy-dhparam.pem"]
         var needsGeneration = true
-        for name in privateFiles + publicFiles {
+        for name in privateFileNames + publicFileNames + ["mitmproxy-dhparam.pem"] {
             let descriptor = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
             guard descriptor >= 0 else {
                 if errno == ENOENT { continue }
@@ -126,11 +143,53 @@ public struct ProxyCAManager: Sendable {
                 throw ProxyCertificateError.unsafeStorage
             }
             if name == bundleName { needsGeneration = false }
-            if protectPermissions, privateFiles.contains(name), fchmod(descriptor, 0o600) != 0 {
+            if protectPermissions, privateFileNames.contains(name), fchmod(descriptor, 0o600) != 0 {
                 throw ProxyCertificateError.unsafeStorage
             }
         }
         return needsGeneration
+    }
+
+    /// Retire the CA used by this app. Preserve the files so the administrator can recover them.
+    func archiveLocalCA() throws -> URL {
+        _ = try validateStorage(protectPermissions: false)
+        let manager = FileManager.default
+        // Move the primary key last. Until then, mitmproxy still has its existing key.
+        let names = publicFileNames + Array(privateFileNames.reversed())
+        let existing = names.filter { manager.fileExists(atPath: configDirectory.appendingPathComponent($0).path) }
+        guard !existing.isEmpty else { throw ProxyCertificateError.noCAFiles }
+        _ = try validateStorage(protectPermissions: true)
+        let archive = configDirectory.appendingPathComponent("ca-archive-\(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: archive, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let marker = configDirectory.appendingPathComponent(Self.archiveMarkerName)
+        do {
+            try Data(archive.lastPathComponent.utf8).write(to: marker, options: .withoutOverwriting)
+        } catch {
+            _ = rmdir(archive.path)
+            throw error
+        }
+        var moved: [String] = []
+        do {
+            for name in existing {
+                try manager.moveItem(at: configDirectory.appendingPathComponent(name), to: archive.appendingPathComponent(name))
+                moved.append(name)
+            }
+            try manager.removeItem(at: marker)
+            return archive
+        } catch {
+            var allRestored = true
+            for name in moved.reversed() {
+                do {
+                    try manager.moveItem(at: archive.appendingPathComponent(name), to: configDirectory.appendingPathComponent(name))
+                } catch {
+                    allRestored = false
+                }
+            }
+            guard allRestored else { throw ProxyCertificateError.incompleteArchive(archive.path) }
+            try manager.removeItem(at: marker)
+            _ = rmdir(archive.path)
+            throw error
+        }
     }
 
     public func inspect() -> ProxyCAStatus {

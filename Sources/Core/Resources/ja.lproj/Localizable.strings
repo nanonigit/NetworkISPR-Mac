@@ -436,3 +436,11 @@
 "公開CA証明書を読み込めません。mitmproxyの証明書ファイルを確認してください。" = "公開CA証明書を読み込めません。mitmproxyの証明書ファイルを確認してください。";
 "The proxy CA storage is unsafe or inaccessible. Check the file ownership, links, and permissions." = "プロキシのCA保管先が安全でないか、アクセスできません。ファイルの所有者、リンク、アクセス権を確認してください。";
 "The proxy CA storage changed during approval. Start the proxy again to reevaluate the policy." = "承認中にプロキシのCA保管先が変わりました。もう一度起動するとポリシーを再判定します。";
+"There are no proxy CA files to archive." = "退避できるプロキシのCAファイルがありません。";
+"The CA archive could not be rolled back completely. Review %@ before starting the proxy." = "CAの退避を完全には元に戻せませんでした。プロキシ起動前に %@ を確認してください。";
+"A CA archive was interrupted. Review the archive in the proxy configuration folder before restarting." = "CAの退避が中断されました。再起動前にプロキシ設定フォルダの退避先を確認してください。";
+"Archive current CA…" = "現在のCAを退避…";
+"Archive the current proxy CA?" = "現在のプロキシCAを退避しますか？";
+"Archive CA" = "CAを退避";
+"The current CA is kept in a private archive. Before using a new CA, update trust on your test devices." = "現在のCAは非公開フォルダに保存されます。新しいCAを使う前に、検証機器の証明書の信頼設定を更新してください。";
+"CA archived at %@." = "CAを %@ に退避しました。";

@@ -165,6 +165,11 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             throw error
         }
         await service.stop()
+        let oldFingerprint = try XCTUnwrap(caManager.inspect().sha256Fingerprint)
+        let archive = try await service.archiveLocalCA()
+        XCTAssertEqual(caManager.inspect().state, .notGenerated)
+        XCTAssertEqual(ProxyCAManager(configDirectory: archive).inspect().sha256Fingerprint, oldFingerprint)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: archive.appendingPathComponent("mitmproxy-ca.p12").path))
         let stopped = await service.status()
         XCTAssertFalse(stopped.isRunning)
         XCTAssertNil(stopped.lastError)
@@ -201,6 +206,8 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(50))
             }
             XCTAssertTrue(recorded, "The proxied request must reach storage before the policy changes.")
+            let replacementFingerprint = try XCTUnwrap(caManager.inspect().sha256Fingerprint)
+            XCTAssertNotEqual(replacementFingerprint, oldFingerprint)
 
             try await administrator.setDisposition(.deny, for: .trafficAnalysis, in: .testing)
             for _ in 0..<60 {
