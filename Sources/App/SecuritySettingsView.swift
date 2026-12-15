@@ -41,7 +41,11 @@ struct SecuritySettingsView: View {
 
             Group {
                 if let snapshot {
-                    pageContent(snapshot)
+                    if snapshot.configurationIssue == SecurityPolicyEngine.authorityUnavailable {
+                        protectedPolicyIssue
+                    } else {
+                        pageContent(snapshot)
+                    }
                 } else {
                     ProgressView(LocalizedStringKey("Loading security settings"))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -90,6 +94,31 @@ struct SecuritySettingsView: View {
         case .audit:
             audit(snapshot)
         }
+    }
+
+    private var protectedPolicyIssue: some View {
+        Form {
+            Section(LocalizedStringKey("Protected policy unavailable")) {
+                Label(LocalizedStringKey("Rules are unavailable. Changes are blocked. Safe stop remains available."),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                if checkingHelper {
+                    ProgressView()
+                } else if let helperIssue {
+                    Text(helperIssue)
+                    Text(LocalizedStringKey("Use an Apple-signed app and helper from the same team."))
+                } else if model.helperRegistrationStatus != .enabled {
+                    Text(LocalizedStringKey("Check helper registration and approval in System Settings > General > Login Items & Extensions."))
+                } else {
+                    Text(LocalizedStringKey("Check the policy service and migration status. Do not replace an existing policy."))
+                }
+                Button(model.localization.text("再検出")) {
+                    Task { await refreshHelper(); await reload() }
+                }
+                .disabled(checkingHelper)
+            }
+        }
+        .formStyle(.grouped)
     }
 
     private func refreshHelper() async {

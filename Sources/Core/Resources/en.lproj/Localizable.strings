@@ -496,3 +496,8 @@
 "MCP management" = "MCP management";
 "Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080" = "Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080";
 "USB verification uses the scope USB uplink HTTPS verification." = "USB verification uses the scope USB uplink HTTPS verification.";
+"Protected policy unavailable" = "Protected policy unavailable";
+"Rules are unavailable. Changes are blocked. Safe stop remains available." = "Rules are unavailable. Changes are blocked. Safe stop remains available.";
+"Use an Apple-signed app and helper from the same team." = "Use an Apple-signed app and helper from the same team.";
+"Check helper registration and approval in System Settings > General > Login Items & Extensions." = "Check helper registration and approval in System Settings > General > Login Items & Extensions.";
+"Check the policy service and migration status. Do not replace an existing policy." = "Check the policy service and migration status. Do not replace an existing policy.";

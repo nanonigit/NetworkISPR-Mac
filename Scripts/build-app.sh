@@ -2,11 +2,17 @@
 set -euo pipefail
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$project_dir"
-swift build --product NetworkISPR
-swift build --product NetworkISPRHelper
-swift build --product NetworkISPRMCP
-binary_dir="$(swift build --show-bin-path)"
-app_dir="$project_dir/build/NetworkISPR Mac.app"
+case "${1:-}" in
+    "") build=(swift build); app_dir="$project_dir/build/NetworkISPR Mac.app" ;;
+    --protected-policy)
+        build=(swift build -Xswiftc -DNETWORKISPR_PROTECTED_POLICY)
+        app_dir="$project_dir/build/B8-protected/NetworkISPR Mac.app" ;;
+    *) echo "Usage: $0 [--protected-policy]" >&2; exit 64 ;;
+esac
+for product in NetworkISPR NetworkISPRHelper NetworkISPRMCP; do
+    "${build[@]}" --product "$product"
+done
+binary_dir="$("${build[@]}" --show-bin-path)"
 mcp_app_dir="$app_dir/Contents/Helpers/NetworkISPRMCP.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 mkdir -p "$mcp_app_dir/Contents/MacOS"

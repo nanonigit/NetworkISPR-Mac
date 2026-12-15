@@ -25,8 +25,12 @@ enum NetworkISPRHelper {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }
+        let policyDelegate = PolicyListener()
+        let policyListener = trust.makePolicyListener()
+        policyListener.delegate = policyDelegate
+        policyListener.resume()
         listener.resume()
-        withExtendedLifetime((listener, delegate, leaseMonitor)) { dispatchMain() }
+        withExtendedLifetime((listener, delegate, leaseMonitor, policyListener, policyDelegate)) { dispatchMain() }
     }
 
     private static func fail(_ message: String, code: Int32) -> Never {

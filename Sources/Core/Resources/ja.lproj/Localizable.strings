@@ -496,3 +496,8 @@
 "MCP management" = "MCP管理";
 "Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080" = "待受設定の承認範囲は proxy <モード> <ホスト>:<ポート> です。例は proxy regular 127.0.0.1:8080 です。";
 "USB verification uses the scope USB uplink HTTPS verification." = "USB検証の承認範囲は USB uplink HTTPS verification です。";
+"Protected policy unavailable" = "保護されたポリシーを取得できません";
+"Rules are unavailable. Changes are blocked. Safe stop remains available." = "ルールを取得できないため変更を停止しています。安全停止は引き続き利用できます。";
+"Use an Apple-signed app and helper from the same team." = "同じチームのApple発行証明書で署名したアプリとヘルパーを使用してください。";
+"Check helper registration and approval in System Settings > General > Login Items & Extensions." = "システム設定の「一般」→「ログイン項目と機能拡張」でヘルパーの登録と許可を確認してください。";
+"Check the policy service and migration status. Do not replace an existing policy." = "ポリシー管理サービスの稼働と移行状況を確認してください。既存の設定は上書きしないでください。";

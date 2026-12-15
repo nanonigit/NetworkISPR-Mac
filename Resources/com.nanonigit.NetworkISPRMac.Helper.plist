@@ -6,5 +6,6 @@
     <key>UserName</key><string>root</string>
     <key>MachServices</key><dict>
         <key>com.nanonigit.NetworkISPRMac.Helper</key><true/>
+        <key>com.nanonigit.NetworkISPRMac.Helper.Policy</key><true/>
     </dict>
 </dict></plist>

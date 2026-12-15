@@ -44,6 +44,8 @@ struct CodeSignatureIdentity {
 public struct HelperTrustConfiguration: Sendable {
     public static let clientIdentifier = "com.nanonigit.NetworkISPRMac"
     public static let helperIdentifier = "com.nanonigit.NetworkISPRMac.Helper"
+    static let mcpIdentifier = clientIdentifier + ".MCP"
+    let mcpRequirement: String
     public let clientRequirement: String
     public let helperRequirement: String
 
@@ -56,9 +58,11 @@ public struct HelperTrustConfiguration: Sendable {
         func text(for identifier: String) -> String {
             "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(teamIdentifier)\""
         }
+        mcpRequirement = text(for: Self.mcpIdentifier)
         clientRequirement = text(for: Self.clientIdentifier)
         helperRequirement = text(for: Self.helperIdentifier)
         _ = try compileRequirement(clientRequirement)
+        _ = try compileRequirement("(\(clientRequirement)) or (\(mcpRequirement))")
         _ = try compileRequirement(helperRequirement)
     }
 
@@ -74,6 +78,16 @@ public struct HelperTrustConfiguration: Sendable {
         let trust = try HelperTrustConfiguration(teamIdentifier: team)
         try trust.verifyClient(at: url)
         return trust
+    }
+
+    static func currentPolicyClient() throws -> HelperTrustConfiguration {
+        try forCurrentProcess(identifier: Bundle.main.bundleIdentifier == mcpIdentifier ? mcpIdentifier : clientIdentifier)
+    }
+
+    public func makePolicyListener() -> NSXPCListener {
+        let listener = NSXPCListener(machServiceName: PolicyListener.service)
+        listener.setConnectionCodeSigningRequirement("(\(clientRequirement)) or (\(mcpRequirement))")
+        return listener
     }
 
     public static func currentHelper() throws -> HelperTrustConfiguration {
@@ -93,7 +107,7 @@ public struct HelperTrustConfiguration: Sendable {
             throw HelperTrustError.untrustedSignature
         }
         let trust = try HelperTrustConfiguration(teamIdentifier: team)
-        let text = identifier == clientIdentifier ? trust.clientRequirement : trust.helperRequirement
+        let text = identifier == mcpIdentifier ? trust.mcpRequirement : (identifier == clientIdentifier ? trust.clientRequirement : trust.helperRequirement)
         try checkSecurity(SecCodeCheckValidity(dynamicCode, [], try compileRequirement(text)))
         return trust
     }

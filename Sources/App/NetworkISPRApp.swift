@@ -8,6 +8,16 @@ struct NetworkISPRApp: App {
     @State private var model = AppModel.shared
 
     init() {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        if arguments.first?.hasPrefix("--policy-") == true {
+            do {
+                print(try PolicyMigration.run(arguments))
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(78)
+            }
+        }
         if CommandLine.arguments.contains("--helper-preflight") {
             do {
                 _ = try HelperTrustConfiguration.currentApp()

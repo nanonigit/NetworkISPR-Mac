@@ -49,7 +49,7 @@ public struct FlowStorageConfiguration: Sendable {
     public static func load(
         securityPolicy: SecurityPolicyEngine, environment: [String: String] = ProcessInfo.processInfo.environment
     ) async throws -> Self {
-        if environment["NETWORKISPR_FLOW_DB"] != nil { return try Self(environment: environment) }
+        // A database override selects a file, but cannot replace the policy authority.
         let snapshot = await securityPolicy.snapshot()
         guard snapshot.configurationIssue == nil else { throw SecurityPolicyError.configurationUnreadable }
         return try Self(environment: environment, selectedEncryptedPath: snapshot.encryptedFlowDatabasePath)

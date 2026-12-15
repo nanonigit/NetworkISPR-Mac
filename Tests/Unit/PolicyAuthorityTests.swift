@@ -1,0 +1,195 @@
+import XCTest
+import CryptoKit
+@testable import NetworkISPRCore
+
+private struct RuntimeChannel: PolicyChannel {
+    let store: ProtectedPolicyStore
+    func send(_ request: PolicyEnvelope) throws -> Data {
+        let bytes = try JSONEncoder().encode(request)
+        return try store.apply(JSONDecoder().decode(PolicyEnvelope.self, from: bytes), administrator: false)
+    }
+}
+
+final class PolicyAuthorityTests: XCTestCase, @unchecked Sendable {
+    private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private var store: ProtectedPolicyStore { .init(directory: root, owner: geteuid()) }
+    private var live: URL { root.appendingPathComponent("policy.json") }
+    private let scope = "proxy regular 127.0.0.1:48081"
+    private var grant: SecurityPolicyApproval {
+        .init(operation: .networkConfiguration, scope: scope, createdAt: Date(),
+              expiresAt: Date().addingTimeInterval(600), oneShot: true)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: root)
+        super.tearDown()
+    }
+
+    private func engine() -> SecurityPolicyEngine {
+        SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: MacOSAdministratorAuthorizer(),
+                             channel: RuntimeChannel(store: store))
+    }
+
+    func testSharedXPCDenialAcrossConsoleMCPAndAI() async throws {
+        var settings = SecurityPolicySnapshot()
+        settings.profileRules[.secure]?[.authenticateAndAuthorize] = .allow
+        settings.profileRules[.secure]?[.mcpServerAccess] = .deny
+        settings.profileRules[.secure]?[.localLLMUse] = .deny
+        _ = try store.apply(.init(command: .migrate, payload: JSONEncoder().encode(settings)), administrator: true)
+        let delegate = TestListener(store: store)
+        let listener = NSXPCListener.anonymous()
+        listener.delegate = delegate
+        listener.resume()
+        defer { listener.invalidate(); withExtendedLifetime(delegate) {} }
+        let channel = TestChannel(endpoint: listener.endpoint)
+        let console = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: MacOSAdministratorAuthorizer(), channel: channel)
+        let ai = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: MacOSAdministratorAuthorizer(), channel: channel)
+        let request = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_flows","arguments":{}}}"#
+        let response = try await MCPServer.runConsoleRequest(
+            request, securityPolicy: console, database: { try FlowDatabase(fileURL: nil, securityPolicy: console) },
+            governance: MCPGovernanceStore(securityPolicy: console)
+        )
+        XCTAssertTrue(response?.contains("\"isError\":true") == true)
+        do {
+            _ = try await AIClient(transport: NoRequests(), securityPolicy: ai)
+                .complete(systemPrompt: "", userPrompt: "fixture", config: AIProviderConfig())
+            XCTFail("AI request should be denied")
+        } catch SecurityPolicyError.operationDenied(.localLLMUse, _) {}
+        let audit = await console.snapshot().auditEvents
+        XCTAssertTrue(audit.contains { $0.operation == .mcpServerAccess && $0.disposition == .deny })
+        XCTAssertTrue(audit.contains { $0.operation == .localLLMUse && $0.disposition == .deny })
+    }
+
+    func testAnonymousXPCTransportsReadsAndRejectsUnauthorizedChanges() throws {
+        let data = try JSONEncoder().encode(SecurityPolicySnapshot())
+        _ = try store.apply(.init(command: .migrate, payload: data), administrator: true)
+        let delegate = TestListener(store: store)
+        let listener = NSXPCListener.anonymous()
+        listener.delegate = delegate
+        listener.resume()
+        defer { listener.invalidate(); withExtendedLifetime(delegate) {} }
+        func send(_ request: PolicyEnvelope) throws -> Data {
+            try SignedPolicyChannel.exchange(request, over: NSXPCConnection(listenerEndpoint: listener.endpoint))
+        }
+        XCTAssertEqual(try send(.init(command: .read)), data)
+        let change = try JSONEncoder().encode(SecurityPolicySnapshot(activeProfile: .testing))
+        let request = PolicyEnvelope(command: .commit, revision: Data(SHA256.hash(data: data)), payload: change)
+        XCTAssertThrowsError(try send(request))
+        XCTAssertEqual(try send(.init(command: .read)), data)
+    }
+
+    func testMigrationAndRecoveryNeverOverwriteHealthyPolicyOrReplayGrants() throws {
+        let snapshot = SecurityPolicySnapshot(activeProfile: .custom, approvals: [grant])
+        let data = try JSONEncoder().encode(snapshot)
+        let request = PolicyEnvelope(command: .migrate, payload: data)
+        XCTAssertThrowsError(try store.apply(request, administrator: false))
+        XCTAssertThrowsError(try store.apply(.init(command: .migrate, payload: Data("bad".utf8)), administrator: true))
+        _ = try store.apply(request, administrator: true)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("original.json")), data)
+        XCTAssertEqual(try store.apply(.init(command: .read), administrator: false), data)
+        XCTAssertThrowsError(try store.apply(request, administrator: true))
+        XCTAssertThrowsError(try store.apply(.init(command: .recover), administrator: true))
+        try FileManager.default.removeItem(at: live)
+        XCTAssertThrowsError(try store.apply(request, administrator: true))
+        try Data().write(to: live)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: live.path)
+        XCTAssertThrowsError(try store.apply(.init(command: .recover), administrator: false))
+        _ = try store.apply(.init(command: .recover), administrator: true)
+        let restored = try ProtectedPolicyStore.decode(Data(contentsOf: live))
+        XCTAssertEqual(restored.activeProfile, .custom)
+        XCTAssertTrue(restored.approvals.isEmpty)
+    }
+
+    func testIndependentClientsConsumeOnceAndFailClosedOnLoss() async throws {
+        let original = SecurityPolicySnapshot(approvals: [grant])
+        let bytes = try JSONEncoder().encode(original)
+        _ = try store.apply(.init(command: .migrate, payload: bytes), administrator: true)
+        let app = engine(), other = engine()
+        try await app.require(.networkConfiguration, scope: scope)
+        let decision = try await other.evaluate(.networkConfiguration, scope: scope)
+        XCTAssertEqual(decision, .approvalRequired)
+        let snapshot = await other.snapshot()
+        XCTAssertEqual(snapshot.auditEvents.count, 2)
+        XCTAssertTrue(snapshot.approvals.isEmpty)
+        let stale = PolicyEnvelope(command: .commit, revision: Data(SHA256.hash(data: bytes)), payload: bytes)
+        XCTAssertThrowsError(try store.apply(stale, administrator: true))
+        try FileManager.default.removeItem(at: live)
+        do {
+            _ = try await FlowStorageConfiguration.load(
+                securityPolicy: other, environment: ["NETWORKISPR_FLOW_DB": root.appendingPathComponent("override.sqlite").path]
+            )
+            XCTFail("A database override cannot bypass policy availability")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .configurationUnreadable)
+        }
+        let lost = await app.snapshot()
+        XCTAssertEqual(lost.configurationIssue, SecurityPolicyEngine.authorityUnavailable)
+        do {
+            try await other.require(.packetCapture, scope: "en0")
+            XCTFail("An unavailable authority must not use local defaults")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .configurationUnreadable)
+        }
+        try await app.require(.automaticStopAndRecovery, scope: "stop")
+    }
+
+    func testUnauthorizedProfileGrantAndAuditChangesRejected() throws {
+        let before = SecurityPolicySnapshot()
+        let data = try JSONEncoder().encode(before)
+        _ = try store.apply(.init(command: .migrate, payload: data), administrator: true)
+        for attempted in [SecurityPolicySnapshot(activeProfile: .testing),
+                          SecurityPolicySnapshot(approvals: [grant]),
+                          SecurityPolicySnapshot(auditLoggingEnabled: false)] {
+            let request = PolicyEnvelope(command: .commit, revision: Data(SHA256.hash(data: data)),
+                                         payload: try JSONEncoder().encode(attempted))
+            XCTAssertThrowsError(try store.apply(request, administrator: false))
+        }
+        XCTAssertEqual(try Data(contentsOf: live), data)
+        XCTAssertFalse(PolicyAdminRight.verify(Data([0])))
+    }
+
+    func testLegacyInputBackupRetryAndUnsafePaths() throws {
+        let data = Data(#"{"schemaVersion":1,"activeProfile":"testing"}"#.utf8)
+        let request = PolicyEnvelope(command: .migrate, payload: data)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                               attributes: [.posixPermissions: 0o700])
+        let backup = root.appendingPathComponent("original.json")
+        try data.write(to: backup)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        XCTAssertEqual(try PolicyMigration.source(at: backup), data)
+        XCTAssertThrowsError(try store.apply(.init(command: .migrate, payload: Data("{}".utf8)), administrator: true))
+        _ = try store.apply(request, administrator: true)
+        XCTAssertEqual(try ProtectedPolicyStore.decode(Data(contentsOf: live)).activeProfile, .testing)
+        try FileManager.default.removeItem(at: live)
+        try FileManager.default.createSymbolicLink(at: live, withDestinationURL: backup)
+        XCTAssertThrowsError(try store.apply(.init(command: .read), administrator: false))
+        XCTAssertThrowsError(try PolicyMigration.source(at: live))
+        XCTAssertThrowsError(try store.apply(request, administrator: true))
+        XCTAssertEqual(try Data(contentsOf: backup), data)
+    }
+}
+
+private final class TestListener: NSObject, NSXPCListenerDelegate {
+    let store: ProtectedPolicyStore
+    init(store: ProtectedPolicyStore) { self.store = store }
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        connection.exportedInterface = NSXPCInterface(with: PolicyAuthorityXPC.self)
+        connection.exportedObject = PolicyEndpoint(store: store)
+        connection.resume()
+        return true
+    }
+}
+
+private struct TestChannel: PolicyChannel, @unchecked Sendable {
+    let endpoint: NSXPCListenerEndpoint
+    func send(_ request: PolicyEnvelope) throws -> Data {
+        try SignedPolicyChannel.exchange(request, over: NSXPCConnection(listenerEndpoint: endpoint))
+    }
+}
+
+private struct NoRequests: HTTPTransport {
+    func send(_ request: HTTPExecutionRequest) async throws -> HTTPExecutionResponse {
+        XCTFail("Policy denial must precede transport")
+        throw CancellationError()
+    }
+}

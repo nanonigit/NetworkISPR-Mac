@@ -430,39 +430,41 @@ struct MacOSAdministratorAuthorizer: SecurityPolicyAdminAuthorizing {
 
     public func authorizePolicyChange() async -> Bool {
         await Task.detached(priority: .userInitiated) {
-            var authorization: AuthorizationRef?
-            guard AuthorizationCreate(nil, nil, [], &authorization) == errAuthorizationSuccess,
-                  let authorization else {
-                return false
-            }
-            defer { AuthorizationFree(authorization, [.destroyRights]) }
-
-            let rightName = "system.privilege.admin"
-            return rightName.withCString { name in
-                var item = AuthorizationItem(
-                    name: name,
-                    valueLength: 0,
-                    value: nil,
-                    flags: 0
-                )
-                return withUnsafeMutablePointer(to: &item) { itemPointer in
-                    var rights = AuthorizationRights(count: 1, items: itemPointer)
-                    return AuthorizationCopyRights(
-                        authorization,
-                        &rights,
-                        nil,
-                        [.interactionAllowed, .extendRights],
-                        nil
-                    ) == errAuthorizationSuccess
-                }
-            }
+            (try? PolicyAdminRight.acquire()) != nil
         }.value
     }
 }
 
+extension SecurityPolicySnapshot {
+    // Runtime writes can consume single-use grants and append evaluation records only.
+    func permitsRuntimeUpdate(_ next: Self) -> Bool {
+        var candidate = self
+        let retained = Set(next.approvals.map(\.id))
+        candidate.approvals.removeAll { $0.oneShot && !retained.contains($0.id) }
+        if next.mcpAuditRetentionLastRun != mcpAuditRetentionLastRun {
+            guard auditLoggingEnabled, mcpAuditRetentionDays != nil, disposition(for: .manageAuditLog) == .allow,
+                  let date = next.mcpAuditRetentionLastRun, abs(date.timeIntervalSinceNow) < 60 else { return false }
+            candidate.mcpAuditRetentionLastRun = date
+        }
+        if next.auditEvents != auditEvents {
+            guard auditLoggingEnabled, next.auditEvents.count <= 512 else { return false }
+            let known = Set(auditEvents.map(\.id))
+            let additions = next.auditEvents.filter { !known.contains($0.id) }
+            guard !additions.isEmpty, additions.allSatisfy({
+                $0.kind == .operationEvaluated && $0.profile == activeProfile
+            }) else { return false }
+            candidate.auditEvents = Array((auditEvents + additions).suffix(512))
+        }
+        return candidate == next
+    }
+}
+
 public actor SecurityPolicyEngine {
+    public static let authorityUnavailable = "Protected policy unavailable"
     private static let maximumPolicyFileBytes = 1_048_576
     private var state: SecurityPolicySnapshot
+    private let channel: (any PolicyChannel)?
+    private var revision: Data?
     private let fileURL: URL?
     private let administratorAuthorizer: any SecurityPolicyAdminAuthorizing
     private var configurationUnreadable: Bool
@@ -474,14 +476,21 @@ public actor SecurityPolicyEngine {
     }
 
     public init(fileURL: URL?) {
+        #if DEBUG && !NETWORKISPR_PROTECTED_POLICY
         self.init(fileURL: fileURL, administratorAuthorizer: MacOSAdministratorAuthorizer())
+        #else
+        self.init(fileURL: fileURL, administratorAuthorizer: MacOSAdministratorAuthorizer(),
+                  channel: SignedPolicyChannel())
+        #endif
     }
 
-    init(fileURL: URL?, administratorAuthorizer: any SecurityPolicyAdminAuthorizing) {
+    init(fileURL: URL?, administratorAuthorizer: any SecurityPolicyAdminAuthorizing,
+         channel: (any PolicyChannel)? = nil) {
+        self.channel = channel
         self.fileURL = fileURL
         self.administratorAuthorizer = administratorAuthorizer
         do {
-            let loaded = try fileURL.flatMap { try Self.loadPolicy(from: $0) }
+            let loaded = try (channel == nil ? fileURL : nil).flatMap { try Self.loadPolicy(from: $0) }
             state = loaded ?? SecurityPolicySnapshot()
             configurationUnreadable = false
             policyFileWasPresent = loaded != nil
@@ -496,7 +505,7 @@ public actor SecurityPolicyEngine {
         do {
             return try withLockedState { state }
         } catch {
-            return SecurityPolicySnapshot(configurationIssue: "Policy file could not be read.")
+            return SecurityPolicySnapshot(configurationIssue: channel == nil ? "Policy file could not be read." : Self.authorityUnavailable)
         }
     }
 
@@ -659,7 +668,7 @@ public actor SecurityPolicyEngine {
     }
 
     public func setActiveProfile(_ profile: SecurityProfile) async throws {
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         try withLockedState {
             try ensureConfigurationWritable()
             var updated = state
@@ -668,7 +677,7 @@ public actor SecurityPolicyEngine {
                 SecurityPolicyAuditEvent(timestamp: Date(), kind: .profileChanged, profile: profile),
                 to: &updated
             )
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
         }
     }
@@ -678,7 +687,7 @@ public actor SecurityPolicyEngine {
         for operation: SecurityOperation,
         in profile: SecurityProfile
     ) async throws {
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         try withLockedState {
             try ensureConfigurationWritable()
             var updated = state
@@ -695,7 +704,7 @@ public actor SecurityPolicyEngine {
                 ),
                 to: &updated
             )
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
         }
     }
@@ -863,7 +872,7 @@ public actor SecurityPolicyEngine {
               next == nil || next?.id == id else {
             throw ExternalMCPError.invalidRegistration
         }
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         try Task.checkCancellation()
         let saved = try withLockedState {
             try ensureConfigurationWritable()
@@ -885,7 +894,7 @@ public actor SecurityPolicyEngine {
                 timestamp: Date(), kind: .ruleChanged, operation: .externalMCPCall,
                 scope: "MCP registration \(id) \(action)", profile: state.activeProfile
             ), to: &updated)
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
             return true
         }
@@ -893,7 +902,7 @@ public actor SecurityPolicyEngine {
     }
 
     func updateMCPToolPolicy(defaults: MCPPolicyConfig, change: @Sendable (inout MCPPolicyConfig) -> Void) async throws {
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         try Task.checkCancellation()
         try withLockedState {
             try ensureConfigurationWritable()
@@ -908,7 +917,7 @@ public actor SecurityPolicyEngine {
             Self.appendAuditEvent(SecurityPolicyAuditEvent(
                 timestamp: Date(), kind: .ruleChanged, operation: .mcpServerAccess, scope: scope, profile: state.activeProfile
             ), to: &updated)
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
         }
     }
@@ -937,7 +946,7 @@ public actor SecurityPolicyEngine {
         now: Date = Date()
     ) async throws -> SecurityPolicyApproval {
         try withLockedState { try ensureApprovalChangesAllowed() }
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         let trimmedScope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedScope.isEmpty, trimmedScope.count <= 512 else {
             throw SecurityPolicyError.invalidApprovalScope
@@ -978,7 +987,7 @@ public actor SecurityPolicyEngine {
                 ),
                 to: &updated
             )
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
             return approval
         }
@@ -994,7 +1003,7 @@ public actor SecurityPolicyEngine {
         now: Date = Date()
     ) async throws -> SecurityPolicyApproval {
         try withLockedState { try ensureApprovalChangesAllowed() }
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         let trimmedScope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedScope.isEmpty, trimmedScope.count <= 512 else {
             throw SecurityPolicyError.invalidApprovalScope
@@ -1060,14 +1069,14 @@ public actor SecurityPolicyEngine {
                 ),
                 to: &updated
             )
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
             return approval
         }
     }
 
     public func revokeApproval(id: String) async throws {
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         try withLockedState {
             try ensureConfigurationWritable()
             var updated = state
@@ -1089,14 +1098,14 @@ public actor SecurityPolicyEngine {
                     to: &updated
                 )
             }
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
         }
     }
 
     public func setAuditLoggingEnabled(_ enabled: Bool) async throws {
         try require(.manageAuditLog, scope: "security policy audit")
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         try withLockedState {
             try ensureConfigurationWritable()
             var updated = state
@@ -1110,7 +1119,7 @@ public actor SecurityPolicyEngine {
                 ),
                 to: &updated
             )
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
         }
     }
@@ -1123,7 +1132,7 @@ public actor SecurityPolicyEngine {
 
     func setEncryptedFlowDatabasePath(_ path: String?, validate: @Sendable () throws -> Void) async throws {
         if let path, !SecurityPolicySnapshot.isValidFlowDatabasePath(path) { throw POSIXError(.EINVAL) }
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         try Task.checkCancellation()
         try require(.configureFlowStorage, scope: "encrypted flow database selection")
         try validate()
@@ -1132,7 +1141,7 @@ public actor SecurityPolicyEngine {
             try ensureConfigurationWritable()
             var updated = state
             updated.encryptedFlowDatabasePath = path
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
         }
     }
@@ -1158,7 +1167,7 @@ public actor SecurityPolicyEngine {
 
     public func setMCPAuditRetentionDays(_ days: Int?) async throws {
         if let days, !(1...3650).contains(days) { throw POSIXError(.EINVAL) }
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         try Task.checkCancellation()
         try require(.manageAuditLog, scope: "MCP audit retention configuration")
         try withLockedState {
@@ -1167,7 +1176,7 @@ public actor SecurityPolicyEngine {
             var updated = state
             updated.mcpAuditRetentionDays = days
             updated.mcpAuditRetentionLastRun = nil
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
         }
     }
@@ -1209,7 +1218,7 @@ public actor SecurityPolicyEngine {
 
     public func clearAuditLog() async throws {
         try require(.manageAuditLog, scope: "security policy audit")
-        try await authorizePolicyChange()
+        let right = try await authorizePolicyChange()
         try withLockedState {
             try ensureConfigurationWritable()
             var updated = state
@@ -1222,7 +1231,7 @@ public actor SecurityPolicyEngine {
                 ),
                 to: &updated
             )
-            try persist(updated)
+            try persist(updated, right: right)
             state = updated
         }
     }
@@ -1238,10 +1247,15 @@ public actor SecurityPolicyEngine {
         return try result.get()
     }
 
-    private func authorizePolicyChange() async throws {
+    @discardableResult
+    private func authorizePolicyChange() async throws -> PolicyAdminRight? {
+        if channel != nil {
+            return try await Task.detached(priority: .userInitiated) { try PolicyAdminRight.acquire() }.value
+        }
         guard await administratorAuthorizer.authorizePolicyChange() else {
             throw SecurityPolicyError.administratorAuthorizationRequired
         }
+        return nil
     }
 
     private func ensureConfigurationWritable() throws {
@@ -1251,6 +1265,19 @@ public actor SecurityPolicyEngine {
     }
 
     private func withLockedState<T>(_ body: () throws -> T) throws -> T {
+        if let channel {
+            do {
+                let bytes = try channel.send(PolicyEnvelope(command: .read))
+                state = try ProtectedPolicyStore.decode(bytes)
+                revision = Data(SHA256.hash(data: bytes))
+                configurationUnreadable = false
+            } catch {
+                revision = nil
+                configurationUnreadable = true
+                throw SecurityPolicyError.configurationUnreadable
+            }
+            return try body()
+        }
         guard let fileURL else { return try body() }
         do {
             let directory = fileURL.deletingLastPathComponent()
@@ -1309,7 +1336,15 @@ public actor SecurityPolicyEngine {
         }
     }
 
-    private func persist(_ snapshot: SecurityPolicySnapshot) throws {
+    private func persist(_ snapshot: SecurityPolicySnapshot, right: PolicyAdminRight? = nil) throws {
+        if let channel {
+            guard let revision else { throw SecurityPolicyError.configurationUnreadable }
+            let data = try JSONEncoder().encode(snapshot)
+            let request = PolicyEnvelope(command: .commit, revision: revision, payload: data, credential: try right?.export())
+            try withExtendedLifetime(right) { _ = try channel.send(request) }
+            self.revision = Data(SHA256.hash(data: data))
+            return
+        }
         guard let fileURL else { return }
         do {
             let directory = fileURL.deletingLastPathComponent()
@@ -1348,6 +1383,11 @@ public actor SecurityPolicyEngine {
     }
 
     private static func loadPolicy(from fileURL: URL) throws -> SecurityPolicySnapshot? {
+        guard let data = try legacyBytes(from: fileURL) else { return nil }
+        return try ProtectedPolicyStore.decode(data)
+    }
+
+    static func legacyBytes(from fileURL: URL) throws -> Data? {
         let directory = open(fileURL.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         guard directory >= 0 else {
             if errno == ENOENT { return nil }
@@ -1371,11 +1411,7 @@ public actor SecurityPolicyEngine {
             data.append(chunk)
         }
         guard data.count <= maximumPolicyFileBytes else { throw SecurityPolicyError.configurationUnreadable }
-        let loaded = try JSONDecoder().decode(SecurityPolicySnapshot.self, from: data)
-        guard loaded.schemaVersion == SecurityPolicySnapshot.currentSchemaVersion else {
-            throw SecurityPolicyError.configurationUnreadable
-        }
-        return loaded
+        return data
     }
 
     private static func appendAuditEvent(
