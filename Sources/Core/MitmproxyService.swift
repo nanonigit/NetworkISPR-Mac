@@ -563,11 +563,14 @@ public actor MitmproxyService {
         if config.mode == .transparent {
             requirements.append(SecurityPolicyRequirement(.networkSharing, scope: proxyScope))
         }
-        let runningOperations = requirements.map(\.operation)
+        let runningOperations = requirements.map(\.operation) + [.networkConfiguration]
         let needsCAGeneration = try caManager.needsGeneration()
         if needsCAGeneration {
             requirements.append(SecurityPolicyRequirement(.manageCertificates, scope: "CA certificate generation"))
         }
+        requirements.append(SecurityPolicyRequirement(
+            .networkConfiguration, scope: "proxy \(config.mode.rawValue) \(proxyScope)"
+        ))
         try await securityPolicy.requireAll(requirements)
         guard startRequest == request else { throw CancellationError() }
         try Task.checkCancellation()

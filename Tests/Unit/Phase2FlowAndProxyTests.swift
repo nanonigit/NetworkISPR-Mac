@@ -1131,6 +1131,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
         try await policy.setActiveProfile(.testing)
         try await policy.setDisposition(.allow, for: .manageCertificates, in: .testing)
+        try await policy.setDisposition(.allow, for: .networkConfiguration, in: .testing)
         let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
         let config = MitmproxyConfig(configDirectory: directory, binaryPathOverride: "/usr/bin/true")
 
@@ -1181,6 +1182,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
         try await policy.setActiveProfile(.testing)
         try await policy.setDisposition(.allow, for: .manageCertificates, in: .testing)
+        try await policy.setDisposition(.allow, for: .networkConfiguration, in: .testing)
         let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
         try await service.start(config: MitmproxyConfig(configDirectory: directory, binaryPathOverride: executable.path))
         let running = await service.status()
@@ -1198,6 +1200,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
         try await policy.setActiveProfile(.testing)
         try await policy.setDisposition(.allow, for: .manageCertificates, in: .testing)
+        try await policy.setDisposition(.allow, for: .networkConfiguration, in: .testing)
         let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
         try await service.start(config: MitmproxyConfig(configDirectory: directory, binaryPathOverride: "/usr/bin/false"))
 
@@ -1230,6 +1233,39 @@ final class Phase2FlowAndProxyTests: XCTestCase {
             XCTAssertEqual(error, .approvalRequired(operation: .tlsDecryption, scope: "127.0.0.1:8080"))
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+    }
+
+    func testMitmproxyNetworkConfigurationScopeAndDenial() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policy = try await policyAllowing(.manageCertificates)
+        try await policy.setDisposition(.allow, for: .tlsDecryption, in: .secure)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        let scope = "proxy regular 127.0.0.1:8080"
+        let grant = try await policy.grantApproval(
+            for: .networkConfiguration, scope: scope, expiresAt: Date().addingTimeInterval(60), oneShot: false
+        )
+        var config = MitmproxyConfig(listenPort: 8081, configDirectory: directory, binaryPathOverride: "/usr/bin/true")
+        do {
+            try await service.start(config: config)
+            XCTFail("A different port needs its own grant")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .networkConfiguration, scope: "proxy regular 127.0.0.1:8081"))
+        }
+        config.listenPort = 8080
+        try await policy.setDisposition(.deny, for: .networkConfiguration, in: .secure)
+        do {
+            try await service.start(config: config)
+            XCTFail("Deny overrides preapproval")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .networkConfiguration, scope: scope))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        try await policy.setDisposition(.ask, for: .networkConfiguration, in: .secure)
+        try await service.start(config: config)
+        await service.stop()
+        let state = await policy.snapshot()
+        XCTAssertTrue(state.approvals.contains { $0.id == grant.id })
     }
 
     func testMitmproxyChecksNetworkIsolationBeforeNonLoopbackStartup() async throws {
@@ -1269,6 +1305,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(Set(afterDeny.approvals.map(\.id)), Set([tlsApproval.id, isolationApproval.id]))
 
         try await policy.setDisposition(.ask, for: .networkIsolation, in: .secure)
+        try await policy.setDisposition(.allow, for: .networkConfiguration, in: .secure)
         try await service.start(config: config)
         await service.stop()
         let afterStart = await policy.snapshot()
@@ -1277,6 +1314,14 @@ final class Phase2FlowAndProxyTests: XCTestCase {
     }
 
     func testMitmproxyStopsRunningListenerWhenIsolationChangesToDeny() async throws {
+        try await checkListenerStopsOnDeny(.networkIsolation)
+    }
+
+    func testMitmproxyStopsRunningListenerWhenConfigurationChangesToDeny() async throws {
+        try await checkListenerStopsOnDeny(.networkConfiguration)
+    }
+
+    private func checkListenerStopsOnDeny(_ operation: SecurityOperation) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -1288,6 +1333,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let servicePolicy = SecurityPolicyEngine(fileURL: policyURL)
         try await administrator.setDisposition(.allow, for: .tlsDecryption, in: .secure)
         try await administrator.setDisposition(.allow, for: .manageCertificates, in: .secure)
+        try await administrator.setDisposition(.allow, for: .networkConfiguration, in: .secure)
         try await administrator.grantApproval(for: .networkIsolation, scope: "proxy listener 192.0.2.5:8080",
                                               expiresAt: Date().addingTimeInterval(60), oneShot: true)
         let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: servicePolicy)
@@ -1299,7 +1345,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertTrue(running.isRunning)
         XCTAssertNil(running.lastError)
 
-        try await administrator.setDisposition(.deny, for: .networkIsolation, in: .secure)
+        try await administrator.setDisposition(.deny, for: operation, in: .secure)
         for _ in 0..<60 {
             if await service.status().isRunning == false { break }
             try await Task.sleep(for: .milliseconds(50))
@@ -1323,6 +1369,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let administrator = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: ProxyPolicyTestAuthorizer())
         try await administrator.setDisposition(.allow, for: .tlsDecryption, in: .secure)
         try await administrator.setDisposition(.allow, for: .manageCertificates, in: .secure)
+        try await administrator.setDisposition(.allow, for: .networkConfiguration, in: .secure)
         let service = MitmproxyService(database: try FlowDatabase(fileURL: nil),
                                       securityPolicy: SecurityPolicyEngine(fileURL: policyURL))
         try await service.start(config: MitmproxyConfig(configDirectory: directory, binaryPathOverride: executable.path))
@@ -1447,6 +1494,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let files = [manager.caKeyAndCertificateURL, manager.certificatePEMURL]
         for file in files { try marker.write(to: file) }
         let policy = try await policyAllowing(.tlsDecryption)
+        try await policy.setDisposition(.allow, for: .networkConfiguration, in: .secure)
         let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
         let config = MitmproxyConfig(configDirectory: directory, binaryPathOverride: executable.path)
         try await service.start(config: config)

@@ -253,9 +253,9 @@
 "Connected decision points" = "判定を接続済み";
 "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning" = "パケット取得、TLS復号、Cloud/Local AI、MCP Server/Client、アクティブスキャン";
 "Partially connected" = "一部接続済み";
-"Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit" = "透過共有、プロキシ待受の隔離、通信解析、証明書と通信データの管理、ポリシー監査";
+"USB verification, transparent sharing, proxy listener settings and isolation, traffic analysis, certificate and traffic data controls, and policy audit" = "USB検証、透過共有、プロキシ待受の設定と隔離、通信解析、証明書と通信データの管理、ポリシー監査";
 "Not connected yet" = "未接続";
-"Authentication modes, network and IP configuration, and system-wide network isolation" = "その他の認証モード、ネットワークとIPの設定、システム全体のネットワーク隔離";
+"Other authentication modes, system network and IP configuration, and system-wide network isolation" = "その他の認証モード、OSのネットワークとIPの設定、システム全体のネットワーク隔離";
 "macOS permission boundary" = "macOSの権限境界";
 "App policy cannot grant macOS permissions or override signing and trust requirements." = "アプリのポリシーでmacOS権限、署名、信頼設定の要件を上書きすることはできません。";
 "macOS blocking guidance" = "ヘルパーの署名と登録状態は「特権ヘルパーの導入」で確認できます。取得権限と共有の準備手順はセットアップウィザードを参照してください。";
@@ -494,3 +494,5 @@
 "MCP server and permissions" = "MCPサーバーと権限";
 "Audit log" = "監査ログ";
 "MCP management" = "MCP管理";
+"Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080" = "待受設定の承認範囲は proxy <モード> <ホスト>:<ポート> です。例は proxy regular 127.0.0.1:8080 です。";
+"USB verification uses the scope USB uplink HTTPS verification." = "USB検証の承認範囲は USB uplink HTTPS verification です。";

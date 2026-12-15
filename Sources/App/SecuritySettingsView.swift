@@ -170,8 +170,8 @@ struct SecuritySettingsView: View {
                 Text(LocalizedStringKey("Authentication and authorization controls the MCP verification console. Use the scope MCP verification console for preapproval. Tool rules still apply."))
                     .foregroundStyle(.secondary)
                 coverageRow("Connected decision points", detail: "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning", connected: true)
-                coverageRow("Partially connected", detail: "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit", connected: nil)
-                coverageRow("Not connected yet", detail: "Authentication modes, network and IP configuration, and system-wide network isolation", connected: false)
+                coverageRow("Partially connected", detail: "USB verification, transparent sharing, proxy listener settings and isolation, traffic analysis, certificate and traffic data controls, and policy audit", connected: nil)
+                coverageRow("Not connected yet", detail: "Other authentication modes, system network and IP configuration, and system-wide network isolation", connected: false)
             }
 
             helperSection(snapshot)
@@ -253,7 +253,15 @@ struct SecuritySettingsView: View {
                                 )
                                 .font(.caption)
                                 .foregroundStyle(operation.coverage.color)
-                                if operation == .networkIsolation {
+                                if operation == .networkConfiguration {
+                                    Text(LocalizedStringKey("Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080"))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                } else if operation == .generateTestEvidence {
+                                    Text(LocalizedStringKey("USB verification uses the scope USB uplink HTTPS verification."))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                } else if operation == .networkIsolation {
                                     Text(LocalizedStringKey("Controls proxy listeners outside numeric loopback, including hostnames."))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -860,12 +868,10 @@ private extension SecurityOperation {
              .mcpServerAccess, .externalMCPCall, .activeScan, .usePrivilegedHelper, .configureFlowStorage, .approveOperation:
             ("Enforced in this build", "checkmark.circle", .green)
         case .networkSharing, .manageCertificates, .exportTrafficData, .deleteTrafficData, .manageAuditLog,
-             .trafficAnalysis, .networkIsolation, .installPrivilegedHelper, .selectNetworkInterface, .authenticateAndAuthorize:
+             .trafficAnalysis, .networkConfiguration, .generateTestEvidence, .networkIsolation, .installPrivilegedHelper, .selectNetworkInterface, .authenticateAndAuthorize:
             ("Partially enforced", "circle.lefthalf.filled", .orange)
         case .automaticStopAndRecovery:
             ("Emergency stop stays available", "checkmark.circle", .green)
-        default:
-            ("Action not connected yet", "minus.circle", .secondary)
         }
     }
 }

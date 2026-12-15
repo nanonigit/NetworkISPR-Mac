@@ -253,9 +253,9 @@
 "Connected decision points" = "Connected decision points";
 "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning" = "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning";
 "Partially connected" = "Partially connected";
-"Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit" = "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit";
+"USB verification, transparent sharing, proxy listener settings and isolation, traffic analysis, certificate and traffic data controls, and policy audit" = "USB verification, transparent sharing, proxy listener settings and isolation, traffic analysis, certificate and traffic data controls, and policy audit";
 "Not connected yet" = "Not connected yet";
-"Authentication modes, network and IP configuration, and system-wide network isolation" = "Other authentication modes, network and IP configuration, and system-wide network isolation";
+"Other authentication modes, system network and IP configuration, and system-wide network isolation" = "Other authentication modes, network and IP configuration, and system-wide network isolation";
 "macOS permission boundary" = "macOS permission boundary";
 "App policy cannot grant macOS permissions or override signing and trust requirements." = "App policy cannot grant macOS permissions or override signing and trust requirements.";
 "macOS blocking guidance" = "Check the helper signature and macOS registration under Install privileged helper. See the Setup Wizard for capture permissions and sharing requirements.";
@@ -494,3 +494,5 @@
 "MCP server and permissions" = "MCP server and permissions";
 "Audit log" = "Audit log";
 "MCP management" = "MCP management";
+"Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080" = "Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080";
+"USB verification uses the scope USB uplink HTTPS verification." = "USB verification uses the scope USB uplink HTTPS verification.";
