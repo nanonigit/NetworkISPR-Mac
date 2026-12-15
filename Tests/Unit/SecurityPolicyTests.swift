@@ -98,6 +98,31 @@ final class SecurityPolicyTests: XCTestCase {
         XCTAssertNil(cleared.encryptedFlowDatabasePath)
     }
 
+    func testNetworkRuleChangesStayWithinEachProfileAfterReload() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("policy.json")
+        let writer = SecurityPolicyEngine(
+            fileURL: url, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true)
+        )
+        try await writer.setDisposition(.deny, for: .networkConfiguration, in: .secure)
+        try await writer.setDisposition(.allow, for: .networkConfiguration, in: .testing)
+        try await writer.setDisposition(.ask, for: .networkConfiguration, in: .custom)
+
+        let cases: [(SecurityProfile, SecurityPolicyDecision)] = [
+            (.testing, .allowedByPolicy), (.custom, .approvalRequired), (.secure, .denied)
+        ]
+        for (profile, expected) in cases {
+            try await writer.setActiveProfile(profile)
+            let reader = SecurityPolicyEngine(fileURL: url)
+            let decision = try await reader.evaluate(.networkConfiguration, scope: "proxy regular 127.0.0.1:8080")
+            XCTAssertEqual(decision, expected)
+            let snapshot = await reader.snapshot()
+            XCTAssertEqual(snapshot.activeProfile, profile)
+            XCTAssertEqual(snapshot.auditEvents.last { $0.kind == .profileChanged }?.profile, profile)
+        }
+    }
+
     func testAdminCanEditProfilesAndPersistPolicy() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

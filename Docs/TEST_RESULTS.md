@@ -526,3 +526,9 @@ The native client exchanged Unicode JSON with the official Python SDK server. An
 - 稼働中の待受設定・隔離のDeny停止、起動取消し、透過モードの計4件成功（隔離停止1件は上記と重複）。日英カタログ・USB検証の承認範囲2件成功。重複除外で19件。子プロセスは試験用。実際のmitmdumpによる通信は未検証。
 - LazywebのexpressVPNデスクトップ検索結果を参考に既存のネットワーク設定行に対象範囲を併記。B8-network開発版のビルドとアドホック署名検証成功。別ID・一時ホーム・合成用DBの英語版で概要、ルールのAsk初期値と3選択肢、承認入力欄、監査画面を確認。OS設定変更なし。
 - 同じ一時ホームの英語画面でSecureの「Change network configuration」をAskからDenyに変更。利用者によるmacOS管理者認証後、保存ファイルのsecure / networkConfiguration = denyとruleChanged（同じ操作・プロファイル・判定）1件を照合。プロセス終了後に日本語で再起動し、セキュアの「ネットワーク設定の変更」がDeny、監査に「ルールを変更」1件と対象操作が表示された。別プロファイルと非管理者拒否は対象外。
+
+## 2026-12-15 B8 / Testingへの切替
+
+- 一時環境の日本語画面で管理者認証後にTestingを選択。英語で再起動後、概要のTesting、待受設定Ask、共有Allowを確認。監査画面と保存データの両方でSecureのルール変更とTestingへの切替の計2件を照合。Secureの待受設定はDenyのまま。実際の共有や通信は開始していない。
+- 英語画面でCustomに切替後、日本語で再起動。概要はカスタム、待受と共有はAsk。監査にはSecureルール変更、Testing切替、Custom切替の3件。検証版を終了。
+- testNetworkRuleChangesStayWithinEachProfileAfterReload 1件成功。試験専用の認証代替・一時ファイルで待受ルールをSecureはDeny、TestingはAllow、CustomはAskに設定。切替ごとに新しいエンジンで判定・有効プロファイル・監査を確認。実機の既定値とは別の試験条件。
