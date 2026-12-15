@@ -16,7 +16,7 @@
 | B6 | Phase 6 | **MCP Server/Client + AI Agent**（stdio/外部連携、注入対策の出力分離［要約とマスク済み生ボディ分離］、Read-Only/Active境界＋人間承認、セッション×Flow ID監査ログ） | stdio相互接続、出力分離・権限拒否・承認フロー・監査ログ記録のテストGREEN | コア・UI・単体テスト実装済み |
 | B7 | Phase 7 (機能部) | **Active Scanner（初期無効・承認スコープ制）+ QUIC/障害シミュレーション基本対応**（障害シミュレーションは `BLK-01` と疎結合にしプロキシ層の遅延・ドロップ・RST模倣で先行実現） | スコープ逸脱拒否・レート上限・緊急停止、プロキシ層障害シミュレーションとQUIC対応範囲表の基本テストGREEN | コア・UI・単体テスト＋日英README中間同期完了 |
 | B8 | Security Policy Foundation (G23-G27) | **管理者制御のポリシー・プロファイル・共通評価/監査・設定画面**。概要/ルール/承認/監査画面まで実装。UI/API/MCP/AI経路のDecision Pointを段階移行 | 非管理者変更拒否、プロファイル保持、Allow/Ask/Deny、範囲/期限付き承認、判断履歴、OS拒否の区別。実機でプロファイル保持・承認管理を確認。全実行経路、非管理者拒否と署名付き権限境界が残る | **進行中** |
-| B9 | Polish / Release | **UI/UX仕上げ・性能実測・実機受入・署名公証**（`TECHNICAL_DEBT_BACKLOG.md` の解消、`G01/G16/G17/G19/G22`） | 実機3用途E2E、M2負荷実測、署名・公証・日英README/ガイド最終同期 | B8後に承認待ち |
+| B9 | Polish / Release | **UI/UX仕上げ・性能実測・実機受入・ローカル導入**（`TECHNICAL_DEBT_BACKLOG.md` の解消、`G01/G16/G17/G19/G22`） | 実機3用途E2E、M2負荷実測、個人版更新・日英README/ガイド最終同期 | B8後に承認待ち |
 
 ---
 
@@ -33,7 +33,7 @@
 | 4 | Repeater、Decoder、Comparer、Site Map、Intruder、Passive Scanner | 履歴・変換・比較・レート制限・停止・検出根拠 | 未着手 |
 | 5 | Cloud/Local AI、Assistant、Traffic Analysis、機器別の正常通信学習・異常候補検出、Reports | 各Provider接続、送信承認、基準プロファイルと差分、根拠付き出力・誤検知/見逃し評価 | 未着手 |
 | 6 | MCP Server/Client、Tool Permissions、Audit、Agent | クライアント相互接続、外部ツール分離、操作承認、注入対策 | 未着手 |
-| 7 | Active Scanner、QUIC、パケット障害、性能・復旧・配布 | 安全スコープ、M2長時間実測、対応OS確認、署名公証・文書 | 未着手 |
+| 7 | Active Scanner、QUIC、パケット障害、性能・復旧・個人利用 | 安全スコープ、M2長時間実測、対応OS確認、ローカル導入・文書 | 未着手 |
 
 ## 直近のタスク
 
@@ -52,7 +52,7 @@
 
 - 取得元と保存先を分離し、保存・ドロップ・停止・ローテーション・失敗時クローズを検証済み。libpcap/tcpdumpによるPCAPWriter出力の独立検証も追加。最新116テストは成功し、Core行カバレッジ82.3%。ライブ取得の権限・負荷は別途検証が必要。
 - iPhone識別の曖昧性と手動選択、USB経路を指定した疎通試験、DHCP/NAT・接続機器の観測を実装する。
-- 特権ヘルパーの署名検証・狭いXPC・権限・所有状態ジャーナルを実装する。Developer IDが未設定。
+- 特権ヘルパーの署名検証・狭いXPC・権限・所有状態ジャーナルを実装する。個人版での権限分離はBLK-01参照。
 - ファイル選択からのPCAP読込も確認済み。自動操作でGo Toから隠しフォルダへ移動する操作は確認できず、通常のフォルダ選択で検証した。初回選択先・キーボード操作を引き続き改善する。
 - IPv6拡張ヘッダー、DNS/TLS/QUICメタデータ、TCPフロー、SQLiteを追加する。
 - 日本語/英語/システム設定・翻訳・切替と保持は実装し、梱包.appで確認済み。全画面の外観・対応OS・後続機能の翻訳は残件。
@@ -76,6 +76,8 @@
 - Phase 2の設計前に[VPN依存の判断](DECISIONS/0001-vpn-ingress.md)を参照する。標準構成にOpenVPNを追加しない。VPN対応端末向けに具体的な必要性がある場合だけWireGuard候補を検証し、OpenVPN互換性が必要かを判断する。任意VPNの成功をG02/G04/G06のAP経路の実機成功へ転用しない。
 
 ### B8 SEC-01 保護版の移行・復旧
+
+以下は従来の署名版の検証手順。個人版は `bash Scripts/build-app.sh --personal` で作成する。署名版の準備・登録・移行を個人版の起動条件にしない。
 
 - Releaseと `bash Scripts/build-app.sh --protected-policy` は共通エンジンの読み書きを専用XPCへ送る。通常のDebug版は移行前の開発用。保護版は障害時に旧JSONへ切り替えない。ビルドスクリプトだけではアドホック署名のため利用不可。
 - 既存の取得用サービスはMacアプリ限定。追加のPolicyサービスでは同じAppleチームのアプリと同梱MCPの識別子を許可し、クライアントもヘルパーを検証する。サーバーが接続元の実効UIDで `/private/var/db/com.nanonigit.NetworkISPRMac.Policy/<uid>` を決定する。root所有のディレクトリ0700、ファイル0600。プロファイル・設定・承認追加等は[Authorization Servicesの外部形式](https://developer.apple.com/documentation/security/authorizationmakeexternalform(_:_:))で既存の管理者認証を転送し、ヘルパー側で非対話検証する。通常動作の差分は単発承認の消費、判定履歴の追記、許可された監査整理時刻に限定。保存時はロック内で読込時のSHA-256と照合し、競合なら上書きしない。

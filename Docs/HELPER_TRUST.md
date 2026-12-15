@@ -10,7 +10,7 @@
 - 要件は `anchor apple generic` と固定identifier、leaf証明書のOUによるTeam IDをANDする。構文はSecurity.frameworkのSecRequirementCreateWithStringで先に検証する。未検証の文字列をNSXPCの設定APIへ渡してプロセスを異常終了させない。
 - 外部アプリのTeam IDを読み、そのまま信頼対象とすることは禁止。自分自身をSecCodeCopySelfで取得し、生成した役割別要件による動的検証を成功させてから、接続用configurationを生成する。ヘルパーの配置によってBundle.mainが異なるため、bundleURLから稼働中の自己を推測しない。
 - 静的なファイル検査は稼働中peerの認証の代用ではない。NSXPCConnectionとNSXPCListenerのコード署名要件をresumeより前に設定し、OSに実際のpeer検証を任せる。
-- ここでの署名受入条件は相互認証用。Developer ID配布・hardened runtime・公証の合格は別途必要。Apple Development証明書の許可を配布合格と扱わない。
+- ここでの署名受入条件は相互認証用。個人版の起動条件には含めない。外部配布と公証は対象外。
 
 ## 一次資料
 

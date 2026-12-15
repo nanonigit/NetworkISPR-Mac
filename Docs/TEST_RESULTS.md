@@ -546,3 +546,9 @@ The native client exchanged Unicode JSON with the official Python SDK server. An
 - DBパス指定時にポリシー不通でもSQLiteを開こうとしたため、読込確認をパス選択より前に移した。保護版の同梱MCPで保持プレビュー・監査設定参照がDB作成前に失敗することを確認。合成旧JSONのプレビューとSHA-256一致、アドホック署名の移行・ヘルパー自己確認の終了値78、元JSON不変を確認。
 - 管理画面は既存のLazyweb調査記録（Manusのアクセス管理）を再利用。追加検索は対象に合わず。別IDのアドホック版で取得不能時に初期ルールを表示せず署名要件と安全停止を案内することを日英で実機確認。
 - 署名済みlaunchd接続、root領域、接続元UID隔離と署名拒否、実際の管理者権限転送、実環境移行、共有Keychainは未検証。インストール・OS設定変更・実データ移行は実施せず。G25〜G27は実装中。
+
+## 2026-12-15 個人版への切替
+
+- Apple Developer Program加入、Developer ID取得、外部配布と公証を個人版の目標から除外。過去の署名版に関する記録は当時の試験条件。
+- bash Scripts/build-app.sh --personal で既存のDebug構成とアドホック署名を使用し、build/Personal に梱包。codesign --verify --deep --strict が成功。一時ホームでアプリの --diagnostics と同梱MCPの --mcp-audit-retention は終了0。--helper-preflight は想定どおり終了78。登録やOS設定の変更なし。
+- 個人版の同一UIDからの改ざん防止、特権サービスと暗号化DB鍵共有は未解決。G01/G19の状態はブロック中から実装中へ変更。係数はともに0.25で進捗率は変わらない。

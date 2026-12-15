@@ -7,11 +7,11 @@
 
 | ID | 関連 | 内容 | 現状・ブロッカー理由 | 再開条件 / 次のアクション |
 | --- | --- | --- | --- | --- |
-| BLK-01 | G01, G15 (Phase 1/7) | 特権ヘルパーの実署名・SMAppService登録・実機ライブ取得 | Developer ID / 有効な署名証明書が未準備（ad hoc署名は設計通り拒否）。コード・IPC・クライアントパイプライン・単体テストは実装済み | 署名証明書の準備後に署名・登録・実機ライブ取得とpf共存を検証 |
+| BLK-01 | G15, G25, G26 | 個人版の権限分離 | 既存ヘルパーと保護版XPCはApple署名を検証するためad hoc個人版では無効。 | 有料登録を前提とせず、管理者が固定した実行ファイルの検証、更新時の再確認、OS保護領域を含む方式を検討。署名検証の単純な無効化はしない。 |
 | BLK-02 | G02, G04, G22 (Phase 1) | 対象端末 → Mac Wi-Fi AP → iPhone USB の実機エンドツーエンド疎通・停止後継続確認 | Mac単体でのiPhone USB IPv4 HTTPS疎通は確認済み。対象端末込みのAP経路と実機キャプチャ検証が残件 | 対象端末・iPhone接続環境で実機受入試験を実施（**IPv6プロキシバイパス/リーク確認**および**DoH/DoTバイパス検知**を受入項目に含める） |
-| BLK-03 | G01, G19 (Phase 7) | 公証（Notarization）・配布物検証・対応OS別起動確認 | Developer ID未準備および基本機能未完のため後回し | 全コア機能完成・署名準備後に一括実施 |
+| BLK-03 | G01, G19 | 個人版の導入・更新 | 外部配布・公証を対象外に変更。 | ローカルでの再ビルド、更新、設定維持、復旧を確認する。 |
 | BLK-04 | G06 (Phase 2) | `mitmdump` による実端末HTTPS/WSプロキシ統合試験 | `mitmproxy 12.3.1`（`~/.local/bin/mitmdump`）導入済み。ローカルでの **HTTP/Rewrite、HTTPS復号（`tls_state=decrypted`）、WebSocketフレーム取得、プロキシ層障害シミュレーション（502ドロップ＆即時Off復帰）、CA自動生成** まで実機スモーク確認済み。外部実端末（iOS/IoT）にCAを導入してのAP経由実疎通のみ残件 | 外部許可端末にCAを導入しAP経由でHTTPS/WS実疎通を確認 |
-| BLK-05 | G14, G25, G27 | 署名済みMacアプリとMCPの共有キーチェーン・DB切替 | 2026-12-15に再確認。現物は両方ともad hoc署名でTeamIdentifier未設定、共有権限なし。Macには同一AppleチームのDeveloper ID Application署名IDがなく、プロファイルは未準備。MCPを独立したプロファイル同梱用のバンドルに配置済み。 | [Apple Developer Program](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)の加入チームでMacアプリとMCPのApp IDを準備し、同じキーチェーンアクセスグループを許可したmacOSプロファイルを両方に用意する。Macに有効なDeveloper ID Application証明書と対応秘密鍵をインストールする。各プロファイルで許可した同じ [keychain-access-groups](https://developer.apple.com/documentation/bundleresources/entitlements/keychain-access-groups) の値（App ID Prefix付き）を両者の署名と NETWORKISPR_FLOW_KEYCHAIN_GROUP に指定。各バンドルに対応するプロファイルを組み込み、内側から署名し、TeamIdentifier・権限・署名を照合。アドホックで確認できるのは構造・ローカル制御・拒否動作まで。署名後、DBパス上書きを外して合成DBでアプリからコピー・選択し、両プロセスの再起動後にMCPから同じフローを読めることと不一致時の拒否を確認する。 |
+| BLK-05 | G14, G25, G27 | 個人版の暗号化DB共有 | 従来の共有Keychain方式は個人版で利用不可。 | 鍵を直接共有せずアプリ側でDB操作を仲介する案を検討。鍵の平文保存や既存暗号化DBの自動切替は行わない。 |
 
 ## 2. Deferred Technical Debt & Polish（基本機能完成後に実施）
 

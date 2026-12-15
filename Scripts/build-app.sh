@@ -4,10 +4,13 @@ project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$project_dir"
 case "${1:-}" in
     "") build=(swift build); app_dir="$project_dir/build/NetworkISPR Mac.app" ;;
+    --personal)
+        build=(swift build -c debug)
+        app_dir="$project_dir/build/Personal/NetworkISPR Mac.app" ;;
     --protected-policy)
         build=(swift build -Xswiftc -DNETWORKISPR_PROTECTED_POLICY)
         app_dir="$project_dir/build/B8-protected/NetworkISPR Mac.app" ;;
-    *) echo "Usage: $0 [--protected-policy]" >&2; exit 64 ;;
+    *) echo "Usage: $0 [--personal | --protected-policy]" >&2; exit 64 ;;
 esac
 for product in NetworkISPR NetworkISPRHelper NetworkISPRMCP; do
     "${build[@]}" --product "$product"

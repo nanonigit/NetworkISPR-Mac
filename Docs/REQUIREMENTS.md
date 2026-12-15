@@ -38,7 +38,7 @@ Gateway・Capture・Proxy・Rules・Security・AI・MCP・Storage・UIの全グ�
 - iPhone USBを他のUSB Ethernetから識別できるシグナルと誤判定時の選択UI。
 - 現行mitmproxyのmacOS透過モードに必要な元宛先照会と最小権限の仲介方式。
 - macOSのpfにおけるanchor評価順、Appleの共有NATとの共存、IPv6の扱い。
-- Developer IDと実機・対象機器を用いた配布・復旧・性能の検証条件。
+- 個人所有のMacと対象機器を用いたローカル導入・復旧・性能の検証条件。
 
 ## VPN依存の判断（2026-11-18）
 

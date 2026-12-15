@@ -8,7 +8,7 @@ A native macOS app for portable network inspection and security testing using a 
 
 ## Product goal
 
-Complete Phases 0–7 as a signed, notarized app usable on a MacBook Air M2 / 16 GB, macOS 14 or later. Phase 1 Gateway/Capture is an intermediate milestone. The authoritative acceptance criteria are [G01–G27](Docs/GOAL.md).
+Complete Phases 0–7 as a native app built locally for personal use on a MacBook Air M2 / 16 GB, macOS 14 or later. Phase 1 Gateway/Capture is an intermediate milestone. The authoritative acceptance criteria are [G01–G27](Docs/GOAL.md).
 
 Target topology, not yet verified end to end:
 
@@ -53,7 +53,7 @@ AI requests do not follow redirects. Automatic retries are limited to connection
 ### Honest status & remaining verification (Batch B8)
 
 The development build passed **202 unit tests** and the `.app` bundle builds locally. The current development slice is the administrator-controlled Security Policy Foundation. SQLite traffic storage restricts file access to the owner. Writes that exceed the database page budget roll back without evicting saved flows. Temporary WAL usage can increase total disk consumption. The storage API supports encrypted headers, bodies, WebSocket previews, and URL query strings and fragments in protected databases. Path search uses the path without its query or fragment. Previously stored query strings are not removed by a schema upgrade. A managed storage API can keep keys in the macOS data protection keychain. The storage API can copy existing data to a separate encrypted database while retaining the original. For signed builds configured with a shared entitlement, the app and MCP CLI can select the same encrypted database via launch settings. Key sharing between signed binaries remains unverified. See the [Feature Completion Matrix](Docs/FEATURE_COMPLETION_MATRIX.md) for acceptance evidence and remaining implementation, including Gateway Only and Intercept startup from the dashboard, traffic baseline comparisons, and encryption of sensitive stored data. The app and MCP command line tool use the shared audit recording setting and report write failures. MCP audit retention and deletion still need integration. Hardware and distribution checks also remain.
-- `BLK-01` / `BLK-03`: Developer ID signing, privileged helper SMAppService installation, and notarized distribution are pending signing credentials.
+- Personal builds require no Apple Developer Program membership, Developer ID certificate, private key or notarization. The privileged helper, protected XPC policy service and shared encrypted database keys are unavailable in this build.
 - `BLK-02`: End-to-end live hardware verification (`Authorized test device → Mac Wi-Fi AP → iPhone USB`, IPv6 bypass & DoH/DoT checks) is pending.
 - `BLK-04`: Local `mitmdump` smoke tests cover HTTP/Rewrite, HTTPS decryption, WebSocket capture, and CA generation. Testing HTTPS/WebSocket from an authorized device through the Mac Wi-Fi AP remains.
 - See [Technical Debt & Blocker Backlog](Docs/TECHNICAL_DEBT_BACKLOG.md) for B8 security exit criteria (`SEC-01`–`SEC-02`), deferred polish, and M2 endurance tests (`TD-01`–`TD-10`). OpenVPN is not required and is not scheduled for integration.
@@ -63,8 +63,8 @@ The development build passed **202 unit tests** and the `.app` bundle builds loc
 Install Xcode, then run:
 
 ```sh
-bash Scripts/build-app.sh
-open 'build/NetworkISPR Mac.app'
+bash Scripts/build-app.sh --personal
+open 'build/Personal/NetworkISPR Mac.app'
 swift test --enable-code-coverage
 ```
 

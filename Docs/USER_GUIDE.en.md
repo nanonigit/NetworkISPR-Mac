@@ -2,11 +2,11 @@
 
 [日本語](USER_GUIDE.md)
 
-This is a Phase 1 development build of a native macOS app. Developer ID distribution, notarization, the privileged helper, and starting Gateway mode are not yet available.
+Build the native macOS app locally for personal use without a paid developer account or distribution certificate. The privileged helper and protected XPC service are unavailable in this build.
 
 ## Launch and language
 
-Open `build/NetworkISPR Mac.app` produced by `Scripts/build-app.sh`. Use the packaged app so its language resources are present. Choose Follow system language, 日本語, or English from the globe menu or app Settings. Changes apply immediately and persist across launches without changing macOS language settings. Standard OS menus and external library diagnostics retain their own language.
+Open `build/Personal/NetworkISPR Mac.app` produced by `Scripts/build-app.sh --personal`. Use the packaged app so its language resources are present. Choose Follow system language, 日本語, or English from the globe menu or app Settings. Changes apply immediately and persist across launches without changing macOS language settings. Standard OS menus and external library diagnostics retain their own language.
 
 ## Check iPhone USB
 
