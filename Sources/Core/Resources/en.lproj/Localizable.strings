@@ -255,7 +255,7 @@
 "Partially connected" = "Partially connected";
 "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit" = "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit";
 "Not connected yet" = "Not connected yet";
-"Authentication modes, network and IP configuration, and system-wide network isolation" = "Authentication modes, network and IP configuration, and system-wide network isolation";
+"Authentication modes, network and IP configuration, and system-wide network isolation" = "Other authentication modes, network and IP configuration, and system-wide network isolation";
 "macOS permission boundary" = "macOS permission boundary";
 "App policy cannot grant macOS permissions or override signing and trust requirements." = "App policy cannot grant macOS permissions or override signing and trust requirements.";
 "macOS blocking guidance" = "Check the helper signature and macOS registration under Install privileged helper. See the Setup Wizard for capture permissions and sharing requirements.";
@@ -486,3 +486,11 @@
 "Register helper" = "Register helper";
 "Register the privileged capture helper with macOS?" = "Register the privileged capture helper with macOS?";
 "Use an Apple-signed app and helper from the same team. Capture with current permissions is available when the helper is unregistered." = "Use an Apple-signed app and helper from the same team. Capture with current permissions is available when the helper is unregistered.";
+"MCP verification console" = "MCP verification console";
+"JSON-RPC 2.0 request" = "JSON-RPC 2.0 request";
+"Run request" = "Run request";
+"Notification sent" = "Notification sent";
+"Authentication and authorization controls the MCP verification console. Use the scope MCP verification console for preapproval. Tool rules still apply." = "Authentication and authorization controls the MCP verification console. Use the scope MCP verification console for preapproval. Tool rules still apply.";
+"MCP server and permissions" = "MCP server and permissions";
+"Audit log" = "Audit log";
+"MCP management" = "MCP management";

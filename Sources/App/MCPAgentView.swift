@@ -22,19 +22,21 @@ struct MCPAgentView: View {
     // Quick JSON-RPC test console
     @State private var rpcRequestLine = #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#
     @State private var rpcResponseLine = ""
+    @State private var consoleBusy = false
+    @State private var needsConsoleApproval = false
 
     enum MCPSection: String, CaseIterable, Identifiable {
-        case serverAndPermissions = "MCP Server & 権限"
-        case externalClients = "外部MCPクライアント"
-        case auditLog = "監査ログ"
+        case serverAndPermissions = "MCP server and permissions"
+        case externalClients = "External MCP client"
+        case auditLog = "Audit log"
         var id: String { rawValue }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("MCP管理", selection: $section) {
+            Picker(model.localization.text("MCP management"), selection: $section) {
                 ForEach(MCPSection.allCases) { s in
-                    Text(s == .externalClients ? model.localization.text("External MCP client") : s.rawValue).tag(s)
+                    Text(model.localization.text(s.rawValue)).tag(s)
                 }
             }
             .labelsHidden()
@@ -135,17 +137,19 @@ struct MCPAgentView: View {
                 }.padding(8)
             }
 
-            GroupBox("stdio JSON-RPC 2.0 テストコンソール") {
+            GroupBox(model.localization.text("MCP verification console")) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        TextField("JSON-RPC 2.0 1行リクエスト", text: $rpcRequestLine)
+                        TextField(model.localization.text("JSON-RPC 2.0 request"), text: $rpcRequestLine)
                             .font(.caption.monospaced())
-                        Button("実行") {
-                            Task {
-                                rpcResponseLine = await model.testMCPJSONRPC(rpcRequestLine) ?? "(no response / notification)"
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
+                            .onChange(of: rpcRequestLine) { needsConsoleApproval = false }
+                        Button(model.localization.text("Run request")) { runConsole() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .disabled(consoleBusy)
+                    if needsConsoleApproval {
+                        Button(model.localization.text("Approve once")) { runConsole(approve: true) }
+                            .disabled(consoleBusy)
                     }
                     if !rpcResponseLine.isEmpty {
                         TextEditor(text: .constant(rpcResponseLine))
@@ -154,6 +158,33 @@ struct MCPAgentView: View {
                             .border(.quaternary)
                     }
                 }.padding(8)
+            }
+        }
+    }
+
+    private func runConsole(approve: Bool = false) {
+        guard !consoleBusy else { return }
+        consoleBusy = true
+        needsConsoleApproval = false
+        rpcResponseLine = ""
+        let request = rpcRequestLine
+        Task {
+            defer { consoleBusy = false }
+            do {
+                if approve {
+                    _ = try await model.grantSecurityApproval(
+                        for: .authenticateAndAuthorize, scope: MCPServer.consoleScope,
+                        expiresAt: Date().addingTimeInterval(60), oneShot: true
+                    )
+                }
+                rpcResponseLine = try await model.testMCPJSONRPC(request) ?? model.localization.text("Notification sent")
+            } catch let error as SecurityPolicyError {
+                if case .approvalRequired(.authenticateAndAuthorize, _) = error {
+                    needsConsoleApproval = true
+                }
+                rpcResponseLine = error.localizedErrorDescription(using: model.localization)
+            } catch {
+                rpcResponseLine = error.localizedDescription
             }
         }
     }

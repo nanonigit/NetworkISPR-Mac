@@ -572,6 +572,53 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         }
     }
 
+    func testConsoleAccessBeforeDatabaseAndIndependentToolPolicy() async throws {
+        let policy = makeSecurityPolicy()
+        let governance = MCPGovernanceStore(securityPolicy: policy)
+        let request = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_flows","arguments":{}}}"#
+        let scope = MCPServer.consoleScope
+        for rule in [SecurityDisposition.deny, .ask] {
+            try await policy.setDisposition(rule, for: .authenticateAndAuthorize, in: .secure)
+            do {
+                _ = try await MCPServer.runConsoleRequest(request, securityPolicy: policy, database: {
+                    XCTFail("Blocked console opened the database")
+                    return try FlowDatabase(fileURL: nil)
+                }, governance: governance)
+                XCTFail("Console should have been blocked")
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, rule == .deny
+                    ? .operationDenied(operation: .authenticateAndAuthorize, scope: scope)
+                    : .approvalRequired(operation: .authenticateAndAuthorize, scope: scope))
+            }
+        }
+        let grant = try await policy.grantApproval(for: .authenticateAndAuthorize, scope: scope,
+                                                   expiresAt: Date().addingTimeInterval(60))
+        let database = try FlowDatabase(fileURL: nil)
+        for _ in 0..<2 {
+            let response = try await MCPServer.runConsoleRequest(request, securityPolicy: policy,
+                                                                 database: { database }, governance: governance)
+            XCTAssertTrue(response?.contains("Metadata only") == true)
+        }
+        try await policy.revokeApproval(id: grant.id)
+        do {
+            _ = try await MCPServer.runConsoleRequest(request, securityPolicy: policy,
+                                                       database: { database }, governance: governance)
+            XCTFail("Revoked grant was accepted")
+        } catch SecurityPolicyError.approvalRequired(.authenticateAndAuthorize, _) {}
+        let once = try await policy.grantApproval(for: .authenticateAndAuthorize, scope: scope,
+                                                  expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        _ = try await MCPServer.runConsoleRequest(request, securityPolicy: policy,
+                                                  database: { database }, governance: governance)
+        let afterUse = await policy.snapshot()
+        XCTAssertFalse(afterUse.approvals.contains { $0.id == once.id })
+        XCTAssertTrue(afterUse.auditEvents.contains { $0.approvalID == once.id && $0.kind == .operationEvaluated })
+        try await policy.setDisposition(.allow, for: .authenticateAndAuthorize, in: .secure)
+        try await policy.setDisposition(.deny, for: .mcpServerAccess, in: .secure)
+        let denied = try await MCPServer.runConsoleRequest(request, securityPolicy: policy,
+                                                           database: { database }, governance: governance)
+        XCTAssertTrue(denied?.contains("\"isError\":true") == true)
+    }
+
     func testMCPListScopeAndRevocationOnOpenSession() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -167,6 +167,8 @@ struct SecuritySettingsView: View {
             }
 
             Section(LocalizedStringKey("Policy coverage")) {
+                Text(LocalizedStringKey("Authentication and authorization controls the MCP verification console. Use the scope MCP verification console for preapproval. Tool rules still apply."))
+                    .foregroundStyle(.secondary)
                 coverageRow("Connected decision points", detail: "Packet capture, TLS decryption, cloud and local AI, MCP Server and Client, and active scanning", connected: true)
                 coverageRow("Partially connected", detail: "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit", connected: nil)
                 coverageRow("Not connected yet", detail: "Authentication modes, network and IP configuration, and system-wide network isolation", connected: false)
@@ -858,7 +860,7 @@ private extension SecurityOperation {
              .mcpServerAccess, .externalMCPCall, .activeScan, .usePrivilegedHelper, .configureFlowStorage, .approveOperation:
             ("Enforced in this build", "checkmark.circle", .green)
         case .networkSharing, .manageCertificates, .exportTrafficData, .deleteTrafficData, .manageAuditLog,
-             .trafficAnalysis, .networkIsolation, .installPrivilegedHelper, .selectNetworkInterface:
+             .trafficAnalysis, .networkIsolation, .installPrivilegedHelper, .selectNetworkInterface, .authenticateAndAuthorize:
             ("Partially enforced", "circle.lefthalf.filled", .orange)
         case .automaticStopAndRecovery:
             ("Emergency stop stays available", "checkmark.circle", .green)

@@ -533,23 +533,15 @@ final class AppModel {
         await refreshMCPState()
     }
 
-    func testMCPJSONRPC(_ line: String) async -> String? {
-        do {
-            let (db, _) = try await ensureFlowServices()
-            let profiles = baselineProfiles
-            let server = MCPServer(
-                database: db,
-                governance: mcpGovernance,
-                baselineProvider: { profiles },
-                securityPolicy: securityPolicy
-            )
-            let response = await server.handleJSONRPCLine(line, sessionID: "ui-console")
-            await refreshMCPState()
-            return response
-        } catch {
-            errorMessage = error.localizedDescription
-            return nil
-        }
+    func testMCPJSONRPC(_ line: String) async throws -> String? {
+        let profiles = baselineProfiles
+        let response = try await MCPServer.runConsoleRequest(
+            line, securityPolicy: securityPolicy,
+            database: { try await self.ensureFlowServices().0 },
+            governance: mcpGovernance, baselineProvider: { profiles }
+        )
+        await refreshMCPState()
+        return response
     }
 
     func saveTrafficRules() {

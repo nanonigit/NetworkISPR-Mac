@@ -513,3 +513,9 @@ The Japanese UI showed the helper policy and signature issue. Registration tests
 - NETWORKISPR_TEST_MCP_PYTHON にSDK導入済みのPythonを指定。関連5件成功。8秒待つツールの開始を確認後、別のPolicy EngineでDenyに変更し、3秒以内の拒否、監査記録、切断を確認。管理者認証は試験用。設定変更前にサーバーで生じた副作用は復旧対象外。
 
 The native client exchanged Unicode JSON with the official Python SDK server. An in-flight policy denial interrupted the pending call and withheld its result.
+
+## 2026-12-15 B8 / MCP検証コンソール
+
+- 関連6件成功。DB取得前のDeny・Ask、期限付き承認の再利用と取消し、コンソールAllow時のMCPアクセス拒否を確認。単発承認の消費と監査IDの照合を追加後、同じコンソール試験と日英リソース試験の2件を再実行して成功。
+- LazywebのManusアクセス管理画面を参考に、承認が必要な場合だけ実行欄に単発承認を表示。実際の管理者認証を伴う承認操作は未検証。
+- B8-stdio開発版のビルドと codesign --verify --deep --strict が成功。アドホック署名。Developer IDがなく、署名版の共有Keychainと暗号化DB切替は未検証。

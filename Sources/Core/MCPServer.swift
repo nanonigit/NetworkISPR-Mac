@@ -68,6 +68,22 @@ public actor MCPServer {
         )
     ]
 
+    public static let consoleScope = "MCP verification console"
+
+    /// Authorize the native console before opening its flow database. Tool checks still run during dispatch.
+    public static func runConsoleRequest(
+        _ line: String, securityPolicy: SecurityPolicyEngine,
+        database: @Sendable () async throws -> FlowDatabase,
+        governance: MCPGovernanceStore,
+        baselineProvider: @escaping @Sendable () async -> [DeviceBaselineProfile] = { [] }
+    ) async throws -> String? {
+        try await securityPolicy.require(.authenticateAndAuthorize, scope: consoleScope)
+        try Task.checkCancellation()
+        let server = MCPServer(database: try await database(), governance: governance,
+                               baselineProvider: baselineProvider, securityPolicy: securityPolicy)
+        return await server.handleJSONRPCLine(line, sessionID: "ui-console")
+    }
+
     /// Processes a single JSON-RPC 2.0 request line and returns a JSON-RPC 2.0 response line (nil for notifications).
     /// Any diagnostic log is sent strictly to `stderrLogger`, never mixed into the returned stdout JSON-RPC frame.
     public func handleJSONRPCLine(

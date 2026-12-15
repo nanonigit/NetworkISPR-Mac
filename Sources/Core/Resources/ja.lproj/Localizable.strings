@@ -255,7 +255,7 @@
 "Partially connected" = "一部接続済み";
 "Transparent sharing, proxy listener isolation, traffic analysis, certificate and traffic data controls, and policy audit" = "透過共有、プロキシ待受の隔離、通信解析、証明書と通信データの管理、ポリシー監査";
 "Not connected yet" = "未接続";
-"Authentication modes, network and IP configuration, and system-wide network isolation" = "認証モード、ネットワークとIPの設定、システム全体のネットワーク隔離";
+"Authentication modes, network and IP configuration, and system-wide network isolation" = "その他の認証モード、ネットワークとIPの設定、システム全体のネットワーク隔離";
 "macOS permission boundary" = "macOSの権限境界";
 "App policy cannot grant macOS permissions or override signing and trust requirements." = "アプリのポリシーでmacOS権限、署名、信頼設定の要件を上書きすることはできません。";
 "macOS blocking guidance" = "ヘルパーの署名と登録状態は「特権ヘルパーの導入」で確認できます。取得権限と共有の準備手順はセットアップウィザードを参照してください。";
@@ -486,3 +486,11 @@
 "Register helper" = "ヘルパーを登録";
 "Register the privileged capture helper with macOS?" = "パケット取得用の特権ヘルパーをmacOSに登録しますか？";
 "Use an Apple-signed app and helper from the same team. Capture with current permissions is available when the helper is unregistered." = "同じチームのApple証明書で署名したアプリとヘルパーが必要です。未登録時は現在の利用者の権限で取得できます。";
+"MCP verification console" = "MCP検証コンソール";
+"JSON-RPC 2.0 request" = "JSON-RPC 2.0リクエスト";
+"Run request" = "リクエストを実行";
+"Notification sent" = "通知を送信しました";
+"Authentication and authorization controls the MCP verification console. Use the scope MCP verification console for preapproval. Tool rules still apply." = "「認証と認可」はMCP検証コンソールに適用されます。事前承認の対象範囲には MCP verification console と入力します。各ツールのルールも適用されます。";
+"MCP server and permissions" = "MCPサーバーと権限";
+"Audit log" = "監査ログ";
+"MCP management" = "MCP管理";
