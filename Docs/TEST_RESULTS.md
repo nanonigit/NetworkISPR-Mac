@@ -532,3 +532,9 @@ The native client exchanged Unicode JSON with the official Python SDK server. An
 - 一時環境の日本語画面で管理者認証後にTestingを選択。英語で再起動後、概要のTesting、待受設定Ask、共有Allowを確認。監査画面と保存データの両方でSecureのルール変更とTestingへの切替の計2件を照合。Secureの待受設定はDenyのまま。実際の共有や通信は開始していない。
 - 英語画面でCustomに切替後、日本語で再起動。概要はカスタム、待受と共有はAsk。監査にはSecureルール変更、Testing切替、Custom切替の3件。検証版を終了。
 - testNetworkRuleChangesStayWithinEachProfileAfterReload 1件成功。試験専用の認証代替・一時ファイルで待受ルールをSecureはDeny、TestingはAllow、CustomはAskに設定。切替ごとに新しいエンジンで判定・有効プロファイル・監査を確認。実機の既定値とは別の試験条件。
+
+## 2026-12-15 B8 / G24 承認管理
+
+- 一時ホームの検証版、Custom、ネットワーク設定の変更（Ask）。管理者認証を経て proxy regular 127.0.0.1:48081 を1回限りで登録し、48082に変更後、取り消した。登録件数は1→1→0。待受開始・OS設定変更なし。
+- 管理画面と保存データで追加、旧対象の取消し、新対象の追加、最終取消しの順序を照合。同一承認ID、期限、単発指定を4件で保持。編集の2件は同時刻。
+- SecurityPolicyTestsの該当5件成功。範囲・期限と再利用、置換・取消し、編集、別エンジンでの単発再使用拒否、Allow/Ask/Deny監査を確認。実際の全操作経路からの呼出しはG25・G27に残る。
