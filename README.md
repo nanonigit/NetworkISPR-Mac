@@ -60,6 +60,8 @@ The development build passed **202 unit tests** and the `.app` bundle builds loc
 - Personal builds require no Apple Developer Program membership, Developer ID certificate, private key or notarization. The privileged helper and protected XPC policy service are unavailable in this build. See the personal database instructions below.
 
 **Experimental personal protection** — `bash Scripts/build-app.sh --personal-protected` produces a separate hardened bundle and three pinned code hashes. Administrator installation and macOS helper approval are separate steps. See [installation and limitations](Docs/HELPER_TRUST.md). Setup checks policy before opening System Settings or reading USB IPv4, Wi-Fi AP and bridge status. Verify DHCP and NAT from a downstream device.
+
+**Capture one device.** In Packet Capture, choose the downstream interface and enter the device’s current IPv4 address. Leaving it blank includes all devices. A specified address limits libpcap to IPv4 traffic to or from that address. Verify the lease before capture. An address can be reassigned. Update the helper together with the app.
 - Protected policy recovery preserves settings with a newer schema version. Open them with a compatible helper.
 - `BLK-02`: End-to-end live hardware verification (`Authorized test device → Mac Wi-Fi AP → iPhone USB`, IPv6 bypass & DoH/DoT checks) is pending.
 - `BLK-04`: Local `mitmdump` smoke tests cover HTTP/Rewrite, HTTPS decryption, WebSocket capture, and CA generation. Testing HTTPS/WebSocket from an authorized device through the Mac Wi-Fi AP remains.

@@ -52,7 +52,7 @@ public actor HelperCapturePipeline {
         await engine?.setStorageLimitMode(mode)
     }
 
-    func start(interface: String, directory: URL, authorized: Bool) async throws {
+    func start(interface: String, directory: URL, authorized: Bool, clientIPv4: String? = nil) async throws {
         guard authorized else { throw HelperCaptureError.permissionRequired }
         guard generation == nil else { throw HelperClientError.busy }
         guard !interface.isEmpty, interface.utf8.count < Int(IFNAMSIZ), if_nametoindex(interface) != 0 else {
@@ -72,7 +72,7 @@ public actor HelperCapturePipeline {
             if opening === completed { opening = nil }
         }
         do {
-            try await connected.start(interface: interface, authorized: true)
+            try await connected.start(interface: interface, authorized: true, clientIPv4: clientIPv4)
             let first = try await connected.next()
             try Task.checkCancellation()
             guard generation == token else { throw HelperClientError.connectionClosed }

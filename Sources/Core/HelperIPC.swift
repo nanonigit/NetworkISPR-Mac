@@ -13,8 +13,10 @@ public struct HelperCaptureRequest: Codable, Sendable {
     public let action: Action
     public let interface: String?
     public let authorized: Bool?
+    public let clientIPv4: String?
 
-    public init(action: Action, interface: String? = nil, authorized: Bool? = nil) {
+    public init(action: Action, interface: String? = nil, authorized: Bool? = nil, clientIPv4: String? = nil) {
+        self.clientIPv4 = clientIPv4
         self.action = action
         self.interface = interface
         self.authorized = authorized
@@ -26,7 +28,12 @@ public struct HelperCaptureRequest: Codable, Sendable {
             throw HelperIPCError.invalidRequest
         }
         let request = try JSONDecoder().decode(Self.self, from: data)
-        let expected: Set<String> = request.action == .start ? ["action", "interface", "authorized"] : ["action"]
+        var expected: Set<String> = request.action == .start ? ["action", "interface", "authorized"] : ["action"]
+        if let address = request.clientIPv4 {
+            guard request.action == .start else { throw HelperIPCError.invalidRequest }
+            try CaptureClientFilter.validate(address)
+            expected.insert("clientIPv4")
+        }
         guard Set(object.keys) == expected else { throw HelperIPCError.invalidRequest }
         if request.action == .start {
             guard let name = request.interface, !name.isEmpty, name.utf8.count < 16,
@@ -83,7 +90,7 @@ public actor HelperConnectionSession {
         case .start:
             // decode guarantees these fields, but keep the privileged call fail-closed if the contract changes.
             guard let name = request.interface, let authorized = request.authorized else { throw HelperIPCError.invalidRequest }
-            try await broker.start(owner: owner, interface: name, authorized: authorized)
+            try await broker.start(owner: owner, interface: name, authorized: authorized, clientIPv4: request.clientIPv4)
             response = HelperCaptureReply()
         case .next: response = try await HelperCaptureReply(batch: broker.next(owner: owner))
         case .stop:

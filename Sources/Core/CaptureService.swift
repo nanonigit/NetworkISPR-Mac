@@ -29,7 +29,7 @@ public enum HelperRegistrationStatus: Sendable {
 }
 
 protocol CaptureBackend: Sendable {
-    func start(interface: String, directory: URL, authorized: Bool) async throws
+    func start(interface: String, directory: URL, authorized: Bool, clientIPv4: String?) async throws
     func stop() async throws
     func status() async -> CaptureStatus
     func setStorageLimitMode(_ mode: PCAPStorageLimitMode) async
@@ -64,7 +64,7 @@ public actor CaptureService {
 
     init(local: any CaptureBackend, helper: any CaptureBackend,
          registration: @escaping @Sendable () -> HelperRegistrationStatus,
-         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)) {
+         securityPolicy: SecurityPolicyEngine) {
         self.local = local
         self.helper = helper
         self.active = local
@@ -77,7 +77,7 @@ public actor CaptureService {
         await helper.setStorageLimitMode(mode)
     }
 
-    public func start(interface: String, directory: URL, authorized: Bool) async throws {
+    public func start(interface: String, directory: URL, authorized: Bool, clientIPv4: String? = nil) async throws {
         try Task.checkCancellation()
         guard authorized else { throw HelperCaptureError.permissionRequired }
         guard !starting, pendingStop == nil else { throw HelperClientError.busy }
@@ -88,6 +88,7 @@ public actor CaptureService {
         guard !(await active.status()).isRunning else { throw HelperClientError.busy }
         guard generation == token else { throw CancellationError() }
         try Task.checkCancellation()
+        if let clientIPv4 { try CaptureClientFilter.validate(clientIPv4) }
         let usesHelper = registration() == .enabled
         var requirements = [
             SecurityPolicyRequirement(.selectNetworkInterface, scope: interface),
@@ -102,7 +103,7 @@ public actor CaptureService {
         try Task.checkCancellation()
         let chosen = usesHelper ? helper : local
         active = chosen
-        let operation = Task { try await chosen.start(interface: interface, directory: directory, authorized: true) }
+        let operation = Task { try await chosen.start(interface: interface, directory: directory, authorized: true, clientIPv4: clientIPv4) }
         pendingStart = operation
         do {
             try await withTaskCancellationHandler {

@@ -17,7 +17,7 @@ private actor RoutingBackend: CaptureBackend {
     init(failure: Bool = false, gate: HelperRPCReply? = nil, entered: XCTestExpectation? = nil, finishAfterStop: Bool = false) {
         self.failure = failure; self.gate = gate; self.entered = entered; self.finishAfterStop = finishAfterStop
     }
-    func start(interface: String, directory: URL, authorized: Bool) async throws {
+    func start(interface: String, directory: URL, authorized: Bool, clientIPv4: String?) async throws {
         starts += 1
         entered?.fulfill()
         if failure { throw HelperClientError.invalidReply }
@@ -37,7 +37,8 @@ final class CaptureServiceTests: XCTestCase {
     func testLateStartCompletionCannotReopenCaptureAfterStop() async throws {
         let entered = expectation(description: "slow local start")
         let backend = RoutingBackend(gate: HelperRPCReply(), entered: entered, finishAfterStop: true)
-        let service = CaptureService(local: backend, helper: RoutingBackend(), registration: { .notRegistered })
+        let service = CaptureService(local: backend, helper: RoutingBackend(), registration: { .notRegistered },
+                                     securityPolicy: SecurityPolicyEngine(fileURL: nil))
         let destination = directory
         let start = Task { try await service.start(interface: "lo0", directory: destination, authorized: true) }
         await fulfillment(of: [entered], timeout: 2)
@@ -50,7 +51,8 @@ final class CaptureServiceTests: XCTestCase {
         let entered = expectation(description: "cancelled local start")
         let gate = HelperRPCReply()
         let backend = RoutingBackend(gate: gate, entered: entered)
-        let service = CaptureService(local: backend, helper: RoutingBackend(), registration: { .notRegistered })
+        let service = CaptureService(local: backend, helper: RoutingBackend(), registration: { .notRegistered },
+                                     securityPolicy: SecurityPolicyEngine(fileURL: nil))
         let destination = directory
         let start = Task { try await service.start(interface: "lo0", directory: destination, authorized: true) }
         await fulfillment(of: [entered], timeout: 2)
@@ -63,7 +65,8 @@ final class CaptureServiceTests: XCTestCase {
     func testUnregisteredUnapprovedAndMissingHelpersUseCurrentUserCapture() async throws {
         for registration in [HelperRegistrationStatus.notRegistered, .requiresApproval, .notFound, .unknown] {
             let local = RoutingBackend(), helper = RoutingBackend()
-            let service = CaptureService(local: local, helper: helper, registration: { registration })
+            let service = CaptureService(local: local, helper: helper, registration: { registration },
+                                     securityPolicy: SecurityPolicyEngine(fileURL: nil))
             try await service.start(interface: "lo0", directory: directory, authorized: true)
             let localStarts = await local.starts, helperStarts = await helper.starts
             XCTAssertEqual(localStarts, 1); XCTAssertEqual(helperStarts, 0)
@@ -138,7 +141,8 @@ final class CaptureServiceTests: XCTestCase {
     }
     func testNoPermissionContactsNeitherBackend() async {
         let local = RoutingBackend(), helper = RoutingBackend()
-        let service = CaptureService(local: local, helper: helper, registration: { .enabled })
+        let service = CaptureService(local: local, helper: helper, registration: { .enabled },
+                                     securityPolicy: SecurityPolicyEngine(fileURL: nil))
         do { try await service.start(interface: "lo0", directory: directory, authorized: false); XCTFail() } catch {}
         let localStarts = await local.starts, helperStarts = await helper.starts
         XCTAssertEqual(localStarts, 0); XCTAssertEqual(helperStarts, 0)
@@ -238,7 +242,8 @@ final class CaptureServiceTests: XCTestCase {
 
     func testStorageLimitModeIsSentToBothCaptureBackends() async {
         let local = RoutingBackend(), helper = RoutingBackend()
-        let service = CaptureService(local: local, helper: helper, registration: { .notRegistered })
+        let service = CaptureService(local: local, helper: helper, registration: { .notRegistered },
+                                     securityPolicy: SecurityPolicyEngine(fileURL: nil))
 
         await service.setStorageLimitMode(.ringBufferOverwrite)
 

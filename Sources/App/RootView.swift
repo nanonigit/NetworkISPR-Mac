@@ -150,6 +150,9 @@ struct DashboardView: View {
                                 }
                             }.disabled(model.capture.isRunning || model.isBusy)
                                 .onChange(of: model.selectedInterface) { model.authorized = false }
+                            TextField("Client IPv4 (blank for all devices)", text: $model.captureClientIPv4)
+                                .disabled(model.capture.isRunning || model.isBusy)
+                                .onChange(of: model.captureClientIPv4) { model.authorized = false }
                             Toggle("選択した回線の対象機器を管理しているか、検証許可を得ています", isOn: $model.authorized)
                                 .disabled(model.capture.isRunning || model.isBusy)
                             Picker("256 MiB保存上限の動作", selection: $model.pcapLimitMode) {

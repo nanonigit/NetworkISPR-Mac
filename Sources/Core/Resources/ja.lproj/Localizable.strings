@@ -510,3 +510,6 @@
 "USB IPv4 method" = "USBのIPv4設定方式";
 "Active bridge candidates" = "稼働中のブリッジ候補";
 "Verify the installed app, MCP and helper against the administrator’s pinned build." = "管理者が固定したビルドと、設置済みのアプリ・MCP・ヘルパーが一致するか確認してください。";
+"Client IPv4 (blank for all devices)" = "対象端末のIPv4（空欄で全端末）";
+"Enter a valid client IPv4 address." = "対象端末のIPv4アドレスを正しく入力してください。";
+"Cannot apply the client capture filter." = "対象端末の取得フィルタを適用できません。";

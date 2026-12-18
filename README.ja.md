@@ -60,6 +60,8 @@ Core APIでのライブ取得には `CaptureService.start(interface:directory:au
 - 個人版にはApple Developer Programへの加入、Developer ID証明書・秘密鍵、公証は不要です。特権ヘルパーと保護版XPCは個人版では利用できません。暗号化DBについては下記の個人版手順を参照してください。
 
 **個人保護版（試験中）** は `bash Scripts/build-app.sh --personal-protected` で別のアプリと3つの署名ハッシュを生成します。管理者による設置とmacOSでのヘルパー承認が別途必要です。[設置と制約](Docs/HELPER_TRUST.md)を参照してください。初回セットアップでシステム設定を開く操作とUSBのIPv4方式・Wi-Fi AP・ブリッジの確認にポリシーを適用します。DHCP配布とNATは子機で確認してください。
+
+**1台に限定する場合**は「パケット取得」で子機側の回線を選び、現在の子機IPv4を入力します。空欄は全端末が対象です。指定時はそのIPv4を送信元または宛先とする通信だけを取得します。アドレスは再割り当てされるため、取得前に確認してください。アプリとヘルパーは一緒に更新してください。
 - 保護版のポリシー復旧は、ヘルパーより新しい形式の設定を上書きしません。その形式に対応した版で開いてください。
 - `BLK-02`: 対象端末 → Mac Wi-Fi AP → iPhone USB の実機E2E疎通（IPv6プロキシバイパス・DoH/DoT検知含む）は未検証。
 - `BLK-04`: `mitmdump` のローカル試験でHTTP/Rewrite、HTTPS復号、WebSocket取得、CA生成を確認済み。MacのWi-Fi APを通した許可端末のHTTPS/WebSocket実疎通が残件。

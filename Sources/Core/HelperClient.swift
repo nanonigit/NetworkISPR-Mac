@@ -23,11 +23,11 @@ public actor HelperCaptureClient {
         HelperCaptureClient(transport: NativeHelperRPC(trust: try HelperTrustConfiguration.currentApp()))
     }
 
-    func start(interface: String, authorized: Bool) async throws {
+    func start(interface: String, authorized: Bool, clientIPv4: String? = nil) async throws {
         guard authorized else { throw HelperCaptureError.permissionRequired }
         guard !closed else { throw HelperClientError.connectionClosed }
         guard !running else { throw HelperClientError.busy }
-        let reply = try await request(HelperCaptureRequest(action: .start, interface: interface, authorized: true))
+        let reply = try await request(HelperCaptureRequest(action: .start, interface: interface, authorized: true, clientIPv4: clientIPv4))
         guard reply.batch == nil else { close(); throw HelperClientError.invalidReply }
         running = true
     }

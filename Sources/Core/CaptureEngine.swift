@@ -68,7 +68,7 @@ public actor CaptureEngine {
 
     public func status() -> CaptureStatus { value }
 
-    func start(interface: String, directory: URL, authorized: Bool) throws {
+    func start(interface: String, directory: URL, authorized: Bool, clientIPv4: String? = nil) throws {
         guard authorized else { throw CaptureFileError.invalid("管理権限または検証許可のある対象であることを確認してください。") }
         guard source == nil else { throw CaptureFileError.invalid("キャプチャは実行中です。先に停止してください。") }
         guard !interface.isEmpty, interface.utf8.count < Int(IFNAMSIZ), if_nametoindex(interface) != 0 else {
@@ -79,6 +79,7 @@ public actor CaptureEngine {
         }
         let opened = try sourceFactory(interface)
         do {
+            if let clientIPv4 { try opened.restrictToClient(clientIPv4) }
             let session = directory.appendingPathComponent("Capture-" + UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: session, withIntermediateDirectories: true,
                                                    attributes: [.posixPermissions: 0o700])

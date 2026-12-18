@@ -510,3 +510,6 @@
 "USB IPv4 method" = "USB IPv4 method";
 "Active bridge candidates" = "Active bridge candidates";
 "Verify the installed app, MCP and helper against the administrator’s pinned build." = "Verify the installed app, MCP and helper against the administrator’s pinned build.";
+"Client IPv4 (blank for all devices)" = "Client IPv4 (blank for all devices)";
+"Enter a valid client IPv4 address." = "Enter a valid client IPv4 address.";
+"Cannot apply the client capture filter." = "Cannot apply the client capture filter.";

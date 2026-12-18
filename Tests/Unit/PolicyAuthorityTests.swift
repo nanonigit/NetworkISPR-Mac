@@ -276,3 +276,34 @@ extension PolicyAuthorityTests {
         XCTAssertThrowsError(try read(client: valid, server: invalid))
     }
 }
+
+extension PolicyAuthorityTests {
+    func testInstalledPolicyRejectsUnpinnedTestProcess() throws {
+        guard ProcessInfo.processInfo.environment["NETWORKISPR_TEST_INSTALLED_POLICY"] == "1" else {
+            throw XCTSkip("Requires the registered personal helper and a verified positive control")
+        }
+        // A stopped service must not count as a successful rejection.
+        let bundle = URL(fileURLWithPath: "/Library/Application Support/NetworkISPR-Protected")
+            .appendingPathComponent("NetworkISPR Mac.app/Contents/Helpers/NetworkISPRMCP.app")
+        try HelperTrustConfiguration(pins: .installed()).verifyMCP(at: bundle)
+        func checkTrustedClient() throws {
+            let process = Process()
+            process.executableURL = bundle.appendingPathComponent("Contents/MacOS/NetworkISPRMCP")
+            process.arguments = ["--mcp-audit-retention"]
+            process.standardOutput = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, 0)
+        }
+        try checkTrustedClient()
+        // An invalid revision
+        // ensures the commit cannot modify protected state even if peer checks regress.
+        let data = try JSONEncoder().encode(SecurityPolicySnapshot())
+        for request in [PolicyEnvelope(command: .read),
+                        PolicyEnvelope(command: .commit, revision: Data(), payload: data)] {
+            let connection = NSXPCConnection(machServiceName: PolicyListener.service, options: .privileged)
+            XCTAssertThrowsError(try SignedPolicyChannel.exchange(request, over: connection))
+        }
+        try checkTrustedClient()
+    }
+}

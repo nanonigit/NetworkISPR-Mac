@@ -148,3 +148,18 @@ final class HelperCaptureTests: XCTestCase {
         do { _ = try await broker.next(owner: owner); XCTFail() } catch {}
     }
 }
+
+extension HelperCaptureTests {
+    func testScopedRequestNeverFallsBackToUnfilteredSource() async throws {
+        let source = BrokerSource([frame(10)])
+        let session = HelperConnectionSession(broker: HelperCaptureBroker(sourceFactory: { _ in source }))
+        let request = HelperCaptureRequest(action: .start, interface: "lo0", authorized: true, clientIPv4: "192.0.2.1")
+        do {
+            _ = try await session.handle(JSONEncoder().encode(request))
+            XCTFail("An unsupported filter must abort capture")
+        } catch CaptureFileError.invalid { }
+        XCTAssertEqual(source.closes, 1)
+        XCTAssertEqual(source.frames.count, 1)
+        await session.close()
+    }
+}

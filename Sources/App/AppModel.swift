@@ -88,6 +88,7 @@ final class AppModel {
     var helperRegistrationStatus: HelperRegistrationStatus?
     var rows: [PacketRow] = []
     var selectedInterface = ""
+    var captureClientIPv4 = ""
     var mode: OperatingMode = .capture
     var pcapLimitMode: PCAPStorageLimitMode = .stopAtLimit
     var authorized = false
@@ -966,7 +967,8 @@ final class AppModel {
         defer { isBusy = false }
         do {
             await engine.setStorageLimitMode(pcapLimitMode)
-            try await engine.start(interface: selectedInterface, directory: saveDirectory, authorized: authorized)
+            try await engine.start(interface: selectedInterface, directory: saveDirectory, authorized: authorized,
+                                   clientIPv4: captureClientIPv4.isEmpty ? nil : captureClientIPv4)
             importedFile = nil
             importHasMore = false
             lastPreviewNumber = nil

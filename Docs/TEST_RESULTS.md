@@ -630,3 +630,15 @@ The native audit controls and bundled MCP shared a seven-day retention setting. 
 2026-12-18 B8 — 共有用Wi-Fi設定後に利用者が子機の接続成功を報告。Mac側で既定経路en5、bridge100稼働とap1所属、動的ARPエントリを再確認。ARP件数から端末数・DHCP配布・NAT成功は判定しない。子機の自動IP取得と別回線を使わないHTTPS表示は確認待ち。
 
 2026-12-18 B8 — 子機で https://example.com 表示成功の利用者報告。同時期のMacは既定経路en5、bridge100にap1所属。別回線の無効化やDHCP・DNS・NAT単独の証明は未取得。個人保護版はlaunchd経由でUID 0のヘルパー起動を確認。初期化前のMCP読取は終了1。分離ホームのSecure初期値（承認・監査0、既定バイト列のSHA256一致）を管理者認証後にXPC保存・読戻し成功。別プロセスの同梱MCPは保持設定offを取得。旧版MCPは終了1（拒否箇所は未特定）。保護ディレクトリは通常ユーザー読書き不可。通常JSONは試験前後でSHA256一致。
+
+### 2026-12-18 B8 個人保護版と対象端末の検証
+
+- macOS 27.3 arm64。個人保護版の初版を退避、修正版4707c86を設置。起動・再起動後のSecure表示、OS登録有効、前回のUSB判定3件の保持を確認。G01のビルド・導入・起動・更新を満たす。G19の復旧手順再現は別途必要。
+- 同一UIDの未許可テストプロセスから実サービスへの読取と変更要求を拒否。OSログで署名要件による拒否2件を確認。無効なリビジョンで変更事故を防止。前後に許可済みMCPの読取も成功。非管理者アカウントでの操作試験とは区別する。
+- USB en5 → Mac bridge100（ap1）→ 子機。子機のIPv4自動設定と割当を本人確認。子機VPN解除、モバイル通信オフでHTTP・HTTPS表示、OS取得停止後のHTTPS再表示を本人確認。既定経路はen5、共有継続。Gateway OnlyのSecure判定は検証用データ生成Deny、回線選択Allow、隔離Ask。許可時の再試験は未実施。
+- OSのtcpdumpで対象IPとMACに限定し先頭42バイトを200件取得。対象外0件、TCP/80が2件、TCP/443が27件、UDP/443が171件、53番は0件。DNS方式、DHCP交換、NAT変換、アプリのライブ取得は未確認。PCAPと端末識別情報はGit対象外。
+- 実PCAPをCaptureServiceとCaptureEngineで再生、停止して再読込。200件のデータ、元長、時刻を照合。NETWORKISPR_CLIENT_PCAPとNETWORKISPR_CLIENT_IPV4を指定する任意試験。実XPC拒否試験はNETWORKISPR_TEST_INSTALLED_POLICY=1で有効。
+- 対象IPv4の入力、IPC検証、双方向のlibpcapフィルタを追加。合成PCAP・IPC・日英辞書3件と、実PCAP再生を含む取得経路46件が合格。非対応の取得元では読み出す前に閉じる。再開時はUSB未接続のためMacのネットワーク設定は変更せず。
+- 回帰試験時に内部用CaptureService初期化子の既定値が通常版JSONを参照し、監査判定18件を追加、上限512件の古い18件が押し出された。内部用初期化子のポリシー指定を必須化し、該当試験はメモリ内保存に修正。分離ホームでCaptureServiceTests 11件合格、通常版ハッシュ不変。試験後のファイルを別途退避し、Time Machineから試験直前のSHA256と一致する版を復元。設定・承認の意味上の差分なし、残り494件の一致を事前確認。復元後512件とファイル全体のSHA256一致を確認。
+- Test isolation incident. The injected capture backend inherited the normal policy path and displaced 18 audit entries. Explicit in-memory policies now isolate the tests. All 11 affected tests passed. The restored policy matches the pre-test SHA256.
+- 修正後の個人保護版は別の保存先でビルドし、署名検査と役割別ピン試験に合格。設置版の更新は未実施。

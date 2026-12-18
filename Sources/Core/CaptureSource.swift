@@ -1,5 +1,17 @@
 import Foundation
 import CPcap
+import Darwin
+
+enum CaptureClientFilter {
+    static func validate(_ address: String) throws {
+        var value = in_addr()
+        guard (7...15).contains(address.utf8.count),
+              address.utf8.allSatisfy({ $0 == 46 || (48...57).contains($0) }),
+              inet_pton(AF_INET, address, &value) == 1 else {
+            throw CaptureFileError.invalid("Enter a valid client IPv4 address.")
+        }
+    }
+}
 
 struct CaptureFrame: Sendable {
     let timestamp: Date
@@ -16,9 +28,16 @@ struct CaptureStatistics: Sendable {
 protocol CaptureSource: AnyObject {
     var linkType: Int32 { get }
     var warning: String? { get }
+    func restrictToClient(_ address: String) throws
     func next() throws -> CaptureFrame?
     func statistics() throws -> CaptureStatistics
     func close()
+}
+
+extension CaptureSource {
+    func restrictToClient(_ address: String) throws {
+        throw CaptureFileError.invalid("Cannot apply the client capture filter.")
+    }
 }
 
 /// The file boundary is separate so disk-full and flush failures can be injected without raw capture.
@@ -72,6 +91,18 @@ final class PcapCaptureSource: CaptureSource {
         handle = opened
         linkType = detectedLink
         self.warning = warning
+    }
+
+    func restrictToClient(_ address: String) throws {
+        try CaptureClientFilter.validate(address)
+        var program = bpf_program()
+        guard let handle, pcap_compile(handle, &program, "ip host \(address)", 1, UInt32.max) == 0 else {
+            throw CaptureFileError.invalid("Cannot apply the client capture filter.")
+        }
+        defer { pcap_freecode(&program) }
+        guard pcap_setfilter(handle, &program) == 0 else {
+            throw CaptureFileError.invalid("Cannot apply the client capture filter.")
+        }
     }
 
     func next() throws -> CaptureFrame? {
