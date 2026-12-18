@@ -343,20 +343,23 @@ public actor AIClient {
     private func authorizeCompletion(_ operation: SecurityOperation, scope: String, localEndpoint: Bool,
                                      explicitlyApproved: Bool, approvalID: String?) async throws {
         try Task.checkCancellation()
-        do {
-            try await securityPolicy.require(
-                operation,
-                scope: scope,
-                now: Date(),
-                operationApproved: explicitlyApproved,
-                approvalID: approvalID
-            )
-        } catch SecurityPolicyError.approvalRequired {
-            if !localEndpoint && !explicitlyApproved {
-                throw AIProviderError.approvalRequired
-            }
-            throw SecurityPolicyError.approvalRequired(operation: operation, scope: scope)
+        if localEndpoint {
+            try await securityPolicy.require(operation, scope: scope, now: Date(),
+                                             operationApproved: explicitlyApproved, approvalID: approvalID)
+            return
         }
+        do {
+            try await authorizeRemoteAI(host: scope, approvalID: explicitlyApproved ? approvalID : nil)
+        } catch SecurityPolicyError.approvalRequired(.cloudAITransmission, _) {
+            throw AIProviderError.approvalRequired
+        }
+    }
+
+    private func authorizeRemoteAI(host: String, approvalID: String?) async throws {
+        try await securityPolicy.requireAll([
+            SecurityPolicyRequirement(.cloudAITransmission, scope: host),
+            SecurityPolicyRequirement(.networkIsolation, scope: "AI \(host)")
+        ], explicitCloudApprovalID: approvalID)
     }
 
     private static func retryDelay(for response: HTTPExecutionResponse) -> Duration? {
@@ -371,8 +374,12 @@ public actor AIClient {
 
     public func listLocalModels(config: AIProviderConfig) async throws -> [String] {
         guard config.kind.isLocal else { return [] }
-        let (operation, scope, _) = policyTarget(config)
-        try await securityPolicy.require(operation, scope: scope)
+        let (operation, scope, localEndpoint) = policyTarget(config)
+        if localEndpoint {
+            try await securityPolicy.require(operation, scope: scope)
+        } else {
+            try await authorizeRemoteAI(host: scope, approvalID: nil)
+        }
         let base = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let urlString: String
         switch config.kind {

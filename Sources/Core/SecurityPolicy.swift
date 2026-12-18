@@ -719,7 +719,8 @@ public actor SecurityPolicyEngine {
     }
 
     /// Evaluates prerequisites as one unit so a failed start does not consume only part of a one-shot approval set.
-    func requireAll(_ requirements: [SecurityPolicyRequirement], now: Date = Date()) throws {
+    func requireAll(_ requirements: [SecurityPolicyRequirement], now: Date = Date(),
+                    explicitCloudApprovalID: String? = nil) throws {
         var normalized: [(requirement: SecurityPolicyRequirement, scope: String)] = []
         var scopeByOperation: [SecurityOperation: String] = [:]
         for requirement in requirements {
@@ -781,6 +782,8 @@ public actor SecurityPolicyEngine {
                     case .ask:
                         if let approval {
                             decision = .allowedByApproval(approvalID: approval.id)
+                        } else if operation == .cloudAITransmission, let explicitCloudApprovalID {
+                            decision = .allowedByApproval(approvalID: explicitCloudApprovalID)
                         } else {
                             decision = .approvalRequired
                         }

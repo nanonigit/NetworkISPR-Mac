@@ -107,6 +107,38 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertFalse(newEvaluation.candidates.contains { $0.kind == .newDestinationHost })
     }
 
+    func testRemoteAIIsolationGatesModelDiscoveryAndRetries() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        let secrets = InMemorySecretStore()
+        try secrets.save(secret: UUID().uuidString, account: AIProviderKind.ollama.rawValue)
+        let transport = ScriptedAITransport { _ in
+            try await policy.setDisposition(.deny, for: .networkIsolation, in: .secure)
+            return HTTPExecutionResponse(statusCode: 503, headers: [HTTPHeader(name: "Retry-After", value: "0")],
+                                         body: Data(), durationMs: 0)
+        }
+        let client = AIClient(transport: transport, secretStore: secrets, securityPolicy: policy)
+        let config = AIProviderConfig(kind: .ollama, baseURL: "https://ai.test", explicitSendApproved: true)
+        let scope = "AI ai.test"
+        do {
+            _ = try await client.complete(systemPrompt: "", userPrompt: "fixture", config: config)
+            XCTFail("Cloud consent must not override isolation")
+        } catch SecurityPolicyError.approvalRequired(operation: .networkIsolation, scope: scope) {}
+        let before = await transport.count
+        XCTAssertEqual(before, 0)
+        try await policy.setDisposition(.allow, for: .networkIsolation, in: .secure)
+        do {
+            _ = try await client.complete(systemPrompt: "", userPrompt: "fixture", config: config)
+            XCTFail("A revoked endpoint must not receive retries")
+        } catch SecurityPolicyError.operationDenied(operation: .networkIsolation, scope: scope) {}
+        try await policy.setDisposition(.allow, for: .cloudAITransmission, in: .secure)
+        do {
+            _ = try await client.listLocalModels(config: config)
+            XCTFail("Remote model discovery must respect isolation")
+        } catch SecurityPolicyError.operationDenied(operation: .networkIsolation, scope: scope) {}
+        let after = await transport.count
+        XCTAssertEqual(after, 1)
+    }
+
     func testCloudAIRequiresExplicitApprovalAndMasksSecrets() async throws {
         let secrets = InMemorySecretStore()
         try secrets.save(secret: "sk-test-key", account: AIProviderKind.openAI.rawValue)
@@ -115,6 +147,8 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         let transport = MockAITransport(responseBody: openAIResponse)
         let securityPolicy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
         let client = AIClient(transport: transport, secretStore: secrets, securityPolicy: securityPolicy)
+
+        try await securityPolicy.setDisposition(.allow, for: .networkIsolation, in: .secure)
 
         // 1. Unapproved cloud send must fail
         let unapproved = AIProviderConfig(kind: .openAI, explicitSendApproved: false)

@@ -594,3 +594,9 @@ The isolated personal app saved and selected an encrypted copy through the nativ
 隔離Denyで存在しない試験回線の検証まで進むことを再現。共通の一括判定へ隔離を追加し、Denyと未承認Askで回線検出前に停止、他の単発承認を維持。承認後は回線検証に進み、対応する単発承認を消費。日英カタログを含む関連5件成功。個人版ビルドとローカル署名検証成功。外部通信、OS設定変更、iPhone実機疎通は行っていない。
 
 USB probe isolation now runs before interface discovery. Five focused checks passed with a synthetic interface. This does not verify system-wide isolation or live tethering.
+
+### B8 外部AIのネットワーク隔離
+
+合成応答で隔離Askが送信を止めなかったことを再現。共通判定に送信同意をクラウドAI操作だけに適用する処理を追加。修正後は未承認の隔離Askで送信0回、Allow後の503応答時に隔離Denyへ変更すると再試行と外部モデル一覧取得を拒否（合計1回）。ローカルOllama、偽ループバック名、マスキング、再試行、USB一括判定を含む6件と日英カタログ1件成功。個人版ビルド・署名検証成功。実クラウド送信なし。
+
+Synthetic AI transport tests verified that cloud consent cannot override isolation. Changing isolation to Deny after the first response stopped retries and remote model discovery. No external provider received data.
