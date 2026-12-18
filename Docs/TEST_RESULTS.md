@@ -582,3 +582,9 @@ Audit changes now preserve one-time grants on authentication failure and recheck
 
 - 601701bの分離試験で、同梱MCPが暗号化した合成1件を別プロセスの試験用アプリで復号。macOSで利用者が許可後、本文バイト一致・終了0。サービス名とDBの鍵IDで試験鍵のみ削除し、検索で不在を確認。通常画面からの選択、逆方向は未検証。
 - 外部Swiftコードの型検査でCaptureEngine、HelperCapturePipeline、HelperCaptureClient、HelperCaptureBrokerのstartとHelperConnectionSession.handleが変更前は直接呼べた。変更後は5件とも非公開で拒否、CaptureService.startは成功。CaptureServiceTests 11件成功、個人版ビルド・ローカル署名検証成功。ヘルパー導入や実機取得は未実施。
+
+### BLK-05 個人版の暗号化DB共有・逆方向（2026-12-18）
+
+a84507dから試験用の保存先とアプリ識別子を分離。通常のログインキーチェーンと日本語の管理画面を使用。試験用Testing設定でDB選択・出力・MCP読出しを許可。合成HTTPフロー1件を暗号化コピーし、管理者認証後に次回起動先を保存。別プロセスの同梱MCPをDB上書きなしで起動し、stdioの初期化とget_flow_bodyで元のリクエスト本文16バイトとの一致を確認。コピー本体に平文なし。試験版を終了・再起動し、HTTPフロー画面のPOST test.local 1件と開いている暗号化DBのパスを確認。終了後に当該試験鍵のみ削除し不在を確認。実運用データ移行・保護版XPCは対象外。
+
+The isolated personal app saved and selected an encrypted copy through the native UI. Bundled MCP returned the exact synthetic request body over stdio. After relaunch, the app showed the single flow and held the selected encrypted database open. The test key was removed.
