@@ -71,8 +71,8 @@ public struct ProxyCAManager: Sendable {
     }
 
     public static func defaultConfigDirectory() -> URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("NetworkISPR Mac/mitmproxy", isDirectory: true)
+        RuntimeStorage.root
+            .appendingPathComponent("mitmproxy", isDirectory: true)
     }
 
     public var certificatePEMURL: URL {

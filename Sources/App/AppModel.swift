@@ -893,8 +893,8 @@ final class AppModel {
     }
 
     var saveDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("NetworkISPR Mac/Captures", isDirectory: true)
+        RuntimeStorage.root
+            .appendingPathComponent("Captures", isDirectory: true)
     }
 
     func refresh() async {

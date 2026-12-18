@@ -471,8 +471,8 @@ public actor SecurityPolicyEngine {
     private var policyFileWasPresent: Bool
 
     public static var defaultFileURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("NetworkISPR Mac/Security/policy.json")
+        RuntimeStorage.root
+            .appendingPathComponent("Security/policy.json")
     }
 
     public init(fileURL: URL?) {

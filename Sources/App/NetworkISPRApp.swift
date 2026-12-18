@@ -5,9 +5,11 @@ import NetworkISPRCore
 @main
 struct NetworkISPRApp: App {
     @NSApplicationDelegateAdaptor(ApplicationDelegate.self) private var delegate
-    @State private var model = AppModel.shared
+    @State private var model: AppModel
 
     init() {
+        RuntimeStorage.preflight()
+        _model = State(initialValue: AppModel.shared)
         let arguments = Array(CommandLine.arguments.dropFirst())
         if arguments.first?.hasPrefix("--policy-") == true {
             do {

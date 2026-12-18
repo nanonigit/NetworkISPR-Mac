@@ -642,3 +642,10 @@ The native audit controls and bundled MCP shared a seven-day retention setting. 
 - 回帰試験時に内部用CaptureService初期化子の既定値が通常版JSONを参照し、監査判定18件を追加、上限512件の古い18件が押し出された。内部用初期化子のポリシー指定を必須化し、該当試験はメモリ内保存に修正。分離ホームでCaptureServiceTests 11件合格、通常版ハッシュ不変。試験後のファイルを別途退避し、Time Machineから試験直前のSHA256と一致する版を復元。設定・承認の意味上の差分なし、残り494件の一致を事前確認。復元後512件とファイル全体のSHA256一致を確認。
 - Test isolation incident. The injected capture backend inherited the normal policy path and displaced 18 audit entries. Explicit in-memory policies now isolate the tests. All 11 affected tests passed. The restored policy matches the pre-test SHA256.
 - 修正後の個人保護版は別の保存先でビルドし、署名検査と役割別ピン試験に合格。設置版の更新は未実施。
+
+### 2026-12-18 B8 個人保護版と検証データ分離
+
+- 設置済み個人保護版の実XPCで、管理者認証後にMCP監査の自動整理をオフから3650日へ変更。別MCP、設定画面の再表示、アプリ再起動で一致。管理画面からオフに戻し別MCPで確認。開いたままの画面では再表示が必要だった。
+- testSharedPolicyMatrixAcrossXPCClients 合格。匿名XPCで共有設定への誘導、API、MCP Server、MCP Client、AIの5経路にDeny、Ask未承認、単発承認、Allowを適用。承認IDと消費、5操作の無認証Allow変更拒否と原本一致を確認。OS設定呼出しと外部通信は代替処理。
+- testXPCRejectsUnprivilegedAndInvalidatedAuthorizationForms をnobodyで1件実行し合格。起動時に元の作業ディレクトリへのアクセス警告あり。一時領域で権限なし・失効済み認証の変更拒否を確認。testIsolatedRecoveryThroughXPCWithMacAdministrator も合格。破損させた合成設定の無認証復旧拒否、管理者認証後のCustom・Deny復元、単発承認の再発行なし、バックアップ不変を確認。両試験とも匿名XPCで、設置済みroot領域は未変更。
+- 前回の監査混入は取得試験が通常版の既定ポリシーを使用したため。明示注入に加えXCTestの既定領域も分離。VerificationStorageTests 2件、個人Keychain往復・暗号化DB選択・不正起動設定3件合格。検証ビルドのアプリとMCPで保存先を確認し、DB・Keychainグループ・監査ログ上書きの計6件は終了78。通常版Application Support配下の全ファイルの相対パスと内容のSHA-256集計は試験前後で一致。

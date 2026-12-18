@@ -307,3 +307,137 @@ extension PolicyAuthorityTests {
         try checkTrustedClient()
     }
 }
+
+extension PolicyAuthorityTests {
+    func testIsolatedRecoveryThroughXPCWithMacAdministrator() throws {
+        guard ProcessInfo.processInfo.environment["NETWORKISPR_TEST_RECOVERY_AUTH"] == "1" else {
+            throw XCTSkip("Interactive authorization in a temporary policy store")
+        }
+        var policy = SecurityPolicySnapshot(activeProfile: .custom, approvals: [grant])
+        policy.profileRules[.custom]?[.networkSharing] = .deny
+        let original = try JSONEncoder().encode(policy)
+        _ = try store.apply(.init(command: .migrate, payload: original), administrator: true)
+        let backup = root.appendingPathComponent("original.json")
+        XCTAssertEqual(try Data(contentsOf: backup), original)
+        let delegate = TestListener(store: store)
+        let listener = NSXPCListener.anonymous()
+        listener.delegate = delegate
+        listener.resume()
+        defer { listener.invalidate(); withExtendedLifetime(delegate) {} }
+        let channel = TestChannel(endpoint: listener.endpoint)
+        var changed = policy
+        changed.profileRules[.custom]?[.networkSharing] = .allow
+        let revision = Data(SHA256.hash(data: original))
+        XCTAssertThrowsError(try channel.send(.init(command: .commit, revision: revision,
+                                                   payload: JSONEncoder().encode(changed))))
+        XCTAssertEqual(try channel.send(.init(command: .read)), original)
+
+        try Data("broken".utf8).write(to: live)
+        XCTAssertThrowsError(try channel.send(.init(command: .read)))
+        XCTAssertThrowsError(try channel.send(.init(command: .recover)))
+        XCTAssertEqual(try Data(contentsOf: live), Data("broken".utf8))
+        let right = try PolicyAdminRight.acquire()
+        try withExtendedLifetime(right) {
+            _ = try channel.send(.init(command: .recover, credential: right.export()))
+        }
+        let restored = try ProtectedPolicyStore.decode(channel.send(.init(command: .read)))
+        XCTAssertEqual(restored.activeProfile, .custom)
+        XCTAssertEqual(restored.disposition(for: .networkSharing), .deny)
+        XCTAssertTrue(restored.approvals.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: backup), original)
+    }
+}
+
+private actor PolicyProbeTransport: ExternalMCPTransport, HTTPTransport {
+    private(set) var mcpCalls = 0
+    private(set) var aiCalls = 0
+    func callTool(server: ExternalMCPServerConfig, toolName: String, argumentsJSON: String) async throws -> String {
+        mcpCalls += 1
+        return "fixture"
+    }
+    func send(_ request: HTTPExecutionRequest) async throws -> HTTPExecutionResponse {
+        aiCalls += 1
+        throw CancellationError() // Stop at the transport boundary without an external request.
+    }
+}
+
+extension PolicyAuthorityTests {
+    @MainActor
+    func testSharedPolicyMatrixAcrossXPCClients() async throws {
+        let server = ExternalMCPServerConfig(name: "fixture", command: "/usr/bin/true", enabled: true,
+                                             allowedTools: ["read_symbol"], requireHumanApproval: false)
+        let delegate = TestListener(store: store)
+        let listener = NSXPCListener.anonymous()
+        listener.delegate = delegate
+        listener.resume()
+        defer { listener.invalidate(); withExtendedLifetime(delegate) {} }
+        let channel = TestChannel(endpoint: listener.endpoint)
+        func client() -> SecurityPolicyEngine {
+            SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: MacOSAdministratorAuthorizer(), channel: channel)
+        }
+        let ui = client(), api = client(), console = client(), external = client(), ai = client()
+        let transport = PolicyProbeTransport()
+        let mcp = ExternalMCPClient(governance: MCPGovernanceStore(securityPolicy: external),
+                                    transport: transport, securityPolicy: external)
+        let operations: [SecurityOperation] = [.networkSharing, .trafficAnalysis, .mcpServerAccess,
+                                                .externalMCPCall, .localLLMUse]
+        let grants = operations.map { SecurityPolicyApproval(operation: $0, scope: "*", createdAt: Date(),
+                                                            expiresAt: Date().addingTimeInterval(120), oneShot: true) }
+        var expectedCalls = 0
+        for (rule, approved) in [(SecurityDisposition.deny, false), (.ask, false), (.ask, true), (.allow, false)] {
+            var snapshot = SecurityPolicySnapshot(approvals: approved ? grants : [])
+            snapshot.profileRules[.secure]?[.networkConfiguration] = .allow
+            snapshot.profileRules[.secure]?[.authenticateAndAuthorize] = .allow
+            for operation in operations { snapshot.profileRules[.secure]?[operation] = rule }
+            let encoder = JSONEncoder()
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(snapshot)) as? [String: Any])
+            object["externalMCPServers"] = try JSONSerialization.jsonObject(with: encoder.encode([server.registration()]))
+            let bytes = try JSONSerialization.data(withJSONObject: object)
+            if rule == .deny {
+                _ = try store.apply(.init(command: .migrate, payload: bytes), administrator: true)
+            } else {
+                let current = try channel.send(.init(command: .read))
+                _ = try store.apply(.init(command: .commit, revision: Data(SHA256.hash(data: current)),
+                                          payload: bytes), administrator: true)
+            }
+            if rule == .deny {
+                let current = try channel.send(.init(command: .read))
+                for operation in operations {
+                    var forged = try JSONDecoder().decode(SecurityPolicySnapshot.self, from: current)
+                    forged.profileRules[.secure]?[operation] = .allow
+                    let request = PolicyEnvelope(command: .commit, revision: Data(SHA256.hash(data: current)),
+                                                 payload: try encoder.encode(forged))
+                    XCTAssertThrowsError(try channel.send(request))
+                    XCTAssertEqual(try channel.send(.init(command: .read)), current)
+                }
+            }
+            let allowed = rule == .allow || approved
+            if allowed { expectedCalls += 1 }
+            var opened = false
+            try? await SharingSetup.openSettings(uplink: "", policy: ui, currentSelection: { "" }) { opened = true }
+            XCTAssertEqual(opened, allowed)
+            let decision = try await api.evaluate(.trafficAnalysis, scope: "fixture")
+            let expected: SecurityPolicyDecision = approved ? .allowedByApproval(approvalID: grants[1].id)
+                : (rule == .allow ? .allowedByPolicy : (rule == .deny ? .denied : .approvalRequired))
+            XCTAssertEqual(decision, expected)
+            let request = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_flows","arguments":{}}}"#
+            let response = try await MCPServer.runConsoleRequest(
+                request, securityPolicy: console, database: { try FlowDatabase(fileURL: nil, securityPolicy: console) },
+                governance: MCPGovernanceStore(securityPolicy: console))
+            XCTAssertEqual(response?.contains("\"isError\":true"), !allowed)
+            _ = try? await mcp.callTool(server: server, toolName: "read_symbol", argumentsJSON: "{}", sessionID: "fixture")
+            _ = try? await AIClient(transport: transport, securityPolicy: ai)
+                .complete(systemPrompt: "", userPrompt: "fixture", config: AIProviderConfig())
+            let outbound = await transport.mcpCalls, completions = await transport.aiCalls
+            XCTAssertEqual(outbound, expectedCalls)
+            XCTAssertEqual(completions, expectedCalls)
+            let saved = await ui.snapshot()
+            XCTAssertTrue(saved.approvals.isEmpty)
+            for operation in operations {
+                let event = try XCTUnwrap(saved.auditEvents.last { $0.operation == operation })
+                XCTAssertEqual(event.disposition, rule)
+                XCTAssertEqual(event.approvalID, approved ? grants.first { $0.operation == operation }?.id : nil)
+            }
+        }
+    }
+}

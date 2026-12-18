@@ -38,9 +38,10 @@ public struct FlowStorageConfiguration: Sendable {
             }
             databaseURL = URL(fileURLWithPath: selectedEncryptedPath)
         } else {
-            databaseURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("NetworkISPR Mac/flows.sqlite")
+            databaseURL = RuntimeStorage.root
+                .appendingPathComponent("flows.sqlite")
         }
+        try Self.checkDestination(databaseURL)
         if let group = environment["NETWORKISPR_FLOW_KEYCHAIN_GROUP"] {
             guard !group.isEmpty, !group.contains(where: { $0.isWhitespace }) else {
                 throw FlowDatabaseError.payloadProtection("NETWORKISPR_FLOW_KEYCHAIN_GROUP is invalid.")
@@ -64,6 +65,17 @@ public struct FlowStorageConfiguration: Sendable {
         }
     }
 
+    private static func checkDestination(_ url: URL) throws {
+        #if NETWORKISPR_VERIFICATION
+        try RuntimeStorage.validate(root: RuntimeStorage.root, normal: RuntimeStorage.normalRoot,
+                                    environment: ProcessInfo.processInfo.environment)
+        guard url.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(
+            RuntimeStorage.root.resolvingSymlinksInPath().path + "/") else {
+            throw FlowDatabaseError.openFailed("Choose a database inside verification storage.")
+        }
+        #endif
+    }
+
     public static func load(
         securityPolicy: SecurityPolicyEngine, environment: [String: String] = ProcessInfo.processInfo.environment
     ) async throws -> Self {
@@ -80,6 +92,7 @@ public struct FlowStorageConfiguration: Sendable {
         guard url?.isFileURL != false else {
             throw FlowDatabaseError.openFailed("Choose a local database file.")
         }
+        if let url { try Self.checkDestination(url) }
         try await securityPolicy.setEncryptedFlowDatabasePath(url?.path) {
             guard let url else { return }
             guard let keyStore else {
@@ -107,6 +120,7 @@ public struct FlowStorageConfiguration: Sendable {
         guard let keyStore else {
             throw FlowDatabaseError.payloadProtection("Set NETWORKISPR_FLOW_KEYCHAIN_GROUP to the signed access group.")
         }
+        try Self.checkDestination(destination)
         return try await FlowDatabase.copyPlaintextToManagedDatabase(
             from: databaseURL, to: destination, keyStore: keyStore, securityPolicy: securityPolicy
         )

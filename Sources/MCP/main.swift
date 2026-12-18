@@ -4,6 +4,7 @@ import NetworkISPRCore
 @main
 struct NetworkISPRMCPMain {
     static func main() async {
+        RuntimeStorage.preflight()
         let env = ProcessInfo.processInfo.environment
         let defaultAuditURL = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("mcp_audit.jsonl")
         let auditPath = env["NETWORKISPR_MCP_AUDIT_LOG"] ?? defaultAuditURL.path

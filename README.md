@@ -143,3 +143,7 @@ The local policy store rejects linked policy and lock files. An unreadable polic
 ### Flow retention
 
 Set `NETWORKISPR_FLOW_RETENTION_DAYS` to a positive number of days (default: 30). Use `NetworkISPRMCP --retention-preview` to count expired flows and `NetworkISPRMCP --prune-expired` to delete them. Use the same database and keychain settings for both commands. Deletion requires the `expired HTTP flow retention` scope under the Delete Traffic Data policy. Taking a preview does not reserve a set of records. The delete command evaluates the cutoff when it runs.
+
+### Isolated verification
+
+Run `bash Scripts/build-app.sh --verification` to check separate app and MCP identifiers, storage under `Application Support/NetworkISPR Verification`, and dedicated service names in the login Keychain. This build omits the launch daemon registration file. Run `bash Scripts/test-isolated.sh --filter PolicyAuthorityTests` to check storage first and compare personal data fingerprints before and after testing. Quit the personal app first to avoid concurrent writes.

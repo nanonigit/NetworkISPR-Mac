@@ -143,3 +143,7 @@ USBのHTTPS疎通確認では、検証ログ生成・インターフェース選
 ### 通信ログの保持期間
 
 `NETWORKISPR_FLOW_RETENTION_DAYS` に正の整数で日数を指定できます（既定30日）。`NetworkISPRMCP --retention-preview` は期限切れ件数を確認し、`NetworkISPRMCP --prune-expired` は期限切れの通信を削除します。両コマンドには同じDBとキーチェーンを指定してください。削除には通信データ削除ポリシーの `expired HTTP flow retention` スコープの許可が必要です。削除時には、その時点の期限を改めて判定します。
+
+### 分離した検証環境
+
+`bash Scripts/build-app.sh --verification` でアプリとMCPの専用識別子、保存先 `Application Support/NetworkISPR Verification`、ログインキーチェーン内の専用サービス名を確認します。検証版は常駐ヘルパーの登録ファイルを含みません。`bash Scripts/test-isolated.sh --filter PolicyAuthorityTests` は保存先を先に確認し、試験前後で通常版データのハッシュを比較します。同時書き込みを避けるため、通常版を終了してから実行してください。

@@ -85,7 +85,7 @@ public struct KeychainSecretStore: SecretStore {
     public let service: String
 
     public init(service: String = "com.nanonigit.NetworkISPRMac.ai") {
-        self.service = service
+        self.service = RuntimeStorage.keychainService(service)
     }
 
     public func save(secret: String, account: String) throws {

@@ -71,14 +71,14 @@ struct KeychainFlowPayloadKeyStore: FlowPayloadKeyStoring {
             // Use macOS file-based Keychain ACLs. Never retry a failed shared-group lookup here.
             return [
                 kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "com.nanonigit.NetworkISPRMac.personal.flow-payload",
+                kSecAttrService as String: RuntimeStorage.keychainService("com.nanonigit.NetworkISPRMac.personal.flow-payload"),
                 kSecAttrAccount as String: id.uuidString,
                 kSecUseDataProtectionKeychain as String: false
             ]
         }
         return [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.nanonigit.NetworkISPRMac.flow-payload",
+            kSecAttrService as String: RuntimeStorage.keychainService("com.nanonigit.NetworkISPRMac.flow-payload"),
             kSecAttrAccount as String: id.uuidString,
             kSecAttrAccessGroup as String: accessGroup,
             kSecUseDataProtectionKeychain as String: true,

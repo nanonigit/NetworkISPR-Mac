@@ -5,6 +5,9 @@ cd "$project_dir"
 sign_options=()
 case "${1:-}" in
     "") build=(swift build); app_dir="$project_dir/build/NetworkISPR Mac.app" ;;
+    --verification)
+        build=(swift build -Xswiftc -DNETWORKISPR_VERIFICATION)
+        app_dir="$project_dir/build/Verification/NetworkISPR Verification.app" ;;
     --personal)
         build=(swift build -c debug)
         app_dir="$project_dir/build/Personal/NetworkISPR Mac.app" ;;
@@ -15,7 +18,7 @@ case "${1:-}" in
     --protected-policy)
         build=(swift build -Xswiftc -DNETWORKISPR_PROTECTED_POLICY)
         app_dir="$project_dir/build/B8-protected/NetworkISPR Mac.app" ;;
-    *) echo "Usage: $0 [--personal | --personal-protected | --protected-policy]" >&2; exit 64 ;;
+    *) echo "Usage: $0 [--verification | --personal | --personal-protected | --protected-policy]" >&2; exit 64 ;;
 esac
 for product in NetworkISPR NetworkISPRHelper NetworkISPRMCP; do
     "${build[@]}" --product "$product"
@@ -34,7 +37,14 @@ cp "$binary_dir/NetworkISPRMCP" "$mcp_app_dir/Contents/MacOS/NetworkISPRMCP"
 cp Resources/NetworkISPRMCP-Info.plist "$mcp_app_dir/Contents/Info.plist"
 ln -sfn ../Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP "$app_dir/Contents/MacOS/NetworkISPRMCP"
 cp Resources/Info.plist "$app_dir/Contents/Info.plist"
-if [[ "${1:-}" == --personal || "${1:-}" == --personal-protected ]]; then
+if [[ "${1:-}" == --verification ]]; then
+    /usr/bin/plutil -replace CFBundleIdentifier -string com.nanonigit.NetworkISPRMac.Verification "$app_dir/Contents/Info.plist"
+    /usr/bin/plutil -replace CFBundleIdentifier -string com.nanonigit.NetworkISPRMac.Verification.MCP "$mcp_app_dir/Contents/Info.plist"
+    /usr/bin/plutil -replace CFBundleDisplayName -string "NetworkISPR Verification" "$app_dir/Contents/Info.plist"
+    /usr/bin/plutil -replace CFBundleName -string "NetworkISPR Verification" "$app_dir/Contents/Info.plist"
+    rm -f "$app_dir/Contents/Library/LaunchDaemons/com.nanonigit.NetworkISPRMac.Helper.plist"
+fi
+if [[ "${1:-}" == --verification || "${1:-}" == --personal || "${1:-}" == --personal-protected ]]; then
     for bundle in "$app_dir" "$mcp_app_dir"; do
         /usr/bin/plutil -insert NetworkISPRPersonal -bool YES "$bundle/Contents/Info.plist"
     done
@@ -52,7 +62,12 @@ done
 /usr/bin/codesign --verify --deep --strict "$app_dir"
 /usr/bin/plutil -lint "$app_dir/Contents/Info.plist"
 /usr/bin/plutil -lint "$mcp_app_dir/Contents/Info.plist"
-/usr/bin/plutil -lint "$app_dir/Contents/Library/LaunchDaemons/com.nanonigit.NetworkISPRMac.Helper.plist"
+if [[ "${1:-}" != --verification ]]; then
+    /usr/bin/plutil -lint "$app_dir/Contents/Library/LaunchDaemons/com.nanonigit.NetworkISPRMac.Helper.plist"
+else
+    "$app_dir/Contents/MacOS/NetworkISPR" --verify-storage
+    "$mcp_app_dir/Contents/MacOS/NetworkISPRMCP" --verify-storage
+fi
 if [[ "${1:-}" == --personal-protected ]]; then
     cdhash() {
         local value
