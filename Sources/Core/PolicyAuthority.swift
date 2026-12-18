@@ -109,6 +109,13 @@ struct ProtectedPolicyStore: Sendable {
         case .recover:
             guard administrator, let original = try read(backup),
                   current.flatMap({ try? Self.decode($0) }) == nil else { throw failure }
+            // An older helper cannot distinguish a newer valid policy from corruption
+            // by decoding the full snapshot. Never roll it back on a version mismatch.
+            struct VersionHeader: Decodable { let schemaVersion: Int }
+            if let current, let header = try? JSONDecoder().decode(VersionHeader.self, from: current),
+               header.schemaVersion > SecurityPolicySnapshot.currentSchemaVersion {
+                throw failure
+            }
             var restored = try Self.decode(original)
             // Never resurrect pre-migration authorizations after a rollback.
             restored.approvals.removeAll()

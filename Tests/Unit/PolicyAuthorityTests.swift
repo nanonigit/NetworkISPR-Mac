@@ -112,6 +112,21 @@ final class PolicyAuthorityTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testRecoveryPreservesNewerPolicyVersionAndOriginalBackup() throws {
+        let initial = try JSONEncoder().encode(SecurityPolicySnapshot(activeProfile: .custom))
+        _ = try store.apply(.init(command: .migrate, payload: initial), administrator: true)
+        let future = try JSONSerialization.data(withJSONObject: [
+            "schemaVersion": SecurityPolicySnapshot.currentSchemaVersion + 1,
+            "activeProfile": "testing",
+            "futureSetting": "keep"
+        ])
+        try future.write(to: live)
+        XCTAssertThrowsError(try store.apply(.init(command: .read), administrator: false))
+        XCTAssertThrowsError(try store.apply(.init(command: .recover), administrator: true))
+        XCTAssertEqual(try Data(contentsOf: live), future)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("original.json")), initial)
+    }
+
     func testMigrationAndRecoveryNeverOverwriteHealthyPolicyOrReplayGrants() throws {
         let snapshot = SecurityPolicySnapshot(activeProfile: .custom, approvals: [grant])
         let data = try JSONEncoder().encode(snapshot)

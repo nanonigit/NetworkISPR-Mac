@@ -58,6 +58,7 @@ Core APIでのライブ取得には `CaptureService.start(interface:directory:au
 
 開発版は**単体テスト202件**に合格し、ローカルで `.app` をビルドできました。現在は管理者制御のSecurity Policy Foundationを実装しています。SQLiteの通信データベースと関連ファイルは所有者だけが読み書きできます。DB本体の容量を超える保存は取り消し、保存済みの通信は自動削除しません。WALにより総ディスク使用量は一時的に増える場合があります。保存処理は、鍵を指定したDBで、ヘッダー・本文・WebSocketプレビューに加え、新規保存や更新時のURLクエリとフラグメントを暗号化します。パス検索はクエリを除いた部分で行い、スキーマ更新だけでは既存の平文クエリは消去されません。鍵をmacOSのデータ保護キーチェーンで管理する保存APIを追加しました。元のDBを保持したまま、既存データを別の暗号化DBにコピーできます。共有権限を設定した署名済みビルドでは、アプリとMCPが起動設定で同じ暗号化DBを選べます。署名済み実行ファイル間の鍵共有は未検証です。DashboardからのGateway Only・Intercept開始、通信ベースラインの比較、保存時の機密データ暗号化など、残る実装と検証証拠は[Feature Completion Matrix](Docs/FEATURE_COMPLETION_MATRIX.md)に記録しています。アプリとMCPコマンドライン版は共通の監査記録設定を使い、保存失敗を通知します。MCP監査ログの保持・削除設定は未統合です。実機と配布物の確認も残っています。
 - 個人版にはApple Developer Programへの加入、Developer ID証明書・秘密鍵、公証は不要です。特権ヘルパーと保護版XPCは個人版では利用できません。暗号化DBについては下記の個人版手順を参照してください。
+- 保護版のポリシー復旧は、ヘルパーより新しい形式の設定を上書きしません。その形式に対応した版で開いてください。
 - `BLK-02`: 対象端末 → Mac Wi-Fi AP → iPhone USB の実機E2E疎通（IPv6プロキシバイパス・DoH/DoT検知含む）は未検証。
 - `BLK-04`: `mitmdump` のローカル試験でHTTP/Rewrite、HTTPS復号、WebSocket取得、CA生成を確認済み。MacのWi-Fi APを通した許可端末のHTTPS/WebSocket実疎通が残件。
 - B8完了に必要なセキュリティ残件（`SEC-01`〜`SEC-02`）、後回し項目、M2長時間負荷試験（`TD-01`〜`TD-10`）は [Technical Debt & Blocker Backlog](Docs/TECHNICAL_DEBT_BACKLOG.md) で管理しています。OpenVPNは不要とし、組込み予定はありません。

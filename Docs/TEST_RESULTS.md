@@ -606,3 +606,9 @@ Synthetic AI transport tests verified that cloud consent cannot override isolati
 実際のAuthorization Servicesで管理者権限を取得していない認証情報を作り、有効な参照を維持した場合とdestroyRightsで破棄した場合の2条件を試験。匿名XPCのPolicyEndpointがTestingへの変更をともに拒否し、再読込で元データの完全一致を確認。対象1件合格。権限取得済みの認証の失効、別ユーザー、root所有領域、署名付きMachサービスは未検証。
 
 A real Authorization Services reference without administrator rights and a destroyed reference both failed to change the temporary policy via anonymous XPC. The test did not install a helper or validate a separate macOS account.
+
+### SEC-01 新しい形式の設定を復旧時に保護
+
+一時領域で、現行版より1つ新しいschemaVersionの設定が管理者復旧時に初回バックアップで置き換わる問題を再現。バージョンを独立して読み、新しい形式では復旧を中止。設定とバックアップのバイト一致を確認。破損時の復旧・承認再利用防止を含む3件成功。保護版ビルドとローカル署名検証成功。OSへの導入、実運用データの移行なし。
+
+An older helper previously overwrote newer policy data during recovery. The regression test now verifies that both files remain unchanged. Three focused tests passed.
