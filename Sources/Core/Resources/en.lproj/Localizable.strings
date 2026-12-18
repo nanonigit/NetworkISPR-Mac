@@ -494,7 +494,7 @@
 "MCP server and permissions" = "MCP server and permissions";
 "Audit log" = "Audit log";
 "MCP management" = "MCP management";
-"Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080" = "Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080";
+"Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080" = "Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080 Sharing setup: Internet Sharing or Internet Sharing <interface> Wi-Fi. Status: Internet Sharing status.";
 "USB verification uses the scope USB uplink HTTPS verification." = "USB verification uses the scope USB uplink HTTPS verification.";
 "Protected policy unavailable" = "Protected policy unavailable";
 "Rules are unavailable. Changes are blocked. Safe stop remains available." = "Rules are unavailable. Changes are blocked. Safe stop remains available.";
@@ -503,3 +503,10 @@
 "Check the policy service and migration status. Do not replace an existing policy." = "Check the policy service and migration status. Do not replace an existing policy.";
 "Personal builds store database keys in the Mac login keychain. macOS may ask for access again for MCP or after an update." = "Personal builds store database keys in the Mac login keychain. macOS may ask for access again for MCP or after an update.";
 "No default user keychain is available. The encrypted copy was cancelled. No keychain reset is needed." = "No default user keychain is available. The encrypted copy was cancelled. No keychain reset is needed.";
+
+"Personal protection requires administrator-installed signature hashes matching this build." = "Personal protection requires administrator-installed signature hashes matching this build.";
+"Check sharing status" = "Check sharing status";
+"Wi-Fi AP mode" = "Wi-Fi AP mode";
+"USB IPv4 method" = "USB IPv4 method";
+"Active bridge candidates" = "Active bridge candidates";
+"Verify the installed app, MCP and helper against the administrator’s pinned build." = "Verify the installed app, MCP and helper against the administrator’s pinned build.";

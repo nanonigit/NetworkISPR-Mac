@@ -226,3 +226,65 @@ final class UplinkProbeTests: XCTestCase {
         XCTAssertFalse(NetworkSnapshot(interfaces: [interface()]).gatewayVerified)
     }
 }
+
+extension UplinkProbeTests {
+    @MainActor
+    func testSharingHandoffRespectsSavedPolicyAndCurrentSelection() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("policy.json")
+        let admin = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        let reader = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        let scope = "Internet Sharing en802 Wi-Fi"
+        let grant = try await admin.grantApproval(for: .networkConfiguration, scope: scope,
+                                                  expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        var opened = 0
+        for rule in [SecurityDisposition.deny, .ask] {
+            try await admin.setDisposition(rule, for: .networkSharing, in: .secure)
+            do {
+                try await SharingSetup.perform(uplink: "en802", policy: reader, discover: {
+                    XCTFail("Blocked action reached discovery")
+                    return NetworkSnapshot(interfaces: [])
+                }, currentSelection: { "en802" }, open: { opened += 1 })
+                XCTFail("Blocked handoff")
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, rule == .deny ? .operationDenied(operation: .networkSharing, scope: scope)
+                                                     : .approvalRequired(operation: .networkSharing, scope: scope))
+            }
+            let snapshot = await admin.snapshot()
+            XCTAssertEqual(snapshot.approvals.map(\.id), [grant.id])
+        }
+        try await admin.setDisposition(.allow, for: .networkSharing, in: .secure)
+        let usb = InterfaceObservation(name: "en802", displayName: "iPhone USB", kind: .ethernet, addresses: [], isUp: false)
+        try await SharingSetup.perform(uplink: "en802", policy: reader, discover: { NetworkSnapshot(interfaces: [usb]) },
+                                       currentSelection: { "en802" }, open: { opened += 1 })
+        try await admin.setActiveProfile(.testing)
+        try await admin.setDisposition(.allow, for: .networkConfiguration, in: .testing)
+        for selection in ["en803", "en802"] {
+            do {
+                try await SharingSetup.perform(uplink: "en802", policy: reader, discover: { NetworkSnapshot(interfaces: []) },
+                                               currentSelection: { selection }, open: { opened += 1 })
+                XCTFail("Changed or absent selection")
+            } catch UplinkProbeError.interfaceChanged {}
+        }
+        XCTAssertEqual(opened, 1)
+    }
+}
+
+extension UplinkProbeTests {
+    func testSharingStatusChecksPolicyBeforeReadingMacInterfaces() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        try await policy.setDisposition(.deny, for: .networkSharing, in: .secure)
+        do {
+            _ = try await SharingSetup.inspect(uplink: "nisp9999", policy: policy)
+            XCTFail("Status read must honor Deny")
+        } catch SecurityPolicyError.operationDenied(.networkSharing, "Internet Sharing status") {}
+        try await policy.setActiveProfile(.testing)
+        let before = Date()
+        let observation = try await SharingSetup.inspect(uplink: "", policy: policy)
+        XCTAssertGreaterThanOrEqual(observation.observedAt, before)
+        XCTAssertTrue(observation.uplinkIPv4Methods.isEmpty)
+        let current = try NetworkDiscovery.snapshot()
+        XCTAssertTrue(Set(observation.activeBridges).isSubset(of: Set(current.bridgeCandidates.map(\.name))))
+    }
+}

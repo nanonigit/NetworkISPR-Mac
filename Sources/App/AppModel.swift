@@ -112,6 +112,7 @@ final class AppModel {
     var selectedUplink = "" {
         didSet {
             guard selectedUplink != oldValue else { return }
+            sharingObservation = nil
             sharingUserConfirmed = false
             uplinkEvidence = nil
             uplinkError = nil
@@ -1015,9 +1016,47 @@ final class AppModel {
         } catch { errorMessage = error.localizedDescription }
     }
 
+    private(set) var sharingObservation: SharingObservation?
+    private(set) var checkingSharing = false
+
+    func inspectSharing() async {
+        guard !checkingSharing else { return }
+        checkingSharing = true
+        defer { checkingSharing = false }
+        let name = selectedUplink
+        sharingObservation = nil
+        do {
+            let result = try await SharingSetup.inspect(uplink: name, policy: securityPolicy)
+            guard selectedUplink == name else { return }
+            sharingObservation = result
+        } catch let error as SecurityPolicyError {
+            errorMessage = error.localizedErrorDescription(using: localization)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private var openingSharingSettings = false
+
     func openSystemSettings() {
-        let url = URL(fileURLWithPath: "/System/Applications/System Settings.app")
-        NSWorkspace.shared.open(url)
+        guard !openingSharingSettings else { return }
+        openingSharingSettings = true
+        sharingObservation = nil
+        let uplink = selectedUplink
+        Task {
+            defer { openingSharingSettings = false }
+            do {
+                try await SharingSetup.openSettings(uplink: uplink, policy: securityPolicy,
+                                                    currentSelection: { self.selectedUplink }) {
+                    let settings = URL(fileURLWithPath: "/System/Applications/System Settings.app")
+                    guard NSWorkspace.shared.open(settings) else { throw CocoaError(.fileReadUnknown) }
+                }
+            } catch let error as SecurityPolicyError {
+                errorMessage = error.localizedErrorDescription(using: localization)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     func revealCapture() {

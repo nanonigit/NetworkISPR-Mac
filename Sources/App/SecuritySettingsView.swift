@@ -106,7 +106,11 @@ struct SecuritySettingsView: View {
                     ProgressView()
                 } else if let helperIssue {
                     Text(helperIssue)
+                    #if NETWORKISPR_PERSONAL_PINNED
+                    Text(LocalizedStringKey("Verify the installed app, MCP and helper against the administrator’s pinned build."))
+                    #else
                     Text(LocalizedStringKey("Use an Apple-signed app and helper from the same team."))
+                    #endif
                 } else if model.helperRegistrationStatus != .enabled {
                     Text(LocalizedStringKey("Check helper registration and approval in System Settings > General > Login Items & Extensions."))
                 } else {
@@ -142,8 +146,12 @@ struct SecuritySettingsView: View {
             LabeledContent("macOS", value: model.helperRegistrationStatus?.localizedDescription ?? "…")
             if let helperIssue {
                 Text(helperIssue)
+                #if NETWORKISPR_PERSONAL_PINNED
+                Text(LocalizedStringKey("Verify the installed app, MCP and helper against the administrator’s pinned build."))
+                #else
                 Text(LocalizedStringKey("Use an Apple-signed app and helper from the same team. Capture with current permissions is available when the helper is unregistered."))
                     .foregroundStyle(.secondary)
+                #endif
             }
             HStack {
                 Button("Refresh") { Task { await refreshHelper() } }

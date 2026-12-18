@@ -242,3 +242,37 @@ private struct NoRequests: HTTPTransport {
         throw CancellationError()
     }
 }
+
+extension PolicyAuthorityTests {
+    func testAnonymousXPCChecksBothLiveCodeHashes() throws {
+        var code: SecCode?
+        XCTAssertEqual(SecCodeCopySelf([], &code), errSecSuccess)
+        var disk: SecStaticCode?
+        XCTAssertEqual(SecCodeCopyStaticCode(try XCTUnwrap(code), [], &disk), errSecSuccess)
+        var info: CFDictionary?
+        XCTAssertEqual(SecCodeCopySigningInformation(try XCTUnwrap(disk), SecCSFlags(rawValue: kSecCSSigningInformation), &info), errSecSuccess)
+        let details = try XCTUnwrap(info as NSDictionary?)
+        let hash = try XCTUnwrap(details[kSecCodeInfoUnique] as? Data).map { String(format: "%02x", $0) }.joined()
+        let identifier = try XCTUnwrap(details[kSecCodeInfoIdentifier] as? String)
+        let wrong = String(repeating: "0", count: 40)
+        let pins = PersonalPolicyPins(app: hash, mcp: wrong, helper: String(repeating: "1", count: 40))
+        let valid = try pins.requirement(identifier: identifier, hash: hash)
+        let invalid = try pins.requirement(identifier: identifier, hash: wrong)
+        let initial = try JSONEncoder().encode(SecurityPolicySnapshot())
+        _ = try store.apply(.init(command: .migrate, payload: initial), administrator: true)
+        func read(client: String, server: String) throws -> Data {
+            let delegate = TestListener(store: store)
+            let listener = NSXPCListener.anonymous()
+            listener.setConnectionCodeSigningRequirement(client)
+            listener.delegate = delegate
+            listener.resume()
+            defer { listener.invalidate(); withExtendedLifetime(delegate) {} }
+            let connection = NSXPCConnection(listenerEndpoint: listener.endpoint)
+            connection.setCodeSigningRequirement(server)
+            return try SignedPolicyChannel.exchange(.init(command: .read), over: connection)
+        }
+        XCTAssertEqual(try read(client: valid, server: valid), initial)
+        XCTAssertThrowsError(try read(client: invalid, server: valid))
+        XCTAssertThrowsError(try read(client: valid, server: invalid))
+    }
+}

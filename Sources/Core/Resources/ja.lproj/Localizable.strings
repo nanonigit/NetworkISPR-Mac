@@ -494,7 +494,7 @@
 "MCP server and permissions" = "MCPサーバーと権限";
 "Audit log" = "監査ログ";
 "MCP management" = "MCP管理";
-"Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080" = "待受設定の承認範囲は proxy <モード> <ホスト>:<ポート> です。例は proxy regular 127.0.0.1:8080 です。";
+"Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080" = "待受設定の承認範囲は proxy <モード> <ホスト>:<ポート> です。例は proxy regular 127.0.0.1:8080 です。 共有設定は Internet Sharing または Internet Sharing <回線名> Wi-Fi、状態確認は Internet Sharing status です。";
 "USB verification uses the scope USB uplink HTTPS verification." = "USB検証の承認範囲は USB uplink HTTPS verification です。";
 "Protected policy unavailable" = "保護されたポリシーを取得できません";
 "Rules are unavailable. Changes are blocked. Safe stop remains available." = "ルールを取得できないため変更を停止しています。安全停止は引き続き利用できます。";
@@ -503,3 +503,10 @@
 "Check the policy service and migration status. Do not replace an existing policy." = "ポリシー管理サービスの稼働と移行状況を確認してください。既存の設定は上書きしないでください。";
 "Personal builds store database keys in the Mac login keychain. macOS may ask for access again for MCP or after an update." = "個人版はMacのログインキーチェーンにDBの鍵を保存します。MCPの利用時やアプリ更新後にmacOSがアクセス許可を求める場合があります。";
 "No default user keychain is available. The encrypted copy was cancelled. No keychain reset is needed." = "既定のキーチェーンが見つからないため暗号化コピーを中止しました。キーチェーンのリセットは不要です。";
+
+"Personal protection requires administrator-installed signature hashes matching this build." = "個人保護版には、このビルドと一致する署名ハッシュを管理者が設置する必要があります。";
+"Check sharing status" = "共有状態を確認";
+"Wi-Fi AP mode" = "Wi-Fi APモード";
+"USB IPv4 method" = "USBのIPv4設定方式";
+"Active bridge candidates" = "稼働中のブリッジ候補";
+"Verify the installed app, MCP and helper against the administrator’s pinned build." = "管理者が固定したビルドと、設置済みのアプリ・MCP・ヘルパーが一致するか確認してください。";

@@ -622,3 +622,5 @@ fd11fa8の個人版で保存先・試験アプリ識別子を分離。日本語�
 - MCP履歴だけの全消去を認証。画面の成功表示、共有ログ0件、ポリシー履歴7件を確認。アプリ終了後も7日設定を保持し、別プロセスで1件再記録できた。通常版には変更なし。
 
 The native audit controls and bundled MCP shared a seven-day retention setting. Automatic cleanup and manual pruning each removed only one expired fixture. Clearing MCP records preserved all seven policy events and subsequent writes succeeded.
+
+2026-12-18 B8 — 役割別署名・ピン検査、匿名XPCの双方のハッシュ不一致拒否、初回登録のDeny・変更・登録状態、共有状態読取前の拒否、設定への誘導と選択変更、日英リソースの対象試験に合格。実機で設置前の署名要件拒否と設置後のアプリ・ヘルパー検査成功を確認。初回登録でOSログに record not found。分離したアプリで状態値3を再現し、明示的な初回登録のみnotFoundも対象に修正。承認待ち・登録済み・不明の拒否試験合格。試験画面でen5のDHCP方式と共有設定のAskを確認。

@@ -286,6 +286,11 @@ public enum PolicyMigration {
                 let snapshot = try ProtectedPolicyStore.decode(data)
                 return "SHA256=\(digest) profile=\(snapshot.activeProfile.rawValue) approvals=\(snapshot.approvals.count) audit=\(snapshot.auditEvents.count)"
             }
+            #if NETWORKISPR_PERSONAL_PINNED
+            if arguments == ["--policy-register", digest, "--confirm"] {
+                return try HelperRegistration.registerInitialPackage(source: data)
+            }
+            #endif
             guard arguments == ["--policy-import", digest, "--confirm"] else {
                 throw SecurityPolicyError.configurationUnreadable
             }

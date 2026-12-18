@@ -2,15 +2,20 @@
 set -euo pipefail
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$project_dir"
+sign_options=()
 case "${1:-}" in
     "") build=(swift build); app_dir="$project_dir/build/NetworkISPR Mac.app" ;;
     --personal)
         build=(swift build -c debug)
         app_dir="$project_dir/build/Personal/NetworkISPR Mac.app" ;;
+    --personal-protected)
+        build=(swift build -Xswiftc -DNETWORKISPR_PROTECTED_POLICY -Xswiftc -DNETWORKISPR_PERSONAL_PINNED)
+        app_dir="$project_dir/build/PersonalProtected/NetworkISPR Mac.app"
+        sign_options=(--options runtime) ;;
     --protected-policy)
         build=(swift build -Xswiftc -DNETWORKISPR_PROTECTED_POLICY)
         app_dir="$project_dir/build/B8-protected/NetworkISPR Mac.app" ;;
-    *) echo "Usage: $0 [--personal | --protected-policy]" >&2; exit 64 ;;
+    *) echo "Usage: $0 [--personal | --personal-protected | --protected-policy]" >&2; exit 64 ;;
 esac
 for product in NetworkISPR NetworkISPRHelper NetworkISPRMCP; do
     "${build[@]}" --product "$product"
@@ -22,14 +27,14 @@ mkdir -p "$mcp_app_dir/Contents/MacOS"
 mkdir -p "$app_dir/Contents/Library/LaunchServices" "$app_dir/Contents/Library/LaunchDaemons"
 cp "$binary_dir/NetworkISPRHelper" "$app_dir/Contents/Library/LaunchServices/NetworkISPRHelper"
 cp Resources/com.nanonigit.NetworkISPRMac.Helper.plist "$app_dir/Contents/Library/LaunchDaemons/"
-/usr/bin/codesign --force --sign - --identifier com.nanonigit.NetworkISPRMac.Helper "$app_dir/Contents/Library/LaunchServices/NetworkISPRHelper"
+/usr/bin/codesign --force --sign - ${sign_options[@]+"${sign_options[@]}"} --identifier com.nanonigit.NetworkISPRMac.Helper "$app_dir/Contents/Library/LaunchServices/NetworkISPRHelper"
 /usr/bin/codesign --verify --strict "$app_dir/Contents/Library/LaunchServices/NetworkISPRHelper"
 cp "$binary_dir/NetworkISPR" "$app_dir/Contents/MacOS/NetworkISPR"
 cp "$binary_dir/NetworkISPRMCP" "$mcp_app_dir/Contents/MacOS/NetworkISPRMCP"
 cp Resources/NetworkISPRMCP-Info.plist "$mcp_app_dir/Contents/Info.plist"
 ln -sfn ../Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP "$app_dir/Contents/MacOS/NetworkISPRMCP"
 cp Resources/Info.plist "$app_dir/Contents/Info.plist"
-if [[ "${1:-}" == --personal ]]; then
+if [[ "${1:-}" == --personal || "${1:-}" == --personal-protected ]]; then
     for bundle in "$app_dir" "$mcp_app_dir"; do
         /usr/bin/plutil -insert NetworkISPRPersonal -bool YES "$bundle/Contents/Info.plist"
     done
@@ -41,12 +46,24 @@ for locale in en ja; do
     cp "Sources/Core/Resources/$locale.lproj/Localizable.strings" "$app_dir/Contents/Resources/$locale.lproj/Localizable.strings"
 done
 # Development-only ad hoc signature; this is not a Developer ID release or notarization.
-/usr/bin/codesign --force --sign - "$mcp_app_dir"
+/usr/bin/codesign --force --sign - ${sign_options[@]+"${sign_options[@]}"} "$mcp_app_dir"
 /usr/bin/codesign --verify --strict "$mcp_app_dir"
-/usr/bin/codesign --force --sign - "$app_dir"
+/usr/bin/codesign --force --sign - ${sign_options[@]+"${sign_options[@]}"} "$app_dir"
 /usr/bin/codesign --verify --deep --strict "$app_dir"
 /usr/bin/plutil -lint "$app_dir/Contents/Info.plist"
 /usr/bin/plutil -lint "$mcp_app_dir/Contents/Info.plist"
 /usr/bin/plutil -lint "$app_dir/Contents/Library/LaunchDaemons/com.nanonigit.NetworkISPRMac.Helper.plist"
+if [[ "${1:-}" == --personal-protected ]]; then
+    cdhash() {
+        local value
+        value=$(/usr/bin/codesign -dvvvv "$1" 2>&1 | sed -n 's/^CDHash=//p')
+        [[ "$value" =~ ^[a-f0-9]{40}$ ]] || return 1
+        printf '%s' "$value"
+    }
+    app_hash=$(cdhash "$app_dir")
+    mcp_hash=$(cdhash "$mcp_app_dir")
+    helper_hash=$(cdhash "$app_dir/Contents/Library/LaunchServices/NetworkISPRHelper")
+    printf '{"app":"%s","mcp":"%s","helper":"%s"}\n' "$app_hash" "$mcp_hash" "$helper_hash" >"$project_dir/build/PersonalProtected/pins.json"
+fi
 /usr/bin/touch "$app_dir"
 printf '%s\n' "$app_dir"

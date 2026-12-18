@@ -12,7 +12,7 @@ public struct FlowStorageConfiguration: Sendable {
     public var usesPersonalKeychain: Bool { supportsEncryption && keychainAccessGroup == nil }
 
     private static var personalStore: KeychainFlowPayloadKeyStore? {
-        #if DEBUG && !NETWORKISPR_PROTECTED_POLICY
+        #if DEBUG && (!NETWORKISPR_PROTECTED_POLICY || NETWORKISPR_PERSONAL_PINNED)
         if Bundle.main.object(forInfoDictionaryKey: "NetworkISPRPersonal") as? Bool == true {
             return .personal
         }

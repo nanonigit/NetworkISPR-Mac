@@ -2,7 +2,7 @@
 
 状態: 相互認証部品に加えてヘルパー実行対象と取得IPCを梱包済み。登録・UIとの接続・実署名での権限付き取得は未完了。ネットワーク変更は行わない。証明書未準備を理由にad hoc署名を許可する代替経路を作らない。
 
-## 要件と設計
+## Team ID版の要件と設計
 
 - UIとヘルパーはAppleが信頼する署名チェーン、同じTeam ID、個別の固定署名identifierを必須とする。名前・PID・パス・UIDのみでは認証しない。
 - identifierはUI `com.nanonigit.NetworkISPRMac`、helper `com.nanonigit.NetworkISPRMac.Helper`、Mach serviceもhelperのidentifierとする。任意のidentifier・要件文字列をIPC入力から受け付けない。
@@ -27,3 +27,11 @@
 ## 現在の実行結果
 
 `build/NetworkISPR Mac.app/Contents/MacOS/NetworkISPR --helper-preflight`は現行ad hocビルドを終了78で拒否する。終了0になっても相互署名の前提だけであり、ヘルパー導入・公証・キャプチャ権限の成功とは扱わない。コマンドは読み取り専用で、listenerの起動やSMAppService登録を行わない。
+
+## 個人保護版の設置と制約 / Personal protected build
+
+`bash Scripts/build-app.sh --personal-protected` creates a separate bundle and pins.json in build/PersonalProtected. Verify the bundle and all three role identifiers and CDHashes before installing as administrator. Keep the installation and pins root-owned and read-only to users. Recheck hashes after every rebuild. Never substitute new pins automatically.
+
+通常個人版はローカルJSONを使用する。個人保護版はTeam ID版と同じXPC・認可処理を使い、固定識別子と管理者が確認したアプリ・MCP・ヘルパー別のCDHashを照合する。署名照合失敗時の切替はない。管理者がアプリを /Library/Application Support/NetworkISPR-Protected 配下、pins.json を /private/var/db/com.nanonigit.NetworkISPRMac.pins.json（root所有、0644、通常ファイル）に設置し、親を含め利用者の書込不可を確認する。
+
+設置済み実行ファイルで `--helper-preflight` と `--policy-preview` を確認し、初回のみ `--policy-register <SHA256> --confirm` を実行する。管理者認証後に登録状態を再確認し、OS承認待ちならログイン項目で対象を確認する。登録では設定を取り込まない。移行は別承認とバックアップが必要。登録済みの更新時は先に旧版を登録解除し、旧アプリとピンを一組で保管する。

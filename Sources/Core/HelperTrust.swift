@@ -8,7 +8,12 @@ public enum HelperTrustError: LocalizedError {
         let l = Localization.current
         switch self {
         case .invalidTeamIdentifier: return l.text("署名のTeam IDが不正です。")
-        case .untrustedSignature: return l.text("特権ヘルパーにはAppleの証明書による署名が必要です。ad hoc署名では接続できません。")
+        case .untrustedSignature:
+            #if NETWORKISPR_PERSONAL_PINNED
+            return l.text("Personal protection requires administrator-installed signature hashes matching this build.")
+            #else
+            return l.text("特権ヘルパーにはAppleの証明書による署名が必要です。ad hoc署名では接続できません。")
+            #endif
         case .securityFailure(let code): return l.format("コード署名の検証に失敗しました（%@）。", String(code))
         }
     }
@@ -66,6 +71,17 @@ public struct HelperTrustConfiguration: Sendable {
         _ = try compileRequirement(helperRequirement)
     }
 
+    init(pins: PersonalPolicyPins) throws {
+        clientRequirement = try pins.requirement(identifier: Self.clientIdentifier, hash: pins.app)
+        mcpRequirement = try pins.requirement(identifier: Self.mcpIdentifier, hash: pins.mcp)
+        helperRequirement = try pins.requirement(identifier: Self.helperIdentifier, hash: pins.helper)
+        _ = try compileRequirement(clientRequirement)
+        _ = try compileRequirement("(\(clientRequirement)) or (\(mcpRequirement))")
+        _ = try compileRequirement(helperRequirement)
+    }
+
+    func verifyMCP(at url: URL) throws { try verify(at: url, requirement: mcpRequirement) }
+
     public static func currentApp() throws -> HelperTrustConfiguration {
         try forCurrentProcess(identifier: clientIdentifier)
     }
@@ -103,10 +119,15 @@ public struct HelperTrustConfiguration: Sendable {
         try checkSecurity(SecCodeCopyStaticCode(dynamicCode, [], &staticCode))
         guard let staticCode else { throw HelperTrustError.untrustedSignature }
         let identity = try CodeSignatureIdentity.read(from: staticCode)
+        #if NETWORKISPR_PERSONAL_PINNED
+        guard identity.isAdHoc, identity.identifier == identifier else { throw HelperTrustError.untrustedSignature }
+        let trust = try HelperTrustConfiguration(pins: .installed())
+        #else
         guard !identity.isAdHoc, identity.identifier == identifier, let team = identity.teamIdentifier else {
             throw HelperTrustError.untrustedSignature
         }
         let trust = try HelperTrustConfiguration(teamIdentifier: team)
+        #endif
         let text = identifier == mcpIdentifier ? trust.mcpRequirement : (identifier == clientIdentifier ? trust.clientRequirement : trust.helperRequirement)
         try checkSecurity(SecCodeCheckValidity(dynamicCode, [], try compileRequirement(text)))
         return trust

@@ -109,3 +109,72 @@ final class HelperTrustTests: XCTestCase {
         XCTAssertThrowsError(try configuredTrust.verifyClient(at: copy))
     }
 }
+
+extension HelperTrustTests {
+    func testPersonalPinsRequireProtectedFileAndDistinctHashes() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("pins.json")
+        let a = String(repeating: "a", count: 40)
+        let b = String(repeating: "b", count: 40)
+        let c = String(repeating: "c", count: 40)
+        try JSONEncoder().encode(PersonalPolicyPins(app: a, mcp: b, helper: c)).write(to: file)
+        XCTAssertEqual(chmod(file.path, 0o644), 0)
+        let trust = try HelperTrustConfiguration(pins: .read(at: file, owner: geteuid()))
+        XCTAssertTrue(trust.clientRequirement.contains(a))
+        XCTAssertThrowsError(try HelperTrustConfiguration(pins: .init(app: a, mcp: a, helper: c)))
+        XCTAssertThrowsError(try HelperTrustConfiguration(pins: .init(app: a, mcp: b, helper: "bad")))
+        XCTAssertThrowsError(try PersonalPolicyPins.read(at: file, owner: uid_t.max))
+        let link = dir.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        XCTAssertThrowsError(try PersonalPolicyPins.read(at: link, owner: geteuid()))
+        XCTAssertEqual(chmod(file.path, 0o666), 0)
+        XCTAssertThrowsError(try PersonalPolicyPins.read(at: file, owner: geteuid()))
+    }
+
+    func testPersonalProtectedBundleMatchesOnlyPinnedPeers() throws {
+        guard let path = ProcessInfo.processInfo.environment["NETWORKISPR_TEST_PINNED_BUILD"] else {
+            throw XCTSkip("Build --personal-protected and supply the output directory")
+        }
+        let dir = URL(fileURLWithPath: path)
+        let pins = try PersonalPolicyPins.read(at: dir.appendingPathComponent("pins.json"), owner: geteuid())
+        let trust = try HelperTrustConfiguration(pins: pins)
+        let app = dir.appendingPathComponent("NetworkISPR Mac.app")
+        let mcp = app.appendingPathComponent("Contents/Helpers/NetworkISPRMCP.app")
+        let helper = app.appendingPathComponent("Contents/Library/LaunchServices/NetworkISPRHelper")
+        try trust.verifyClient(at: app)
+        try trust.verifyMCP(at: mcp)
+        try trust.verifyHelper(at: helper)
+        XCTAssertThrowsError(try trust.verifyClient(at: mcp))
+        XCTAssertThrowsError(try trust.verifyHelper(at: app))
+        let stale = try HelperTrustConfiguration(pins: .init(app: pins.helper, mcp: pins.mcp, helper: pins.app))
+        XCTAssertThrowsError(try stale.verifyClient(at: app))
+        XCTAssertThrowsError(try stale.verifyHelper(at: helper))
+    }
+}
+
+extension HelperTrustTests {
+    func testFirstRegistrationRejectsDeniedChangedOrRegisteredSource() throws {
+        let original = try JSONEncoder().encode(SecurityPolicySnapshot())
+        var blocked = SecurityPolicySnapshot()
+        blocked.profileRules[.secure]?[.installPrivilegedHelper] = .deny
+        let denied = try JSONEncoder().encode(blocked)
+        var requests = 0
+        func attempt(_ data: Data, _ latest: Data, _ status: HelperRegistrationStatus) throws {
+            try HelperRegistration.bootstrap(source: data, reread: { latest }, verify: {}, status: { status }) {
+                requests += 1
+            }
+        }
+        XCTAssertThrowsError(try attempt(denied, denied, .notRegistered))
+        XCTAssertThrowsError(try attempt(original, denied, .notRegistered))
+        XCTAssertThrowsError(try attempt(original, original, .enabled))
+        XCTAssertEqual(requests, 0)
+        XCTAssertThrowsError(try attempt(original, original, .requiresApproval))
+        XCTAssertThrowsError(try attempt(original, original, .unknown))
+        XCTAssertThrowsError(try attempt(denied, denied, .notFound))
+        try attempt(original, original, .notRegistered)
+        try attempt(original, original, .notFound)
+        XCTAssertEqual(requests, 2)
+    }
+}

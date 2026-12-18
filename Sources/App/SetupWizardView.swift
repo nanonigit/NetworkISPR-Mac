@@ -49,6 +49,14 @@ struct SetupWizardView: View {
                         Text("「システム設定 → 一般 → 共有 → インターネット共有」で、共有元にiPhone USB、共有先にWi-Fiを選択します。Wi-Fiのネットワーク名とパスワードを設定し、共有を有効にしてください。")
                         Button("システム設定を開く") { model.openSystemSettings() }.buttonStyle(.borderedProminent)
                         StatusRow(title: "Wi-Fi検出", value: model.snapshot?.wifiInterfaces.map(\.name).joined(separator: ", ") ?? "未検出", symbol: "wifi")
+                        Button("Check sharing status") { Task { await model.inspectSharing() } }
+                            .disabled(model.checkingSharing)
+                        if let status = model.sharingObservation {
+                            StatusRow(title: "Wi-Fi AP mode", value: status.hostAccessPoints.joined(separator: ", "), symbol: "wifi")
+                            StatusRow(title: "USB IPv4 method", value: status.uplinkIPv4Methods.joined(separator: ", "), symbol: "cable.connector")
+                            StatusRow(title: "Active bridge candidates", value: status.activeBridges.joined(separator: ", "), symbol: "network")
+                            Text(status.observedAt, style: .time).font(.caption)
+                        }
                         Toggle("システム設定で共有を有効にしたことを確認しました", isOn: $model.sharingUserConfirmed)
                         Text("このチェックは利用者の確認記録です。DHCP・NAT・対象機器の疎通はまだ自動検証していません。設定の変更で現在のWi-Fi接続が切り替わる場合があります。")
                             .foregroundStyle(.secondary)
