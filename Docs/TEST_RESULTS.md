@@ -565,3 +565,9 @@ The native client exchanged Unicode JSON with the official Python SDK server. An
 - 同梱MCPの `--copy-to-encrypted` で1件をコピー。元DBに存在した合成本文の平文がコピー本体に含まれないことを確認。試験ポリシーにコピー先を指定し、再起動したMCPの `--retention-preview` は期限切れ0件、保持30日。
 - 同じ個人版MCPを別々に起動し、試験ポリシーで選択先DBが存在しない場合、保持期間プレビューが終了1となり、DB新規作成も元DBへの切替もないことを確認。暗号化コピーはDenyで拒否、未承認Askで承認要求。いずれも終了1で出力DBなし。
 - Askに有効な事前承認を設定し、意図的に既存ファイルを指定。再利用可能な承認は2回とも認可後に上書き防止で停止し、承認は1件のまま。単発承認は初回の認可時に消費され、上書き防止で停止した後の2回目は承認要求。4回とも既存ファイルの内容を保持。試験後は一時ポリシーを元に戻した。
+
+### B8 監査操作の認証と承認
+
+認証前に承認を消費していたため、管理者認証失敗による単発承認の消失と、認証中の別プロセス相当のDeny変更を見落とした履歴消去を一時ファイルと独立エンジンで再現（修正前2件失敗）。監査設定、履歴消去、MCP監査管理で事前判定と認証後の承認消費を分離し、更新ロック内でもDenyを確認。修正後の関連8件成功。認証代替を使用。実画面でのOS認証は未検証。
+
+Audit changes now preserve one-time grants on authentication failure and recheck policy after authentication. Both regressions reproduced before the fix. Eight focused tests passed with test authorizers. Native prompt handling remains unverified.

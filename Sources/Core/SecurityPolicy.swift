@@ -528,7 +528,8 @@ public actor SecurityPolicyEngine {
         scope: String,
         now: Date,
         operationApproved: Bool,
-        approvalID: String? = nil
+        approvalID: String? = nil,
+        deferAllowedDecision: Bool = false
     ) throws -> SecurityPolicyDecision {
         let trimmedScope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedScope.isEmpty, trimmedScope.count <= 512 else {
@@ -576,6 +577,14 @@ public actor SecurityPolicyEngine {
                     }
                     updated.approvals.remove(at: approvalIndex)
                     decision = .allowedByApproval(approvalID: approval.id)
+                }
+
+                // During preflight persist refusals only. Consume approval after OS authentication.
+                if deferAllowedDecision {
+                    switch decision {
+                    case .allowedByPolicy, .allowedByApproval: return decision
+                    case .approvalRequired, .denied: break
+                    }
                 }
 
                 if updated.auditLoggingEnabled {
@@ -1103,11 +1112,30 @@ public actor SecurityPolicyEngine {
         }
     }
 
-    public func setAuditLoggingEnabled(_ enabled: Bool) async throws {
-        try require(.manageAuditLog, scope: "security policy audit")
+    private func ensureAuditChangeAllowed(scope: String) throws {
+        try ensureConfigurationWritable()
+        guard state.disposition(for: .manageAuditLog) != .deny else {
+            throw SecurityPolicyError.operationDenied(operation: .manageAuditLog, scope: scope)
+        }
+    }
+
+    private func authorizeAuditChange(scope: String) async throws -> PolicyAdminRight? {
+        switch try evaluate(.manageAuditLog, scope: scope, now: Date(), operationApproved: false,
+                            deferAllowedDecision: true) {
+        case .denied: throw SecurityPolicyError.operationDenied(operation: .manageAuditLog, scope: scope)
+        case .approvalRequired: throw SecurityPolicyError.approvalRequired(operation: .manageAuditLog, scope: scope)
+        case .allowedByPolicy, .allowedByApproval: break
+        }
         let right = try await authorizePolicyChange()
+        try Task.checkCancellation()
+        try require(.manageAuditLog, scope: scope)
+        return right
+    }
+
+    public func setAuditLoggingEnabled(_ enabled: Bool) async throws {
+        let right = try await authorizeAuditChange(scope: "security policy audit")
         try withLockedState {
-            try ensureConfigurationWritable()
+            try ensureAuditChangeAllowed(scope: "security policy audit")
             var updated = state
             updated.auditLoggingEnabled = enabled
             Self.appendAuditEvent(
@@ -1167,11 +1195,9 @@ public actor SecurityPolicyEngine {
 
     public func setMCPAuditRetentionDays(_ days: Int?) async throws {
         if let days, !(1...3650).contains(days) { throw POSIXError(.EINVAL) }
-        let right = try await authorizePolicyChange()
-        try Task.checkCancellation()
-        try require(.manageAuditLog, scope: "MCP audit retention configuration")
+        let right = try await authorizeAuditChange(scope: "MCP audit retention configuration")
         try withLockedState {
-            try ensureConfigurationWritable()
+            try ensureAuditChangeAllowed(scope: "MCP audit retention configuration")
             guard state.mcpAuditRetentionDays != days else { return }
             var updated = state
             updated.mcpAuditRetentionDays = days
@@ -1217,10 +1243,9 @@ public actor SecurityPolicyEngine {
     }
 
     public func clearAuditLog() async throws {
-        try require(.manageAuditLog, scope: "security policy audit")
-        let right = try await authorizePolicyChange()
+        let right = try await authorizeAuditChange(scope: "security policy audit")
         try withLockedState {
-            try ensureConfigurationWritable()
+            try ensureAuditChangeAllowed(scope: "security policy audit")
             var updated = state
             updated.auditEvents.removeAll()
             Self.appendAuditEvent(
@@ -1237,11 +1262,9 @@ public actor SecurityPolicyEngine {
     }
 
     func manageMCPAuditLog<T: Sendable>(scope: String, _ update: @Sendable () throws -> T) async throws -> T {
-        try await authorizePolicyChange()
-        try Task.checkCancellation()
-        try require(.manageAuditLog, scope: scope)
+        _ = try await authorizeAuditChange(scope: scope)
         let result: Result<T, any Error> = try withLockedState {
-            try ensureConfigurationWritable()
+            try ensureAuditChangeAllowed(scope: scope)
             return Result { try update() }
         }
         return try result.get()

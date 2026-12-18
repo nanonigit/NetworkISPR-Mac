@@ -10,6 +10,55 @@ private struct FixedAdminAuthorizer: SecurityPolicyAdminAuthorizing {
 }
 
 final class SecurityPolicyTests: XCTestCase {
+    func testAuditAuthenticationFailurePreservesOneShotApproval() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("policy.json")
+        let admin = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true))
+        try await admin.setDisposition(.ask, for: .manageAuditLog, in: .secure)
+        let approval = try await admin.grantApproval(for: .manageAuditLog, scope: "security policy audit",
+                                                     expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        let rejected = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: false))
+        for clear in [false, true] {
+            do {
+                if clear { try await rejected.clearAuditLog() }
+                else { try await rejected.setAuditLoggingEnabled(false) }
+                XCTFail("Authentication is required")
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, .administratorAuthorizationRequired)
+            }
+            let saved = await admin.snapshot()
+            XCTAssertEqual(saved.approvals.map(\.id), [approval.id])
+            XCTAssertTrue(saved.auditLoggingEnabled)
+        }
+    }
+
+    func testAuditClearRechecksDenyAfterAuthentication() async throws {
+        struct ChangingAuthorizer: SecurityPolicyAdminAuthorizing {
+            let admin: SecurityPolicyEngine
+            func authorizePolicyChange() async -> Bool {
+                do {
+                    try await admin.setDisposition(.deny, for: .manageAuditLog, in: .secure)
+                    return true
+                } catch { return false }
+            }
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("policy.json")
+        let admin = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true))
+        try await admin.setDisposition(.allow, for: .manageAuditLog, in: .secure)
+        let api = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: ChangingAuthorizer(admin: admin))
+        do {
+            try await api.clearAuditLog()
+            XCTFail("Deny must prevent deletion")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .manageAuditLog, scope: "security policy audit"))
+        }
+        let saved = await admin.snapshot()
+        XCTAssertFalse(saved.auditEvents.contains { $0.kind == .auditLogCleared })
+    }
+
     func testCapturePolicyErrorsUseTheSelectedLanguage() {
         let approval = SecurityPolicyError.approvalRequired(operation: .deleteTrafficData, scope: "en7")
         let denied = SecurityPolicyError.operationDenied(operation: .deleteTrafficData, scope: "en7")

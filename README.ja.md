@@ -38,6 +38,8 @@ Phase0〜7を完成させ、MacBook Air M2/16GB・macOS14以降で使える個�
 - **Traffic Rules保存のポリシー制御（B8の一部）**: アプリとProxyサービスの保存経路で共通の`trafficAnalysis`ポリシーを評価し、Ask/Denyでは既存ファイルを保持します。ルールの保存先は0700ディレクトリ・0600ファイルで保護します。Fault Simulationの緊急解除は通常の解析設定とは別に`automaticStopAndRecovery`で判定します。破損データを上書きせず、安全に解除を保存できない場合は稼働中Proxyを停止します。
 - 機器別ベースラインの保存・削除にも同じ`trafficAnalysis`ポリシーを適用し、Ask/Denyや破損時は既存データを保持します。保存先は共通の0700/0600権限で保護します。
 
+監査設定の変更・履歴削除では、管理者認証に失敗しても単発承認は残ります。認証後にポリシーを再確認し、Denyに変更されていた場合は操作を中止します。
+
 「セキュリティ設定 → 監査」から、MCPの保持日数の設定、期限切れのMCP監査記録の削除、MCP履歴の消去を操作できます。MCP監査履歴を更新すると、同梱stdioサーバーが追記した記録も共有ログから読み込みます。読込対象は末尾4 MiBです。同梱CLIの `--clear-mcp-audit --confirm` で既定のMCP監査履歴を削除できます。macOSの管理者認証と、`manageAuditLog` の `MCP audit history` スコープでの許可が必要です。`--prune-mcp-audit DAYS --confirm`（1〜3650日）では、指定日数より古い記録だけを削除します。期限切れ削除にも管理者認証が必要で、承認範囲は `MCP audit retention` です。自動整理は初期設定でオフです。`--mcp-audit-retention DAYS --confirm` で有効化し、`--mcp-audit-retention off --confirm` で無効化できます。自動整理の設定変更には管理者認証と `MCP audit retention configuration` スコープの許可が必要です。ポリシーがAllowの場合、既定ログへの追記時に24時間に一度まで整理します。
 
 ダッシュボードの「HTTP/HTTPS解析」と「HTTPフロー」で、同じプロキシを開始・停止できます。通常モードでは許可済みの検証機器にプロキシを指定します。透過モードには別途設定した転送経路が必要です。ローカルのHTTP/HTTPS/WebSocket、マスク付きHAR、ポリシー変更による停止の試験は、`NETWORKISPR_SMOKE_MITMDUMP` にmitmdumpのパスを設定し、`swift test --filter ProxyLoopbackSmokeTests` で再現できます。`NETWORKISPR_SMOKE_NODE` にNode.jsの実行ファイルを設定すると、HTTP/2専用TLSサーバーでの検証も実行します。試験には一時CA・一時ポリシーファイル・一時SQLite DBを使います。
