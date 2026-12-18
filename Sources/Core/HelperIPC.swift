@@ -72,7 +72,7 @@ public actor HelperConnectionSession {
     private var busy = false
     public init(broker: HelperCaptureBroker) { self.broker = broker }
 
-    public func handle(_ data: Data) async throws -> Data {
+    package func handle(_ data: Data) async throws -> Data {
         guard !closed else { throw HelperIPCError.connectionClosed }
         guard !busy else { throw HelperIPCError.requestInProgress }
         busy = true

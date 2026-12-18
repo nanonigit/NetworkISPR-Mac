@@ -577,3 +577,8 @@ Audit changes now preserve one-time grants on authentication failure and recheck
 - 3dbc53fの個人版に同梱したMCPで、一時ホームの合成監査履歴と保持137日の設定を使用。履歴消去、期限切れ削除、保持日数変更の各操作でDenyと未承認Askを確認。全6通りで終了1、合成履歴と保持日数を維持。鍵の操作は行っていない。
 - DB検証中に許可がDenyになっても保存先が変わる問題を一時ポリシーで再現。検証前の判定と検証後の承認消費を分け、保存ロック内でもDenyを確認。対象6件成功、個人版再ビルド成功。実キーチェーンの別プロセス間復号は別試験。
 - The packaged MCP kept synthetic audit data and retention settings intact across six denied or unapproved commands. The database selection regression reproduced before the fix. Six focused tests passed after rechecking authorization following key validation.
+
+### B8 実鍵共有と公開取得API
+
+- 601701bの分離試験で、同梱MCPが暗号化した合成1件を別プロセスの試験用アプリで復号。macOSで利用者が許可後、本文バイト一致・終了0。サービス名とDBの鍵IDで試験鍵のみ削除し、検索で不在を確認。通常画面からの選択、逆方向は未検証。
+- 外部Swiftコードの型検査でCaptureEngine、HelperCapturePipeline、HelperCaptureClient、HelperCaptureBrokerのstartとHelperConnectionSession.handleが変更前は直接呼べた。変更後は5件とも非公開で拒否、CaptureService.startは成功。CaptureServiceTests 11件成功、個人版ビルド・ローカル署名検証成功。ヘルパー導入や実機取得は未実施。

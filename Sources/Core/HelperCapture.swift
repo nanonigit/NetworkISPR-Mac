@@ -33,7 +33,7 @@ public actor HelperCaptureBroker {
     public init() { sourceFactory = { try PcapCaptureSource(interface: $0) } }
     init(sourceFactory: @escaping @Sendable (String) throws -> any CaptureSource) { self.sourceFactory = sourceFactory }
 
-    public func start(owner: UUID, interface: String, authorized: Bool) throws {
+    func start(owner: UUID, interface: String, authorized: Bool) throws {
         guard authorized else { throw HelperCaptureError.permissionRequired }
         guard source == nil else { throw HelperCaptureError.busy }
         guard !interface.isEmpty, interface.utf8.count < Int(IFNAMSIZ), if_nametoindex(interface) != 0 else {

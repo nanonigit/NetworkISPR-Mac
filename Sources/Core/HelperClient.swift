@@ -23,7 +23,7 @@ public actor HelperCaptureClient {
         HelperCaptureClient(transport: NativeHelperRPC(trust: try HelperTrustConfiguration.currentApp()))
     }
 
-    public func start(interface: String, authorized: Bool) async throws {
+    func start(interface: String, authorized: Bool) async throws {
         guard authorized else { throw HelperCaptureError.permissionRequired }
         guard !closed else { throw HelperClientError.connectionClosed }
         guard !running else { throw HelperClientError.busy }

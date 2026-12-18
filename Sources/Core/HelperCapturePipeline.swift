@@ -52,7 +52,7 @@ public actor HelperCapturePipeline {
         await engine?.setStorageLimitMode(mode)
     }
 
-    public func start(interface: String, directory: URL, authorized: Bool) async throws {
+    func start(interface: String, directory: URL, authorized: Bool) async throws {
         guard authorized else { throw HelperCaptureError.permissionRequired }
         guard generation == nil else { throw HelperClientError.busy }
         guard !interface.isEmpty, interface.utf8.count < Int(IFNAMSIZ), if_nametoindex(interface) != 0 else {
