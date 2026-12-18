@@ -612,3 +612,13 @@ A real Authorization Services reference without administrator rights and a destr
 一時領域で、現行版より1つ新しいschemaVersionの設定が管理者復旧時に初回バックアップで置き換わる問題を再現。バージョンを独立して読み、新しい形式では復旧を中止。設定とバックアップのバイト一致を確認。破損時の復旧・承認再利用防止を含む3件成功。保護版ビルドとローカル署名検証成功。OSへの導入、実運用データの移行なし。
 
 An older helper previously overwrote newer policy data during recovery. The regression test now verifies that both files remain unchanged. Three focused tests passed.
+
+### B8 SEC-02 MCP監査の実機受入（2026-12-18）
+
+fd11fa8の個人版で保存先・試験アプリ識別子を分離。日本語のセキュリティ設定 → 監査でmacOS管理者認証を行い、同梱MCPを別プロセスで起動して合成データのlist_flowsを実行した。
+
+- 保持設定オフでは期限切れ1件を保持。画面から7日を保存するとCLIも7日を返し、次の追記で期限切れ1件だけ消え、当日の3件が残った。
+- 新たな期限切れ記録を追加し再度追記。同日中の再整理はなく5件。バックアップを照合後、画面から期限切れ削除を認証。表示は削除1件、残り4件は元の行とバイト一致。
+- MCP履歴だけの全消去を認証。画面の成功表示、共有ログ0件、ポリシー履歴7件を確認。アプリ終了後も7日設定を保持し、別プロセスで1件再記録できた。通常版には変更なし。
+
+The native audit controls and bundled MCP shared a seven-day retention setting. Automatic cleanup and manual pruning each removed only one expired fixture. Clearing MCP records preserved all seven policy events and subsequent writes succeeded.
