@@ -716,9 +716,7 @@ final class AppModel {
         }
     }
 
-    var hasFlowEncryptionGroup: Bool {
-        (try? FlowStorageConfiguration().keychainAccessGroup) != nil
-    }
+    var flowStorageOptions: FlowStorageConfiguration? { try? FlowStorageConfiguration() }
 
     var hasFlowDatabasePathOverride: Bool {
         ProcessInfo.processInfo.environment["NETWORKISPR_FLOW_DB"] != nil

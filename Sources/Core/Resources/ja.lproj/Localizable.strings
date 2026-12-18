@@ -501,3 +501,5 @@
 "Use an Apple-signed app and helper from the same team." = "同じチームのApple発行証明書で署名したアプリとヘルパーを使用してください。";
 "Check helper registration and approval in System Settings > General > Login Items & Extensions." = "システム設定の「一般」→「ログイン項目と機能拡張」でヘルパーの登録と許可を確認してください。";
 "Check the policy service and migration status. Do not replace an existing policy." = "ポリシー管理サービスの稼働と移行状況を確認してください。既存の設定は上書きしないでください。";
+"Personal builds store database keys in the Mac login keychain. macOS may ask for access again for MCP or after an update." = "個人版はMacのログインキーチェーンにDBの鍵を保存します。MCPの利用時やアプリ更新後にmacOSがアクセス許可を求める場合があります。";
+"No default user keychain is available. The encrypted copy was cancelled. No keychain reset is needed." = "既定のキーチェーンが見つからないため暗号化コピーを中止しました。キーチェーンのリセットは不要です。";

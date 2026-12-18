@@ -7,8 +7,24 @@ public struct FlowStorageConfiguration: Sendable {
     public let retentionDays: Int
     public let hasDatabasePathOverride: Bool
     private let usesSavedSelection: Bool
+    private let keyStore: (any FlowPayloadKeyStoring)?
+    public var supportsEncryption: Bool { keyStore != nil }
+    public var usesPersonalKeychain: Bool { supportsEncryption && keychainAccessGroup == nil }
+
+    private static var personalStore: KeychainFlowPayloadKeyStore? {
+        #if DEBUG && !NETWORKISPR_PROTECTED_POLICY
+        if Bundle.main.object(forInfoDictionaryKey: "NetworkISPRPersonal") as? Bool == true {
+            return .personal
+        }
+        #endif
+        return nil
+    }
 
     public init(environment: [String: String] = ProcessInfo.processInfo.environment, selectedEncryptedPath: String? = nil) throws {
+        try self.init(environment: environment, selectedEncryptedPath: selectedEncryptedPath, personalStore: Self.personalStore)
+    }
+
+    init(environment: [String: String], selectedEncryptedPath: String?, personalStore: (any FlowPayloadKeyStoring)?) throws {
         usesSavedSelection = environment["NETWORKISPR_FLOW_DB"] == nil && selectedEncryptedPath != nil
         hasDatabasePathOverride = environment["NETWORKISPR_FLOW_DB"] != nil
         if let path = environment["NETWORKISPR_FLOW_DB"] {
@@ -30,8 +46,10 @@ public struct FlowStorageConfiguration: Sendable {
                 throw FlowDatabaseError.payloadProtection("NETWORKISPR_FLOW_KEYCHAIN_GROUP is invalid.")
             }
             keychainAccessGroup = group
+            keyStore = try KeychainFlowPayloadKeyStore(accessGroup: group)
         } else {
-            guard !usesSavedSelection else {
+            keyStore = personalStore
+            guard !usesSavedSelection || personalStore != nil else {
                 throw FlowDatabaseError.payloadProtection("The selected encrypted database requires a signed Keychain access group.")
             }
             keychainAccessGroup = nil
@@ -64,20 +82,20 @@ public struct FlowStorageConfiguration: Sendable {
         }
         try await securityPolicy.setEncryptedFlowDatabasePath(url?.path) {
             guard let url else { return }
-            guard let keychainAccessGroup else {
+            guard let keyStore else {
                 throw FlowDatabaseError.payloadProtection("The selected encrypted database requires a signed Keychain access group.")
             }
-            _ = try FlowDatabase.openWithManagedPayloadKey(
-                fileURL: url, accessGroup: keychainAccessGroup, retentionDays: retentionDays,
+            _ = try FlowDatabase(
+                fileURL: url, retentionDays: retentionDays, keyStore: keyStore, requireManagedProtection: true,
                 createIfMissing: false, securityPolicy: securityPolicy
             )
         }
     }
 
     public func open(securityPolicy: SecurityPolicyEngine, createIfMissing: Bool = true) throws -> FlowDatabase {
-        if let keychainAccessGroup {
-            return try FlowDatabase.openWithManagedPayloadKey(
-                fileURL: databaseURL, accessGroup: keychainAccessGroup, retentionDays: retentionDays,
+        if let keyStore, usesSavedSelection || keychainAccessGroup != nil {
+            return try FlowDatabase(
+                fileURL: databaseURL, retentionDays: retentionDays, keyStore: keyStore, requireManagedProtection: true,
                 createIfMissing: createIfMissing && !usesSavedSelection, securityPolicy: securityPolicy
             )
         }
@@ -86,11 +104,11 @@ public struct FlowStorageConfiguration: Sendable {
     }
 
     public func copyPlaintextToEncrypted(at destination: URL, securityPolicy: SecurityPolicyEngine) async throws -> Int {
-        guard let keychainAccessGroup else {
+        guard let keyStore else {
             throw FlowDatabaseError.payloadProtection("Set NETWORKISPR_FLOW_KEYCHAIN_GROUP to the signed access group.")
         }
         return try await FlowDatabase.copyPlaintextToManagedDatabase(
-            from: databaseURL, to: destination, accessGroup: keychainAccessGroup, securityPolicy: securityPolicy
+            from: databaseURL, to: destination, keyStore: keyStore, securityPolicy: securityPolicy
         )
     }
 }

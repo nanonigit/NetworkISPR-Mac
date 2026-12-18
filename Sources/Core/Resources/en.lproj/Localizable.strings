@@ -501,3 +501,5 @@
 "Use an Apple-signed app and helper from the same team." = "Use an Apple-signed app and helper from the same team.";
 "Check helper registration and approval in System Settings > General > Login Items & Extensions." = "Check helper registration and approval in System Settings > General > Login Items & Extensions.";
 "Check the policy service and migration status. Do not replace an existing policy." = "Check the policy service and migration status. Do not replace an existing policy.";
+"Personal builds store database keys in the Mac login keychain. macOS may ask for access again for MCP or after an update." = "Personal builds store database keys in the Mac login keychain. macOS may ask for access again for MCP or after an update.";
+"No default user keychain is available. The encrypted copy was cancelled. No keychain reset is needed." = "No default user keychain is available. The encrypted copy was cancelled. No keychain reset is needed.";

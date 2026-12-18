@@ -9,7 +9,10 @@ protocol FlowPayloadKeyStoring: Sendable {
 }
 
 struct KeychainFlowPayloadKeyStore: FlowPayloadKeyStoring {
-    let accessGroup: String
+    private let accessGroup: String?
+
+    static let personal = KeychainFlowPayloadKeyStore()
+    private init() { accessGroup = nil }
 
     init(accessGroup: String) throws {
         guard !accessGroup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -21,7 +24,18 @@ struct KeychainFlowPayloadKeyStore: FlowPayloadKeyStoring {
     func createKey(id: UUID) throws -> SymmetricKey {
         let key = SymmetricKey(size: .bits256)
         var attributes = query(id: id)
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        if accessGroup != nil {
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        } else {
+            // Preflight the user's file-based store before SecItemAdd can offer to reset it.
+            var keychain: SecKeychain?
+            guard SecKeychainCopyDomainDefault(.user, &keychain) == errSecSuccess, let keychain else {
+                throw FlowDatabaseError.payloadProtection(Localization.current.text(
+                    "No default user keychain is available. The encrypted copy was cancelled. No keychain reset is needed."
+                ))
+            }
+            attributes[kSecUseKeychain as String] = keychain
+        }
         attributes[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
         let status = SecItemAdd(attributes as CFDictionary, nil)
         guard status == errSecSuccess else {
@@ -52,8 +66,17 @@ struct KeychainFlowPayloadKeyStore: FlowPayloadKeyStoring {
         }
     }
 
-    private func query(id: UUID) -> [String: Any] {
-        [
+    func query(id: UUID) -> [String: Any] {
+        guard let accessGroup else {
+            // Use macOS file-based Keychain ACLs. Never retry a failed shared-group lookup here.
+            return [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "com.nanonigit.NetworkISPRMac.personal.flow-payload",
+                kSecAttrAccount as String: id.uuidString,
+                kSecUseDataProtectionKeychain as String: false
+            ]
+        }
+        return [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.nanonigit.NetworkISPRMac.flow-payload",
             kSecAttrAccount as String: id.uuidString,

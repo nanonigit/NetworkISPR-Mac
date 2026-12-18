@@ -114,6 +114,49 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         }
     }
 
+    func testPersonalKeychainRoundTrip() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["NETWORKISPR_TEST_PERSONAL_KEYCHAIN"] == "1")
+        let id = UUID()
+        let store = KeychainFlowPayloadKeyStore.personal
+        let key = try store.createKey(id: id)
+        defer { XCTAssertNoThrow(try store.deleteKey(id: id)) }
+        XCTAssertEqual(try store.loadKey(id: id), key)
+    }
+
+    func testPersonalEncryptedCopySelectionAndMissingKey() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("source.sqlite")
+        let destination = root.appendingPathComponent("encrypted.sqlite")
+        let policy = try await policyAllowing(.configureFlowStorage)
+        try await policy.setDisposition(.allow, for: .exportTrafficData, in: .secure)
+        let keys = TestFlowPayloadKeyStore()
+        let source = try FlowStorageConfiguration(environment: ["NETWORKISPR_FLOW_DB": file.path],
+                                                  selectedEncryptedPath: nil, personalStore: keys)
+        let db = try source.open(securityPolicy: policy)
+        let data = Data("personal-copy-738902".utf8)
+        try await db.upsertBatch([HTTPFlow(id: "sample", method: "POST", scheme: "https", host: "test.local",
+                                           port: 443, path: "/", requestBody: data)])
+        XCTAssertEqual(keys.keyCount, 0)
+        let count = try await source.copyPlaintextToEncrypted(at: destination, securityPolicy: policy)
+        XCTAssertEqual(count, 1)
+        XCTAssertNil(try Data(contentsOf: destination).range(of: data))
+        let settings = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: nil, personalStore: keys)
+        try await settings.saveEncryptedDatabaseSelection(at: destination, securityPolicy: policy)
+        let selected = await policy.snapshot().encryptedFlowDatabasePath
+        XCTAssertEqual(selected, destination.path)
+        let reopened = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: selected, personalStore: keys)
+        let rows = try await reopened.open(securityPolicy: policy).fetchFlows()
+        XCTAssertEqual(rows.first?.requestBody, data)
+        let lost = TestFlowPayloadKeyStore()
+        let missing = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: selected, personalStore: lost)
+        XCTAssertThrowsError(try missing.open(securityPolicy: policy))
+        XCTAssertEqual(lost.keyCount, 0)
+        let shared = try FlowStorageConfiguration(environment: ["NETWORKISPR_FLOW_KEYCHAIN_GROUP": "fixture.group"],
+                                                  selectedEncryptedPath: selected, personalStore: keys)
+        XCTAssertFalse(shared.usesPersonalKeychain)
+    }
+
     func testSavedEncryptedDatabaseSelectionUsesConfiguredKeychainAndRequiresAnExistingFile() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

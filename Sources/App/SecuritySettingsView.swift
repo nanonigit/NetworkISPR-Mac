@@ -208,12 +208,15 @@ struct SecuritySettingsView: View {
             Section(LocalizedStringKey("Encrypted flow database")) {
                 Text(LocalizedStringKey("Save a separate encrypted copy of the HTTP flows. The original database stays selected."))
                     .foregroundStyle(.secondary)
-                if !model.hasFlowEncryptionGroup {
+                if model.flowStorageOptions?.usesPersonalKeychain == true {
+                    Text(LocalizedStringKey("Personal builds store database keys in the Mac login keychain. macOS may ask for access again for MCP or after an update."))
+                        .foregroundStyle(.secondary)
+                } else if model.flowStorageOptions?.supportsEncryption != true {
                     Text(LocalizedStringKey("Requires a signed build with a shared Keychain access group and NETWORKISPR_FLOW_KEYCHAIN_GROUP set at launch."))
                         .foregroundStyle(.secondary)
                 }
                 Button("Save encrypted flow database copy", action: copyEncryptedDatabase)
-                    .disabled(!model.hasFlowEncryptionGroup || isCopyingDatabase || isChangingDatabaseSelection || snapshot.configurationIssue != nil)
+                    .disabled(model.flowStorageOptions?.supportsEncryption != true || isCopyingDatabase || isChangingDatabaseSelection || snapshot.configurationIssue != nil)
                 if isCopyingDatabase {
                     ProgressView(LocalizedStringKey("Creating encrypted copy"))
                 }
@@ -228,7 +231,7 @@ struct SecuritySettingsView: View {
                         LabeledContent("Saved database for next launch", value: path)
                     }
                     Button("Choose encrypted flow database") { updateDatabaseSelection(clear: false) }
-                        .disabled(!model.hasFlowEncryptionGroup || isChangingDatabaseSelection || isCopyingDatabase || snapshot.configurationIssue != nil)
+                        .disabled(model.flowStorageOptions?.supportsEncryption != true || isChangingDatabaseSelection || isCopyingDatabase || snapshot.configurationIssue != nil)
                     if snapshot.encryptedFlowDatabasePath != nil {
                         Button("Clear saved database selection") { updateDatabaseSelection(clear: true) }
                             .disabled(isChangingDatabaseSelection || isCopyingDatabase || snapshot.configurationIssue != nil)

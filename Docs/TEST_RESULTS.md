@@ -552,3 +552,9 @@ The native client exchanged Unicode JSON with the official Python SDK server. An
 - Apple Developer Program加入、Developer ID取得、外部配布と公証を個人版の目標から除外。過去の署名版に関する記録は当時の試験条件。
 - bash Scripts/build-app.sh --personal で既存のDebug構成とアドホック署名を使用し、build/Personal に梱包。codesign --verify --deep --strict が成功。一時ホームでアプリの --diagnostics と同梱MCPの --mcp-audit-retention は終了0。--helper-preflight は想定どおり終了78。登録やOS設定の変更なし。
 - 個人版の同一UIDからの改ざん防止、特権サービスと暗号化DB鍵共有は未解決。G01/G19の状態はブロック中から実装中へ変更。係数はともに0.25で進捗率は変わらない。
+
+## 2026-12-18 B8 / 個人版の暗号化コピー
+
+- 個人版の両バンドルだけでローカルキーチェーンの鍵保存を有効化。既存の明示的な共有グループ指定を優先。LazywebのFrontegg、Microsoft Authの検索結果を参考に、既存の暗号化設定欄で保存先とアクセス許可を説明。
+- 関連6件成功。実キーチェーンではランダムな試験IDで鍵の登録・照合・削除。試験用鍵ストアではコピー・設定保存・再読込・鍵紛失拒否を確認。個人版ビルドと署名整合性確認も成功。
+- 一時ホームでの同梱MCP試験中に「キーチェーンが見つかりません」が表示された。通常のユーザー環境には既定のlogin.keychain-dbがあり、一時ホームにはなかった。試験を停止し保存前に既定キーチェーンを確認する処理を追加。同じ環境で再試験し、リセット要求を出さず終了1、出力なし、新たな作業ファイル残存なしを確認。通常環境の鍵試験と日英カタログも再確認。キーチェーンのリセット・設定変更なし。アプリとMCPでの同一鍵の利用は未検証。

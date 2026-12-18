@@ -29,6 +29,11 @@ cp "$binary_dir/NetworkISPRMCP" "$mcp_app_dir/Contents/MacOS/NetworkISPRMCP"
 cp Resources/NetworkISPRMCP-Info.plist "$mcp_app_dir/Contents/Info.plist"
 ln -sfn ../Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP "$app_dir/Contents/MacOS/NetworkISPRMCP"
 cp Resources/Info.plist "$app_dir/Contents/Info.plist"
+if [[ "${1:-}" == --personal ]]; then
+    for bundle in "$app_dir" "$mcp_app_dir"; do
+        /usr/bin/plutil -insert NetworkISPRPersonal -bool YES "$bundle/Contents/Info.plist"
+    done
+fi
 bash Scripts/build-icon.sh "$app_dir/Contents/Resources/AppIcon.icns"
 cp -R "$binary_dir/NetworkISPR_NetworkISPRCore.bundle" "$app_dir/Contents/Resources/"
 for locale in en ja; do
