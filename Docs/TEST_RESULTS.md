@@ -628,3 +628,5 @@ The native audit controls and bundled MCP shared a seven-day retention setting. 
 2026-12-18 B8実機 — 修正版の3署名と設置済みピンの一致を確認。登録時にOperation not permitted、OS登録記録あり、再確認でrequiresApproval。launchctlでサービス未起動。通常データの移行なし。OS設定から共有開始後に既定経路en0→en5、上流DHCP、CoreWLAN en0 hostAP、ap1とbridge100の稼働・所属を確認。子機からの通信と実XPCは未検証。
 
 2026-12-18 B8 — 共有用Wi-Fi設定後に利用者が子機の接続成功を報告。Mac側で既定経路en5、bridge100稼働とap1所属、動的ARPエントリを再確認。ARP件数から端末数・DHCP配布・NAT成功は判定しない。子機の自動IP取得と別回線を使わないHTTPS表示は確認待ち。
+
+2026-12-18 B8 — 子機で https://example.com 表示成功の利用者報告。同時期のMacは既定経路en5、bridge100にap1所属。別回線の無効化やDHCP・DNS・NAT単独の証明は未取得。個人保護版はlaunchd経由でUID 0のヘルパー起動を確認。初期化前のMCP読取は終了1。分離ホームのSecure初期値（承認・監査0、既定バイト列のSHA256一致）を管理者認証後にXPC保存・読戻し成功。別プロセスの同梱MCPは保持設定offを取得。旧版MCPは終了1（拒否箇所は未特定）。保護ディレクトリは通常ユーザー読書き不可。通常JSONは試験前後でSHA256一致。

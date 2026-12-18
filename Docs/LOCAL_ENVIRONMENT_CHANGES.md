@@ -25,3 +25,5 @@ Wi-Fi、Internet Sharing、pf、ルート優先順位、CA信頼、sudoers、ヘ
 2026-12-18 — 許可を受け、/Library/Application Support/NetworkISPR-Protected/NetworkISPR Mac.app と /private/var/db/com.nanonigit.NetworkISPRMac.pins.json を新設（root所有）。通常版の移行なし。撤去時は登録済みなら先に該当サービスを登録解除し、管理者が今回の設置物だけを退避する。共有の元設定はオフ、経路Wi-Fi、共有先なし。
 
 2026-12-18 — 初版とピンは設置先のv1配下へ退避し、4707c86の修正版と対応するピンを設置。ヘルパーはOS承認待ち。インターネット共有をiPhone USBからWi-Fiのみへ有効化。既存のWPA2/WPA3設定を維持。元に戻す場合は共有を停止し、Wi-Fiの共有先指定を外して共有元をWi-Fiに戻す。
+
+2026-12-18 — ヘルパー登録有効化後、利用者の明示承認で個人保護版を空のSecure設定から初期化。/private/var/db/com.nanonigit.NetworkISPRMac.Policy はroot所有0700。通常版の初回取込は以後不可。撤去時も保護データを削除しない。共有は引き続き有効。
