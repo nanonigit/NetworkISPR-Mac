@@ -23,3 +23,5 @@ Wi-Fi、Internet Sharing、pf、ルート優先順位、CA信頼、sudoers、ヘ
 同日の後続検証ではiPhone USBがmacOSで未接続、アプリでも候補なしだった。以前のHTTPS成功はその時点の証拠であり現在の疎通を保証しない。利用者へ再接続を依頼中。Internet Sharingはオフ、共有元Wi-Fi、共有先未選択を読み取り確認し、変更しなかった。
 
 2026-12-18 — 許可を受け、/Library/Application Support/NetworkISPR-Protected/NetworkISPR Mac.app と /private/var/db/com.nanonigit.NetworkISPRMac.pins.json を新設（root所有）。通常版の移行なし。撤去時は登録済みなら先に該当サービスを登録解除し、管理者が今回の設置物だけを退避する。共有の元設定はオフ、経路Wi-Fi、共有先なし。
+
+2026-12-18 — 初版とピンは設置先のv1配下へ退避し、4707c86の修正版と対応するピンを設置。ヘルパーはOS承認待ち。インターネット共有をiPhone USBからWi-Fiのみへ有効化。既存のWPA2/WPA3設定を維持。元に戻す場合は共有を停止し、Wi-Fiの共有先指定を外して共有元をWi-Fiに戻す。
