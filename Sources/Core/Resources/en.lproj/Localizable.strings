@@ -289,7 +289,7 @@
 "Manage audit log" = "Manage audit log";
 "Generate test evidence" = "Generate test evidence";
 "Network isolation" = "Network isolation";
-"Controls proxy listeners outside numeric loopback, including hostnames." = "Controls proxy listeners outside numeric loopback, including hostnames.";
+"Controls proxy listeners outside numeric loopback, including hostnames." = "Controls proxy listeners outside numeric loopback (including hostnames) and the USB HTTPS check. USB approval scope: USB uplink HTTPS verification.";
 "Send data to cloud AI" = "Send data to cloud AI";
 "Use local language model" = "Use local language model";
 "MCP server access" = "MCP server access";

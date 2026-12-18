@@ -125,6 +125,8 @@ With the proxy stopped and no current CA, choose **Restore CA…** and select a 
 
 The Mac app and MCP use **Analyze traffic** with scope `passive HTTP flow analysis` for passive analysis of stored HTTP flows. This also applies to the app's offline and AI reports. MCP still evaluates its server access rule, and AI providers still apply the configured transmission policy. The HTTP proxy checks the analysis rule for its configured listen address before startup.
 
+The USB HTTPS check evaluates evidence generation, interface selection and network isolation together. Evidence and isolation use the scope `USB uplink HTTPS verification`. Interface selection uses the selected interface name. Denial or missing approval prevents the request and preserves other one-time grants.
+
 The proxy also checks **Network isolation** when the listen address is anything other than a numeric loopback address. Hostnames and wildcard addresses use the same policy. The default Secure profile uses Ask with a scope such as `proxy listener 192.0.2.5:8080`. While running, the app checks the relevant rules once per second and stops its proxy if an applicable rule changes to Deny or the policy becomes unreadable. The check leaves approved Ask sessions running and does not consume approvals. System-wide isolation remains a separate requirement.
 
 Live packet capture uses the same runtime policy check for its selected interface, capture, analysis, and registered-helper rules. A denial or unreadable policy stops capture through its normal PCAP close routine. This stop runs independently of Internet Sharing.

@@ -588,3 +588,9 @@ Audit changes now preserve one-time grants on authentication failure and recheck
 a84507dから試験用の保存先とアプリ識別子を分離。通常のログインキーチェーンと日本語の管理画面を使用。試験用Testing設定でDB選択・出力・MCP読出しを許可。合成HTTPフロー1件を暗号化コピーし、管理者認証後に次回起動先を保存。別プロセスの同梱MCPをDB上書きなしで起動し、stdioの初期化とget_flow_bodyで元のリクエスト本文16バイトとの一致を確認。コピー本体に平文なし。試験版を終了・再起動し、HTTPフロー画面のPOST test.local 1件と開いている暗号化DBのパスを確認。終了後に当該試験鍵のみ削除し不在を確認。実運用データ移行・保護版XPCは対象外。
 
 The isolated personal app saved and selected an encrypted copy through the native UI. Bundled MCP returned the exact synthetic request body over stdio. After relaunch, the app showed the single flow and held the selected encrypted database open. The test key was removed.
+
+### B8 USB疎通確認の隔離判定
+
+隔離Denyで存在しない試験回線の検証まで進むことを再現。共通の一括判定へ隔離を追加し、Denyと未承認Askで回線検出前に停止、他の単発承認を維持。承認後は回線検証に進み、対応する単発承認を消費。日英カタログを含む関連5件成功。個人版ビルドとローカル署名検証成功。外部通信、OS設定変更、iPhone実機疎通は行っていない。
+
+USB probe isolation now runs before interface discovery. Five focused checks passed with a synthetic interface. This does not verify system-wide isolation or live tethering.

@@ -289,7 +289,7 @@
 "Manage audit log" = "監査ログ管理";
 "Generate test evidence" = "検証用データ生成";
 "Network isolation" = "ネットワーク隔離";
-"Controls proxy listeners outside numeric loopback, including hostnames." = "ループバックIPアドレス以外でのプロキシ待受を制御します。ホスト名での待受も対象です。";
+"Controls proxy listeners outside numeric loopback, including hostnames." = "ループバックIP以外のプロキシ待受（ホスト名を含む）とUSBのHTTPS疎通確認を制御します。USBの承認範囲は USB uplink HTTPS verification です。";
 "Send data to cloud AI" = "クラウドAIへのデータ送信";
 "Use local language model" = "ローカルLLMの利用";
 "MCP server access" = "MCPサーバーへのアクセス";
