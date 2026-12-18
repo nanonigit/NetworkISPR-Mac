@@ -600,3 +600,9 @@ USB probe isolation now runs before interface discovery. Five focused checks pas
 合成応答で隔離Askが送信を止めなかったことを再現。共通判定に送信同意をクラウドAI操作だけに適用する処理を追加。修正後は未承認の隔離Askで送信0回、Allow後の503応答時に隔離Denyへ変更すると再試行と外部モデル一覧取得を拒否（合計1回）。ローカルOllama、偽ループバック名、マスキング、再試行、USB一括判定を含む6件と日英カタログ1件成功。個人版ビルド・署名検証成功。実クラウド送信なし。
 
 Synthetic AI transport tests verified that cloud consent cannot override isolation. Changing isolation to Deny after the first response stopped retries and remote model discovery. No external provider received data.
+
+### SEC-01 macOS認証情報の拒否（匿名XPC）
+
+実際のAuthorization Servicesで管理者権限を取得していない認証情報を作り、有効な参照を維持した場合とdestroyRightsで破棄した場合の2条件を試験。匿名XPCのPolicyEndpointがTestingへの変更をともに拒否し、再読込で元データの完全一致を確認。対象1件合格。権限取得済みの認証の失効、別ユーザー、root所有領域、署名付きMachサービスは未検証。
+
+A real Authorization Services reference without administrator rights and a destroyed reference both failed to change the temporary policy via anonymous XPC. The test did not install a helper or validate a separate macOS account.

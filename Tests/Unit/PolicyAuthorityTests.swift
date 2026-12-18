@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import Security
 @testable import NetworkISPRCore
 
 private struct RuntimeChannel: PolicyChannel {
@@ -76,6 +77,39 @@ final class PolicyAuthorityTests: XCTestCase, @unchecked Sendable {
         let request = PolicyEnvelope(command: .commit, revision: Data(SHA256.hash(data: data)), payload: change)
         XCTAssertThrowsError(try send(request))
         XCTAssertEqual(try send(.init(command: .read)), data)
+    }
+
+    func testXPCRejectsUnprivilegedAndInvalidatedAuthorizationForms() throws {
+        let initial = try JSONEncoder().encode(SecurityPolicySnapshot())
+        _ = try store.apply(.init(command: .migrate, payload: initial), administrator: true)
+        let delegate = TestListener(store: store)
+        let listener = NSXPCListener.anonymous()
+        listener.delegate = delegate
+        listener.resume()
+        defer { listener.invalidate(); withExtendedLifetime(delegate) {} }
+        let channel = TestChannel(endpoint: listener.endpoint)
+        let change = try JSONEncoder().encode(SecurityPolicySnapshot(activeProfile: .testing))
+        for invalidated in [false, true] {
+            var ref: AuthorizationRef?
+            guard AuthorizationCreate(nil, nil, [], &ref) == errAuthorizationSuccess, let ref else {
+                throw SecurityPolicyError.administratorAuthorizationRequired
+            }
+            var released = false
+            defer { if !released { AuthorizationFree(ref, [.destroyRights]) } }
+            var form = AuthorizationExternalForm()
+            guard AuthorizationMakeExternalForm(ref, &form) == errAuthorizationSuccess else {
+                throw SecurityPolicyError.administratorAuthorizationRequired
+            }
+            if invalidated {
+                let result = AuthorizationFree(ref, [.destroyRights])
+                released = true
+                XCTAssertEqual(result, errAuthorizationSuccess)
+            }
+            let request = PolicyEnvelope(command: .commit, revision: Data(SHA256.hash(data: initial)),
+                                         payload: change, credential: withUnsafeBytes(of: &form) { Data($0) })
+            XCTAssertThrowsError(try channel.send(request))
+            XCTAssertEqual(try channel.send(.init(command: .read)), initial)
+        }
     }
 
     func testMigrationAndRecoveryNeverOverwriteHealthyPolicyOrReplayGrants() throws {
