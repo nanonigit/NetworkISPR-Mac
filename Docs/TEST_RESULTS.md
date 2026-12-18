@@ -626,3 +626,5 @@ The native audit controls and bundled MCP shared a seven-day retention setting. 
 2026-12-18 B8 — 役割別署名・ピン検査、匿名XPCの双方のハッシュ不一致拒否、初回登録のDeny・変更・登録状態、共有状態読取前の拒否、設定への誘導と選択変更、日英リソースの対象試験に合格。実機で設置前の署名要件拒否と設置後のアプリ・ヘルパー検査成功を確認。初回登録でOSログに record not found。分離したアプリで状態値3を再現し、明示的な初回登録のみnotFoundも対象に修正。承認待ち・登録済み・不明の拒否試験合格。試験画面でen5のDHCP方式と共有設定のAskを確認。
 
 2026-12-18 B8実機 — 修正版の3署名と設置済みピンの一致を確認。登録時にOperation not permitted、OS登録記録あり、再確認でrequiresApproval。launchctlでサービス未起動。通常データの移行なし。OS設定から共有開始後に既定経路en0→en5、上流DHCP、CoreWLAN en0 hostAP、ap1とbridge100の稼働・所属を確認。子機からの通信と実XPCは未検証。
+
+2026-12-18 B8 — 共有用Wi-Fi設定後に利用者が子機の接続成功を報告。Mac側で既定経路en5、bridge100稼働とap1所属、動的ARPエントリを再確認。ARP件数から端末数・DHCP配布・NAT成功は判定しない。子機の自動IP取得と別回線を使わないHTTPS表示は確認待ち。
