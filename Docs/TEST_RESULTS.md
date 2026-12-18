@@ -571,3 +571,9 @@ The native client exchanged Unicode JSON with the official Python SDK server. An
 認証前に承認を消費していたため、管理者認証失敗による単発承認の消失と、認証中の別プロセス相当のDeny変更を見落とした履歴消去を一時ファイルと独立エンジンで再現（修正前2件失敗）。監査設定、履歴消去、MCP監査管理で事前判定と認証後の承認消費を分離し、更新ロック内でもDenyを確認。修正後の関連8件成功。認証代替を使用。実画面でのOS認証は未検証。
 
 Audit changes now preserve one-time grants on authentication failure and recheck policy after authentication. Both regressions reproduced before the fix. Eight focused tests passed with test authorizers. Native prompt handling remains unverified.
+
+### B8 個人版の監査操作と暗号化DB選択
+
+- 3dbc53fの個人版に同梱したMCPで、一時ホームの合成監査履歴と保持137日の設定を使用。履歴消去、期限切れ削除、保持日数変更の各操作でDenyと未承認Askを確認。全6通りで終了1、合成履歴と保持日数を維持。鍵の操作は行っていない。
+- DB検証中に許可がDenyになっても保存先が変わる問題を一時ポリシーで再現。検証前の判定と検証後の承認消費を分け、保存ロック内でもDenyを確認。対象6件成功、個人版再ビルド成功。実キーチェーンの別プロセス間復号は別試験。
+- The packaged MCP kept synthetic audit data and retention settings intact across six denied or unapproved commands. The database selection regression reproduced before the fix. Six focused tests passed after rechecking authorization following key validation.

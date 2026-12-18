@@ -1119,13 +1119,17 @@ public actor SecurityPolicyEngine {
         }
     }
 
-    private func authorizeAuditChange(scope: String) async throws -> PolicyAdminRight? {
-        switch try evaluate(.manageAuditLog, scope: scope, now: Date(), operationApproved: false,
+    private func preflightChange(_ operation: SecurityOperation, scope: String) throws {
+        switch try evaluate(operation, scope: scope, now: Date(), operationApproved: false,
                             deferAllowedDecision: true) {
-        case .denied: throw SecurityPolicyError.operationDenied(operation: .manageAuditLog, scope: scope)
-        case .approvalRequired: throw SecurityPolicyError.approvalRequired(operation: .manageAuditLog, scope: scope)
+        case .denied: throw SecurityPolicyError.operationDenied(operation: operation, scope: scope)
+        case .approvalRequired: throw SecurityPolicyError.approvalRequired(operation: operation, scope: scope)
         case .allowedByPolicy, .allowedByApproval: break
         }
+    }
+
+    private func authorizeAuditChange(scope: String) async throws -> PolicyAdminRight? {
+        try preflightChange(.manageAuditLog, scope: scope)
         let right = try await authorizePolicyChange()
         try Task.checkCancellation()
         try require(.manageAuditLog, scope: scope)
@@ -1162,11 +1166,17 @@ public actor SecurityPolicyEngine {
         if let path, !SecurityPolicySnapshot.isValidFlowDatabasePath(path) { throw POSIXError(.EINVAL) }
         let right = try await authorizePolicyChange()
         try Task.checkCancellation()
-        try require(.configureFlowStorage, scope: "encrypted flow database selection")
+        let scope = "encrypted flow database selection"
+        try preflightChange(.configureFlowStorage, scope: scope)
         try validate()
         try Task.checkCancellation()
+        // A Keychain prompt may outlive a grant or a change of profile.
+        try require(.configureFlowStorage, scope: scope)
         try withLockedState {
             try ensureConfigurationWritable()
+            guard state.disposition(for: .configureFlowStorage) != .deny else {
+                throw SecurityPolicyError.operationDenied(operation: .configureFlowStorage, scope: scope)
+            }
             var updated = state
             updated.encryptedFlowDatabasePath = path
             try persist(updated, right: right)

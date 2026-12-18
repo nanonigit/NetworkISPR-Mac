@@ -112,6 +112,29 @@ final class SecurityPolicyTests: XCTestCase {
         XCTAssertEqual(snapshot.activeProfile, .secure)
     }
 
+    func testEncryptedSelectionHonorsDenialDuringKeychainValidation() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("policy.json")
+        let policy = SecurityPolicyEngine(fileURL: url, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true))
+        try await policy.setDisposition(.allow, for: .configureFlowStorage, in: .secure)
+        let original = folder.appendingPathComponent("original.sqlite").path
+        try await policy.setEncryptedFlowDatabasePath(original) {}
+        do {
+            try await policy.setEncryptedFlowDatabasePath(folder.appendingPathComponent("new.sqlite").path) {
+                var latest = try JSONDecoder().decode(SecurityPolicySnapshot.self, from: Data(contentsOf: url))
+                latest.profileRules[.secure]?[.configureFlowStorage] = .deny
+                try JSONEncoder().encode(latest).write(to: url)
+            }
+            XCTFail("Selection changed after permission was revoked")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .operationDenied(operation: .configureFlowStorage, scope: "encrypted flow database selection"))
+        }
+        let saved = await policy.snapshot()
+        XCTAssertEqual(saved.encryptedFlowDatabasePath, original)
+        XCTAssertEqual(saved.disposition(for: .configureFlowStorage), .deny)
+    }
+
     func testEncryptedDatabaseSelectionRequiresAdminAndPersistsOnlyAfterValidation() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
