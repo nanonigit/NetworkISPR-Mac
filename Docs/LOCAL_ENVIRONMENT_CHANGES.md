@@ -31,3 +31,15 @@ Wi-Fi、Internet Sharing、pf、ルート優先順位、CA信頼、sudoers、ヘ
 2026-12-18 夜 — 再開時はUSB未接続、AP未稼働。接続設定に変更なし。テストの通常版監査履歴への混入はTEST_RESULTS記載のとおり復旧。Time Machineの読取専用マウントは解除済み。保護版は既存のアプリとピンを維持。保持設定の変更なし。
 
 2026-12-18 B8 — 個人保護版の監査保持を一時的に3650日にし、オフに復帰。通常版の保存ファイルに差分なし。nobodyの試験は一時領域で1回。ヘルパー更新、データ移行、回線変更なし。
+
+### 2026-12-19 個人保護版 23bf567 の更新失敗と復旧
+
+対象は /Library/Application Support/NetworkISPR-Protected/NetworkISPR Mac.app と /private/var/db/com.nanonigit.NetworkISPRMac.pins.json のみ。旧版とピンを同設置先の rollback-23bf567 に退避し、署名を照合。before-23bf567 は最初の準備中断時の一時領域で復旧には使わない。両版ともアプリ0.1.0 (2)、MCPビルド1、取得IPC応答版1。ヘルパー独自のバージョン表示なし。アドホック署名のCDHashは以下の通り。
+
+| 対象 | 旧版 | 23bf567 |
+|---|---|---|
+| アプリ | fd12ad0b89959038dbeb0ce6a6b969df88bed8f6 | 4ce86e2498c935a458e0718b6b42c58d2d96c7ed |
+| MCP | a0f3ff429ed921e53537d9e9b65241f0302d1c20 | e7694c4b9ae64a4849b9b0cc2c8b2453dcb1edae |
+| Helper | 1997909f48e4a6b34ef54873c860d3076c4021a2 | cdec8f2dfaa253b593ffea7cd8db5a154c656409 |
+
+旧登録のまま再起動するとLaunch Constraint Violation。新旧で同じMachサービス名・plistでも署名変更後の起動許可は保証されない。検証を中断し旧版のContentsとピンのみ復元。保護ポリシーを移行・復元せず、ネットワーク設定は変更していない。再試行では対象サービスの登録状態とOS承認を確認し、実行中のプロセスとMCPの読み戻しが両方成功するまで更新成功にしない。
