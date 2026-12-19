@@ -513,3 +513,8 @@
 "Client IPv4 (blank for all devices)" = "Client IPv4 (blank for all devices)";
 "Enter a valid client IPv4 address." = "Enter a valid client IPv4 address.";
 "Cannot apply the client capture filter." = "Cannot apply the client capture filter.";
+"Retry DHCP on selected USB interface" = "Retry DHCP on selected USB interface";
+"Requests a new DHCP check. USB connectivity may briefly change. Manual IP settings are preserved." = "Requests a new DHCP check. USB connectivity may briefly change. Manual IP settings are preserved.";
+"DHCP retry requested. Refresh and verify the USB connection again." = "DHCP retry requested. Refresh and verify the USB connection again.";
+"Check that the selected USB service has IPv4 enabled and uses DHCP. No settings were changed." = "Check that the selected USB service has IPv4 enabled and uses DHCP. No settings were changed.";
+"macOS could not refresh USB networking. Check permissions or renew the lease in Network settings under TCP/IP." = "macOS could not refresh USB networking. Check permissions or renew the lease in Network settings under TCP/IP.";

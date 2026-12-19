@@ -113,6 +113,7 @@ final class AppModel {
     var selectedUplink = "" {
         didSet {
             guard selectedUplink != oldValue else { return }
+            dhcpRetryMessage = nil
             sharingObservation = nil
             sharingUserConfirmed = false
             uplinkEvidence = nil
@@ -856,9 +857,34 @@ final class AppModel {
                          sharingConfirmed: sharingUserConfirmed, clientConfirmed: clientUserConfirmed, now: observationTime)
     }
 
+    private(set) var dhcpRetryMessage: String?
+    private(set) var isRetryingDHCP = false
+
+    func retryUSBDHCP() async {
+        guard !isRetryingDHCP, !isProbingUplink, !isRefreshing, !capture.isRunning,
+              let candidate = snapshot?.iPhoneCandidates.first(where: { $0.name == selectedUplink }) else { return }
+        isRetryingDHCP = true
+        defer { isRetryingDHCP = false }
+        dhcpRetryMessage = nil
+        do {
+            try await SharingSetup.retryDHCP(on: candidate, policy: securityPolicy, currentSelection: {
+                self.capture.isRunning || self.isProbingUplink ? "" : self.selectedUplink
+            })
+            uplinkEvidence = nil
+            uplinkError = nil
+            sharingObservation = nil
+            sharingUserConfirmed = false
+            dhcpRetryMessage = localization.text("DHCP retry requested. Refresh and verify the USB connection again.")
+            await refresh()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func verifyUplink() {
-        guard !isProbingUplink, !selectedUplink.isEmpty else { return }
+        guard !isRetryingDHCP, !isProbingUplink, !selectedUplink.isEmpty else { return }
         isProbingUplink = true
+        dhcpRetryMessage = nil
         uplinkError = nil
         uplinkEvidence = nil
         let name = selectedUplink

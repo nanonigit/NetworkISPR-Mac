@@ -1,8 +1,9 @@
 import Foundation
+import Security
 import CoreWLAN
 import SystemConfiguration
 
-/// The wizard can open macOS settings. Only macOS applies AP, DHCP and NAT changes.
+/// The wizard can open macOS settings. macOS manages downstream AP, DHCP and NAT changes.
 public enum SharingSetup {
     @MainActor
     public static func openSettings(
@@ -83,5 +84,74 @@ extension SharingSetup {
         return SharingObservation(hostAccessPoints: accessPoints.sorted(), uplinkIPv4Methods: methods.sorted(),
                                   activeBridges: snapshot.bridgeCandidates.filter(\.isUp).map(\.name).sorted(),
                                   observedAt: snapshot.observedAt)
+    }
+}
+
+extension SharingSetup {
+    /// Requests a retry on the upstream DHCP client. No preferences are written.
+    @MainActor
+    public static func retryDHCP(on candidate: InterfaceObservation, policy: SecurityPolicyEngine,
+                                 currentSelection: () -> String) async throws {
+        try await retryDHCP(on: candidate, policy: policy, currentSelection: currentSelection,
+                            discover: NetworkDiscovery.snapshot, request: requestRefresh)
+    }
+
+    @MainActor
+    static func retryDHCP(on candidate: InterfaceObservation, policy: SecurityPolicyEngine,
+                          currentSelection: () -> String, discover: () throws -> NetworkSnapshot,
+                          request: (String) throws -> Void) async throws {
+        let name = candidate.name
+        guard UplinkProbeRequest.isValidInterfaceName(name),
+              NetworkSnapshot(interfaces: [candidate]).iPhoneCandidates.contains(candidate),
+              currentSelection() == name else { throw UplinkProbeError.interfaceChanged }
+        try Task.checkCancellation()
+        let scope = "USB DHCP " + name
+        try await policy.requireAll([.init(.selectNetworkInterface, scope: name),
+                                     .init(.networkConfiguration, scope: scope),
+                                     .init(.networkIsolation, scope: scope)])
+        try Task.checkCancellation()
+        guard currentSelection() == name, try discover().iPhoneCandidates.contains(candidate) else {
+            throw UplinkProbeError.interfaceChanged
+        }
+        try request(name)
+    }
+
+    static func usesDHCP(_ config: [String: Any]) -> Bool {
+        config[kSCPropNetIPv4ConfigMethod as String] as? String == kSCValNetIPv4ConfigMethodDHCP as String
+    }
+
+    private static func requestRefresh(_ name: String) throws {
+        var auth: AuthorizationRef?
+        guard AuthorizationCreate(nil, nil, [], &auth) == errAuthorizationSuccess, let auth else {
+            throw DHCPRetryError.unavailable
+        }
+        defer { AuthorizationFree(auth, []) }
+        guard let prefs = SCPreferencesCreateWithAuthorization(nil, "NetworkISPR USB DHCP" as CFString, nil, auth),
+              let set = SCNetworkSetCopyCurrent(prefs),
+              let services = SCNetworkSetCopyServices(set) as? [SCNetworkService] else {
+            throw DHCPRetryError.unavailable
+        }
+        let matches = services.filter { service in
+            guard SCNetworkServiceGetEnabled(service), let interface = SCNetworkServiceGetInterface(service) else { return false }
+            return SCNetworkInterfaceGetBSDName(interface) as String? == name
+        }
+        guard matches.count == 1, let service = matches.first,
+              let interface = SCNetworkServiceGetInterface(service),
+              let ipv4 = SCNetworkServiceCopyProtocol(service, kSCNetworkProtocolTypeIPv4),
+              SCNetworkProtocolGetEnabled(ipv4),
+              let config = SCNetworkProtocolGetConfiguration(ipv4) as? [String: Any],
+              usesDHCP(config)
+        else { throw DHCPRetryError.notDHCP }
+        guard SCNetworkInterfaceForceConfigurationRefresh(interface) else { throw DHCPRetryError.unavailable }
+    }
+}
+
+private enum DHCPRetryError: LocalizedError {
+    case notDHCP, unavailable
+    var errorDescription: String? {
+        switch self {
+        case .notDHCP: Localization.current.text("Check that the selected USB service has IPv4 enabled and uses DHCP. No settings were changed.")
+        case .unavailable: Localization.current.text("macOS could not refresh USB networking. Check permissions or renew the lease in Network settings under TCP/IP.")
+        }
     }
 }

@@ -303,3 +303,48 @@ extension UplinkProbeTests {
         XCTAssertTrue(Set(observation.activeBridges).isSubset(of: Set(current.bridgeCandidates.map(\.name))))
     }
 }
+
+extension UplinkProbeTests {
+    func testDHCPRetryExcludesManualAndMissingConfiguration() {
+        XCTAssertFalse(SharingSetup.usesDHCP([:]))
+        XCTAssertFalse(SharingSetup.usesDHCP(["ConfigMethod": "Manual"]))
+        XCTAssertTrue(SharingSetup.usesDHCP(["ConfigMethod": "DHCP"]))
+    }
+
+    @MainActor
+    func testUSBRetryChecksPolicyAndCurrentInterfaceBeforeRequest() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        let usb = InterfaceObservation(name: "en802", displayName: "iPhone USB", kind: .ethernet, addresses: [], isUp: false)
+        let scope = "USB DHCP " + usb.name
+        let grant = try await policy.grantApproval(for: .networkConfiguration, scope: scope,
+                                                   expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        var retries: [String] = []
+        for rule in [SecurityDisposition.deny, .ask] {
+            try await policy.setDisposition(rule, for: .networkIsolation, in: .secure)
+            do {
+                try await SharingSetup.retryDHCP(on: usb, policy: policy, currentSelection: { usb.name }, discover: {
+                    XCTFail("Denied before discovery")
+                    return NetworkSnapshot(interfaces: [])
+                }, request: { retries.append($0) })
+                XCTFail("Missing isolation refusal")
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, rule == .deny ? .operationDenied(operation: .networkIsolation, scope: scope)
+                                                     : .approvalRequired(operation: .networkIsolation, scope: scope))
+            }
+            let snapshot = await policy.snapshot()
+            XCTAssertEqual(snapshot.approvals.map(\.id), [grant.id])
+        }
+        try await policy.setDisposition(.allow, for: .networkIsolation, in: .secure)
+        try await SharingSetup.retryDHCP(on: usb, policy: policy, currentSelection: { usb.name },
+                                        discover: { NetworkSnapshot(interfaces: [usb]) }, request: { retries.append($0) })
+        let snapshot = await policy.snapshot()
+        XCTAssertTrue(snapshot.approvals.isEmpty)
+        try await policy.setDisposition(.allow, for: .networkConfiguration, in: .secure)
+        do {
+            try await SharingSetup.retryDHCP(on: usb, policy: policy, currentSelection: { usb.name },
+                                             discover: { NetworkSnapshot(interfaces: []) }, request: { retries.append($0) })
+            XCTFail("Stale interface")
+        } catch UplinkProbeError.interfaceChanged {}
+        XCTAssertEqual(retries, [usb.name])
+    }
+}

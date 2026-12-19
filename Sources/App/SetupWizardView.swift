@@ -44,6 +44,12 @@ struct SetupWizardView: View {
                         }
                         Text("この試験はMacからのIPv4 HTTPSのみを確認します。USB経由のDNS、Wi-Fi共有、対象機器の通信は別途検証が必要です。")
                             .font(.caption).foregroundStyle(.secondary)
+                        Button("Retry DHCP on selected USB interface") { Task { await model.retryUSBDHCP() } }
+                            .disabled(model.selectedUplink.isEmpty || model.isRefreshing || model.isRetryingDHCP ||
+                                      model.isProbingUplink || model.capture.isRunning)
+                        Text("Requests a new DHCP check. USB connectivity may briefly change. Manual IP settings are preserved.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let message = model.dhcpRetryMessage { Text(message) }
                     case 1:
                         Text("macOSのインターネット共有を設定します").font(.headline)
                         Text("「システム設定 → 一般 → 共有 → インターネット共有」で、共有元にiPhone USB、共有先にWi-Fiを選択します。Wi-Fiのネットワーク名とパスワードを設定し、共有を有効にしてください。")
@@ -106,7 +112,7 @@ struct UplinkProbeControls: View {
             Text("回線を選択").tag("")
             ForEach(candidates) { Text(verbatim: $0.name + " · " + $0.displayName).tag($0.name) }
         }
-        .disabled(candidates.isEmpty || model.isProbingUplink)
+        .disabled(candidates.isEmpty || model.isProbingUplink || model.isRetryingDHCP)
 
         Text("AppleのHTTPSページに1回接続します。モバイル通信を使用します。ネットワーク設定は変更しません。")
             .font(.callout)

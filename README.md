@@ -155,3 +155,5 @@ Before updating an installed personal protected build, run `bash Scripts/check-p
 The [helper update procedure](Docs/HELPER_TRUST.md) requires an installed build with update preparation support. The restored legacy build lacks this command. Do not overwrite it in place.
 
 Manual and batch HTTP sends require network isolation approval in scope `HTTP <host>` when set to Ask. Redirect responses are returned without following them. Deny stops subsequent batch sends.
+
+In the iPhone USB setup step, request a DHCP retry on the selected uplink. USB connectivity may briefly change. Interface selection uses the interface name, while network configuration and isolation use `USB DHCP <interface>`. Refresh and verify connectivity after requesting a retry. This leaves manual IP settings and downstream DHCP service unchanged.
