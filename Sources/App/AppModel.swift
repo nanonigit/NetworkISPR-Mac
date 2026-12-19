@@ -936,6 +936,10 @@ final class AppModel {
             if previousUplink != observedUplink || previousWiFi != observed.wifiInterfaces.map(\.name) {
                 sharingUserConfirmed = false
             }
+            if let selected = snapshot?.interfaces.first(where: { $0.name == selectedInterface }),
+               !observed.stillContainsCaptureInterface(selected) {
+                authorized = false
+            }
             snapshot = observed
             if observedUplink == nil {
                 selectedUplink = ""
@@ -992,9 +996,19 @@ final class AppModel {
         isBusy = true
         defer { isBusy = false }
         do {
+            guard authorized, let selected = snapshot?.interfaces.first(where: { $0.name == selectedInterface }) else {
+                throw HelperCaptureError.permissionRequired
+            }
+            let client = captureClientIPv4
             await engine.setStorageLimitMode(pcapLimitMode)
-            try await engine.start(interface: selectedInterface, directory: saveDirectory, authorized: authorized,
-                                   clientIPv4: captureClientIPv4.isEmpty ? nil : captureClientIPv4)
+            let observed = try await Task.detached(priority: .userInitiated) { try NetworkDiscovery.snapshot() }.value
+            guard authorized, selectedInterface == selected.name, captureClientIPv4 == client,
+                  observed.stillContainsCaptureInterface(selected) else {
+                authorized = false
+                throw CaptureFileError.invalid("Capture selection changed. Refresh and confirm the intended interface and device.")
+            }
+            try await engine.start(interface: selected.name, directory: saveDirectory, authorized: authorized,
+                                   clientIPv4: client.isEmpty ? nil : client)
             importedFile = nil
             importHasMore = false
             lastPreviewNumber = nil

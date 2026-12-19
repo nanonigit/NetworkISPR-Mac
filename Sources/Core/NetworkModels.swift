@@ -80,6 +80,14 @@ public struct NetworkSnapshot: Codable, Sendable {
         self.warnings = warnings
     }
 
+    /// Detect observable adapter changes without treating a DHCP renewal as replacement.
+    public func stillContainsCaptureInterface(_ selected: InterfaceObservation) -> Bool {
+        interfaces.contains {
+            $0.name == selected.name && $0.kind == selected.kind &&
+            $0.displayName == selected.displayName && $0.usbHardware == selected.usbHardware
+        }
+    }
+
     /// A label is a hint, not a hardware identity or an Internet connectivity test.
     public var iPhoneCandidates: [InterfaceObservation] {
         interfaces.filter { interface in

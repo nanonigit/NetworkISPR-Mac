@@ -41,3 +41,21 @@ final class DiscoveryCaptureTests: XCTestCase {
         }
     }
 }
+
+extension DiscoveryCaptureTests {
+    func testCaptureSelectionInvalidatesReusedInterfaceNameButAllowsAddressRenewal() {
+        let phone = USBHardwareEvidence(vendorID: 0x05ac, productName: "iPhone")
+        let selected = InterfaceObservation(name: "en42", displayName: "USB", kind: .ethernet,
+                                            addresses: ["192.0.2.2"], isUp: true, usbHardware: phone)
+        func matches(_ kind: InterfaceKind, _ hardware: USBHardwareEvidence?, _ label: String = "USB") -> Bool {
+            let updated = InterfaceObservation(name: "en42", displayName: label, kind: kind,
+                                               addresses: ["192.0.2.3"], isUp: true, usbHardware: hardware)
+            return NetworkSnapshot(interfaces: [updated]).stillContainsCaptureInterface(selected)
+        }
+        XCTAssertTrue(matches(.ethernet, phone))
+        XCTAssertFalse(matches(.wifi, phone))
+        XCTAssertFalse(matches(.ethernet, nil))
+        XCTAssertFalse(matches(.ethernet, phone, "Other service"))
+        XCTAssertFalse(NetworkSnapshot(interfaces: []).stillContainsCaptureInterface(selected))
+    }
+}

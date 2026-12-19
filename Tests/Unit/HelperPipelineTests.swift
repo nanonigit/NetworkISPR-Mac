@@ -1,4 +1,5 @@
 import XCTest
+import CPcap
 @testable import NetworkISPRCore
 
 private final class PipelineSource: CaptureSource, @unchecked Sendable {
@@ -15,6 +16,7 @@ private final class PipelineSource: CaptureSource, @unchecked Sendable {
 
 private final class LoopbackHelperRPC: HelperRPCTransport, @unchecked Sendable {
     let session: HelperConnectionSession
+    init(broker: HelperCaptureBroker) { session = HelperConnectionSession(broker: broker) }
     init(source: PipelineSource) {
         session = HelperConnectionSession(broker: HelperCaptureBroker(sourceFactory: { _ in source }))
     }
@@ -163,6 +165,52 @@ final class HelperPipelineTests: XCTestCase {
         do { try await start.value; XCTFail() }
         catch { XCTAssertTrue(error.localizedDescription.contains("secondary flush failure")) }
         try await stop.value
+    }
+
+    func testClientScopeSurvivesBothCapturePathsThroughPreviewAndPCAP() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let input = directory.appendingPathComponent("mixed.pcap")
+        let writer = try PCAPWriter(url: input, linkType: 1)
+        var expected: [Data] = []
+        // Fill exactly one native read batch after filtering, without reading past offline EOF.
+        for n in 0..<256 {
+            let pair: (UInt8, UInt8) = [(2, 3), (1, 2), (4, 5), (2, 1)][n % 4]
+            let data = Data(Array(repeating: UInt8(0), count: 12) + [8, 0, 69, 0, 0, 20, 0, UInt8(n), 0, 0,
+                64, 1, 0, 0, 192, 0, 2, pair.0, 192, 0, 2, pair.1])
+            if pair.0 == 1 || pair.1 == 1 { expected.append(data) }
+            try writer.append(.init(number: n, timestamp: Date(), wireLength: UInt32(data.count), data: data, linkType: 1))
+        }
+        try writer.close()
+        let open: @Sendable (String) throws -> any CaptureSource = { _ in
+            var error = [CChar](repeating: 0, count: Int(PCAP_ERRBUF_SIZE))
+            return try PcapCaptureSource(takingOwnershipOf: XCTUnwrap(pcap_open_offline(input.path, &error)))
+        }
+        struct Admin: SecurityPolicyAdminAuthorizing {
+            func authorizePolicyChange() async -> Bool { true }
+        }
+        for useHelper in [false, true] {
+            let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: Admin())
+            try await policy.setDisposition(.allow, for: .usePrivilegedHelper, in: .secure)
+            let local = CaptureEngine(sourceFactory: open, automaticPolling: false, securityPolicy: policy)
+            let rpc = LoopbackHelperRPC(broker: HelperCaptureBroker(sourceFactory: open))
+            let client = HelperCaptureClient(transport: rpc)
+            let helper = HelperCapturePipeline(clientFactory: { client }, automaticPolling: false, securityPolicy: policy)
+            let service = CaptureService(local: local, helper: helper, registration: {
+                useHelper ? .enabled : .notRegistered
+            }, securityPolicy: policy)
+            try await service.start(interface: "lo0", directory: directory, authorized: true, clientIPv4: "192.0.2.1")
+            if !useHelper { _ = await local.processAvailablePackets() }
+            try await service.stop()
+            let status = await service.status()
+            XCTAssertNil(status.failure)
+            XCTAssertEqual(status.packetCount, expected.count)
+            XCTAssertEqual(status.preview.map(\.data), expected)
+            XCTAssertEqual(status.files.count, 1)
+            let saved = try PCAPReader.read(url: XCTUnwrap(status.files.first))
+            XCTAssertEqual(saved.packets.map(\.data), expected)
+        }
     }
 
     func testTypedHelperSessionSavesActualPCAPInUserPipeline() async throws {

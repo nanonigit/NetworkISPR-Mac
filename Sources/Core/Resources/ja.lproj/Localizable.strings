@@ -518,3 +518,4 @@
 "DHCP retry requested. Refresh and verify the USB connection again." = "DHCPの再試行を要求しました。再検出してUSBの疎通を確認してください。";
 "Check that the selected USB service has IPv4 enabled and uses DHCP. No settings were changed." = "選択したUSBサービスのIPv4が有効で、DHCPを使用していることを確認してください。設定は変更していません。";
 "macOS could not refresh USB networking. Check permissions or renew the lease in Network settings under TCP/IP." = "macOSでUSB回線を更新できませんでした。権限を確認するか、ネットワーク設定のTCP/IPでリースを更新してください。";
+"Capture selection changed. Refresh and confirm the intended interface and device." = "取得対象が変わりました。再検出して回線と対象機器を確認してください。";

@@ -157,3 +157,5 @@ The [helper update procedure](Docs/HELPER_TRUST.md) requires an installed build 
 Manual and batch HTTP sends require network isolation approval in scope `HTTP <host>` when set to Ask. Redirect responses are returned without following them. Deny stops subsequent batch sends.
 
 In the iPhone USB setup step, request a DHCP retry on the selected uplink. USB connectivity may briefly change. Interface selection uses the interface name, while network configuration and isolation use `USB DHCP <interface>`. Refresh and verify connectivity after requesting a retry. This leaves manual IP settings and downstream DHCP service unchanged.
+
+Capture rechecks the selected interface before starting. A change in interface type, service name or USB evidence requires renewed confirmation. These checks cannot distinguish devices with identical descriptors.
