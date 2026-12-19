@@ -12,6 +12,52 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         let proxy: Int
     }
 
+    func testHTTPIsolationAndRedirectOnRealLoopback() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let hits = dir.appendingPathComponent("requests")
+        let origin = Process()
+        let stdout = Pipe()
+        origin.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        origin.arguments = ["-I", "-u", "-c", Self.webSocketFixture + Self.originSource, "--isolation", hits.path]
+        origin.standardOutput = stdout
+        try origin.run()
+        defer {
+            if origin.isRunning { origin.terminate() }
+            origin.waitUntilExit()
+        }
+        let port = try JSONDecoder().decode(Int.self, from: stdout.fileHandleForReading.availableData)
+        let host = "127.0.0.1"
+        let base = "http://\(host):\(port)"
+        let file = dir.appendingPathComponent("policy.json")
+        let admin = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: Administrator())
+        let client = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: Administrator())
+        let sender = RepeaterService(securityPolicy: client)
+        let scope = "HTTP " + host
+        try await admin.setDisposition(.allow, for: .activeScan, in: .secure)
+        for rule in [SecurityDisposition.deny, .ask] {
+            try await admin.setDisposition(rule, for: .networkIsolation, in: .secure)
+            let blocked = await sender.send(.init(urlString: base + "/blocked"))
+            XCTAssertNil(blocked.response)
+            XCTAssertTrue(blocked.errorMessage?.contains(scope) == true)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: hits.path))
+        }
+        let grant = try await admin.grantApproval(for: .networkIsolation, scope: scope,
+                                                  expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        let redirect = await sender.send(.init(urlString: base + "/redirect"))
+        XCTAssertEqual(redirect.response?.statusCode, 307, redirect.errorMessage ?? "")
+        let saved = await admin.snapshot()
+        XCTAssertEqual(saved.auditEvents.last { $0.operation == .networkIsolation }?.approvalID, grant.id)
+        XCTAssertTrue(saved.approvals.isEmpty)
+        let replay = await sender.send(.init(urlString: base + "/replay"))
+        XCTAssertNil(replay.response)
+        try await admin.setDisposition(.allow, for: .networkIsolation, in: .secure)
+        let allowed = await sender.send(.init(urlString: base + "/allowed"))
+        XCTAssertEqual(allowed.response?.statusCode, 200)
+        XCTAssertEqual(try String(contentsOf: hits, encoding: .utf8), "/redirect\n/allowed\n")
+    }
+
     func testLocalHTTPHTTPSAndWebSocketFlowsSurviveProxyStop() async throws {
         guard let executable = ProcessInfo.processInfo.environment["NETWORKISPR_SMOKE_MITMDUMP"] else {
             throw XCTSkip("Set NETWORKISPR_SMOKE_MITMDUMP to run the opt-in loopback test.")
@@ -332,6 +378,15 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         protocol_version = "HTTP/1.1"
 
         def do_GET(self):
+            if sys.argv[1] == "--isolation":
+                with open(sys.argv[2], "a") as log:
+                    print(self.path, file=log)
+                if self.path == "/redirect":
+                    self.send_response(307)
+                    self.send_header("Location", "/must-not-receive")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
             if self.path == "/verify-wss":
                 self.echo_websocket()
                 return
@@ -359,6 +414,10 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             pass
 
     http = http_server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    if sys.argv[1] == "--isolation":
+        print(http.server_port, flush=True)
+        http.serve_forever()
+        sys.exit()
     https = http_server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(sys.argv[1], sys.argv[2])
