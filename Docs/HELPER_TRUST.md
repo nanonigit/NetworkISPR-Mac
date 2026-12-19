@@ -35,3 +35,9 @@
 通常個人版はローカルJSONを使用する。個人保護版はTeam ID版と同じXPC・認可処理を使い、固定識別子と管理者が確認したアプリ・MCP・ヘルパー別のCDHashを照合する。署名照合失敗時の切替はない。管理者がアプリを /Library/Application Support/NetworkISPR-Protected 配下、pins.json を /private/var/db/com.nanonigit.NetworkISPRMac.pins.json（root所有、0644、通常ファイル）に設置し、親を含め利用者の書込不可を確認する。
 
 設置済み実行ファイルで `--helper-preflight` と `--policy-preview` を確認し、初回のみ `--policy-register <SHA256> --confirm` を実行する。管理者認証後に登録状態を再確認し、OS承認待ちならログイン項目で対象を確認する。登録では設定を取り込まない。移行は別承認とバックアップが必要。登録済みの更新時は先に旧版を登録解除し、旧アプリとピンを一組で保管する。
+
+### 個人保護版の更新前確認
+
+設置済み環境ではビルド後、ファイルを変更する前に `bash Scripts/check-personal-update.sh` を実行する。候補の既定値は build/PersonalProtected。別の候補は絶対パスでディレクトリを渡す。現在と候補のアプリ、MCP、ヘルパーの署名・識別子・個別のピンを照合し、サービス定義を比較する。チェックは候補の実行、登録、置換を行わない。
+
+署名が変わる場合は終了78。現在の登録を残したまま入れ替えず、対象サービスの登録切替とmacOS承認を含む更新手順を準備する。終了0は同一構成を示すだけで、OSの許可とサービスの稼働は別途、設置版MCPの設定照会で確認する。
