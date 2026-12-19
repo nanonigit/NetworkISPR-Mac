@@ -2,6 +2,17 @@ import XCTest
 @testable import NetworkISPRCore
 
 final class LocalizationTests: XCTestCase {
+    func testPolicyErrorsExplainRecoveryInBothLanguages() {
+        let ja = Localization(language: .japanese)
+        let en = Localization(language: .english)
+        let auth = SecurityPolicyError.administratorAuthorizationRequired
+        XCTAssertTrue(auth.localizedErrorDescription(using: ja).contains("管理者として認証"))
+        XCTAssertTrue(auth.localizedErrorDescription(using: en).contains("authenticate as an administrator"))
+        let read = SecurityPolicyError.configurationUnreadable
+        XCTAssertTrue(read.localizedErrorDescription(using: ja).contains("ヘルパー"))
+        XCTAssertTrue(read.localizedErrorDescription(using: en).contains("helper"))
+    }
+
     func testBareHelperFindsEnclosingAppResourcesAfterRelocation() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

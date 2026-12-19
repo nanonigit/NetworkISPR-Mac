@@ -395,7 +395,7 @@ public enum SecurityPolicyError: Error, LocalizedError, Sendable, Equatable {
     public func localizedErrorDescription(using localization: Localization) -> String {
         switch self {
         case .administratorAuthorizationRequired:
-            return "Administrator authorization is required to change security policy."
+            return localization.text("Administrator authorization is required to change security policy.")
         case .approvalRequired(.usePrivilegedHelper, let scope):
             return localization.format("Approve use of the registered privileged helper for %@ in Security Settings.", scope)
         case .operationDenied(.usePrivilegedHelper, let scope):
@@ -413,7 +413,7 @@ public enum SecurityPolicyError: Error, LocalizedError, Sendable, Equatable {
         case .approvalNotFound:
             return "The approval no longer exists. Refresh the security settings and try again."
         case .configurationUnreadable:
-            return "The security policy file is unreadable. The policy was not changed."
+            return localization.text("Security policy could not be read.")
         case .persistenceFailed(let reason):
             return "The security policy could not be saved: \(reason)"
         }
