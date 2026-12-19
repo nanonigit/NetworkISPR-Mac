@@ -77,7 +77,17 @@ public actor HelperConnectionSession {
     private let broker: HelperCaptureBroker
     private var closed = false
     private var busy = false
-    public init(broker: HelperCaptureBroker) { self.broker = broker }
+    private let policyStore: ProtectedPolicyStore?
+
+    package init(broker: HelperCaptureBroker, callerUID: uid_t) throws {
+        self.broker = broker
+        policyStore = try ProtectedPolicyStore.system(uid: callerUID)
+    }
+
+    init(broker: HelperCaptureBroker, policyStore: ProtectedPolicyStore? = nil) {
+        self.broker = broker
+        self.policyStore = policyStore
+    }
 
     package func handle(_ data: Data) async throws -> Data {
         guard !closed else { throw HelperIPCError.connectionClosed }
@@ -90,6 +100,14 @@ public actor HelperConnectionSession {
         case .start:
             // decode guarantees these fields, but keep the privileged call fail-closed if the contract changes.
             guard let name = request.interface, let authorized = request.authorized else { throw HelperIPCError.invalidRequest }
+            // The signed app already evaluated Ask. Recheck revocation without consuming a second grant.
+            if let policyStore {
+                let bytes = try policyStore.apply(.init(command: .read), administrator: false)
+                let current = try ProtectedPolicyStore.decode(bytes)
+                guard !CaptureService.operations(usesHelper: true).contains(where: {
+                    current.disposition(for: $0) == .deny
+                }) else { throw HelperCaptureError.permissionRequired }
+            }
             try await broker.start(owner: owner, interface: name, authorized: authorized, clientIPv4: request.clientIPv4)
             response = HelperCaptureReply()
         case .next: response = try await HelperCaptureReply(batch: broker.next(owner: owner))

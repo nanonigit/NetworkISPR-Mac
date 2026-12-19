@@ -217,10 +217,18 @@ public actor FlowDatabase {
         try await copyToProtectedDatabase(at: destination, keyStore: KeychainFlowPayloadKeyStore(accessGroup: accessGroup))
     }
 
+    private static func authorizeEncryptedCopy(using policy: SecurityPolicyEngine) async throws {
+        let scope = "encrypted flow database copy"
+        try await policy.requireAll([
+            .init(.exportTrafficData, scope: scope),
+            .init(.configureFlowStorage, scope: scope)
+        ])
+    }
+
     static func copyPlaintextToManagedDatabase(
         from sourceURL: URL, to destination: URL, keyStore: any FlowPayloadKeyStoring, securityPolicy: SecurityPolicyEngine
     ) async throws -> Int {
-        try await securityPolicy.require(.exportTrafficData, scope: "encrypted flow database copy")
+        try await Self.authorizeEncryptedCopy(using: securityPolicy)
         try Task.checkCancellation()
         let source = try FlowDatabase(fileURL: sourceURL, createIfMissing: false, securityPolicy: securityPolicy)
         return try await source.copyAuthorizedSnapshot(to: destination, keyStore: keyStore)
@@ -230,7 +238,7 @@ public actor FlowDatabase {
         at destination: URL,
         keyStore: any FlowPayloadKeyStoring
     ) async throws -> Int {
-        try await securityPolicy.require(.exportTrafficData, scope: "encrypted flow database copy")
+        try await Self.authorizeEncryptedCopy(using: securityPolicy)
         return try await copyAuthorizedSnapshot(to: destination, keyStore: keyStore)
     }
 

@@ -22,6 +22,36 @@ private final class BrokerSource: CaptureSource, @unchecked Sendable {
 }
 
 final class HelperCaptureTests: XCTestCase {
+    func testHelperRechecksProtectedPolicyBeforeOpeningSource() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ProtectedPolicyStore(directory: root, owner: geteuid())
+        let request = try JSONEncoder().encode(HelperCaptureRequest(action: .start, interface: "lo0", authorized: true))
+        let source = BrokerSource()
+        let broker = HelperCaptureBroker(sourceFactory: { _ in source })
+        let session = HelperConnectionSession(broker: broker, policyStore: store)
+        do { _ = try await session.handle(request); XCTFail("Missing policy") }
+        catch SecurityPolicyError.configurationUnreadable {}
+        var snapshot = SecurityPolicySnapshot()
+        let live = root.appendingPathComponent("policy.json")
+        for operation in CaptureService.operations(usesHelper: true) {
+            snapshot.profileRules[.secure]?[operation] = .deny
+            try JSONEncoder().encode(snapshot).write(to: live)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: live.path)
+            do { _ = try await session.handle(request); XCTFail("Revoked permission") }
+            catch HelperCaptureError.permissionRequired {}
+            snapshot.profileRules[.secure]?[operation] = .allow
+        }
+        // A consumed Ask grant is absent from the protected snapshot.
+        snapshot.profileRules[.secure]?[.usePrivilegedHelper] = .ask
+        let before = try JSONEncoder().encode(snapshot)
+        try before.write(to: live)
+        _ = try await session.handle(request)
+        XCTAssertEqual(try Data(contentsOf: live), before)
+        await session.close()
+        XCTAssertEqual(source.closes, 1)
+    }
+
     private func frame(_ count: Int) -> CaptureFrame {
         CaptureFrame(timestamp: Date(timeIntervalSince1970: 123), wireLength: UInt32(count), data: Data(repeating: 0, count: count))
     }

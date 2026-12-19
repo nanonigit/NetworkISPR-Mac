@@ -255,6 +255,21 @@ extension UplinkProbeTests {
             XCTAssertEqual(snapshot.approvals.map(\.id), [grant.id])
         }
         try await admin.setDisposition(.allow, for: .networkSharing, in: .secure)
+        for rule in [SecurityDisposition.deny, .ask] {
+            try await admin.setDisposition(rule, for: .networkIsolation, in: .secure)
+            do {
+                try await SharingSetup.openSettings(uplink: "en802", policy: reader,
+                                                    currentSelection: { "en802" }, open: { opened += 1 })
+                XCTFail("Isolation must be checked before network discovery")
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, rule == .deny ? .operationDenied(operation: .networkIsolation, scope: scope)
+                                                     : .approvalRequired(operation: .networkIsolation, scope: scope))
+            }
+            let state = await admin.snapshot()
+            XCTAssertEqual(state.approvals.map(\.id), [grant.id])
+        }
+        _ = try await admin.grantApproval(for: .networkIsolation, scope: scope,
+                                          expiresAt: Date().addingTimeInterval(60), oneShot: true)
         let usb = InterfaceObservation(name: "en802", displayName: "iPhone USB", kind: .ethernet, addresses: [], isUp: false)
         try await SharingSetup.perform(uplink: "en802", policy: reader, discover: { NetworkSnapshot(interfaces: [usb]) },
                                        currentSelection: { "en802" }, open: { opened += 1 })

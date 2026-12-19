@@ -147,3 +147,5 @@ USBのHTTPS疎通確認では、検証ログ生成・インターフェース選
 ### 分離した検証環境
 
 `bash Scripts/build-app.sh --verification` でアプリとMCPの専用識別子、保存先 `Application Support/NetworkISPR Verification`、ログインキーチェーン内の専用サービス名を確認します。検証版は常駐ヘルパーの登録ファイルを含みません。`bash Scripts/test-isolated.sh --filter PolicyAuthorityTests` は保存先を先に確認し、試験前後で通常版データのハッシュを比較します。同時書き込みを避けるため、通常版を終了してから実行してください。
+
+共有設定を開く前に、ネットワーク共有と同じ範囲で隔離設定も確認します。Wi-Fi AP・DHCP・NATの設定はmacOSで行います。暗号化コピーには `encrypted flow database copy` の範囲で出力と暗号化ストレージ設定の両方の許可が必要です。前提条件が満たされない場合、他の単発承認は消費しません。

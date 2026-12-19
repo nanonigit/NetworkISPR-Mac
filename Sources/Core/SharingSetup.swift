@@ -27,6 +27,7 @@ public enum SharingSetup {
         }
         requirements.append(.init(.networkConfiguration, scope: scope))
         requirements.append(.init(.networkSharing, scope: scope))
+        requirements.append(.init(.networkIsolation, scope: scope))
         try await policy.requireAll(requirements)
         try Task.checkCancellation()
         guard currentSelection() == uplink else { throw UplinkProbeError.interfaceChanged }

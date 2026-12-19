@@ -289,7 +289,7 @@
 "Manage audit log" = "Manage audit log";
 "Generate test evidence" = "Generate test evidence";
 "Network isolation" = "Network isolation";
-"Controls proxy listeners outside numeric loopback, including hostnames." = "Controls proxy listeners outside numeric loopback (including hostnames) and the USB HTTPS check. USB approval scope: USB uplink HTTPS verification. Remote AI scope: AI followed by a space and the hostname, e.g. AI api.openai.com.";
+"Controls proxy listeners outside numeric loopback, including hostnames." = "Controls proxy listeners outside numeric loopback (including hostnames) and the USB HTTPS check. USB approval scope: USB uplink HTTPS verification. Remote AI scope: AI followed by a space and the hostname, e.g. AI api.openai.com. Opening Internet Sharing settings uses the same scope as network sharing. macOS applies sharing changes separately.";
 "Send data to cloud AI" = "Send data to cloud AI";
 "Use local language model" = "Use local language model";
 "MCP server access" = "MCP server access";
@@ -346,12 +346,12 @@
 "Denied" = "Denied";
 "Approval is required for %@ in scope %@." = "Approval is required for %@ in scope %@.";
 "%@ is denied for scope %@." = "%@ is denied for scope %@.";
-"Administrator authorization is required to change security policy." = "Administrator authorization is required to change security policy.";
+"Administrator authorization is required to change security policy." = "macOS administrator authorization did not complete. Retry and authenticate as an administrator. An app approval alone cannot change this setting.";
 "Approval scope is invalid." = "Approval scope is invalid.";
 "Approval expiry must be in the future." = "Approval expiry must be in the future.";
 "Approvals can only be created for Ask rules." = "Approvals can only be created for Ask rules.";
 "This approval was changed elsewhere. Refresh the list and try again." = "This approval was changed elsewhere. Refresh the list and try again.";
-"Security policy could not be read." = "Security policy could not be read.";
+"Security policy could not be read." = "Cannot read the policy. For protected builds, check enrollment for this user, helper status and app signature. For local builds, check file read permissions.";
 "Security policy could not be saved. Review macOS permissions and available storage." = "Security policy could not be saved. Review macOS permissions and available storage.";
 "Security policy could not be saved: %@" = "Security policy could not be saved: %@";
 "Security action failed: %@" = "Security action failed: %@";

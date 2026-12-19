@@ -50,7 +50,11 @@ private final class CaptureListenerDelegate: NSObject, NSXPCListenerDelegate, @u
         guard connections < 4 else { lock.unlock(); return false }
         connections += 1
         lock.unlock()
-        let endpoint = CaptureEndpoint(broker: broker) { [weak self] in self?.releaseConnection() }
+        guard let session = try? HelperConnectionSession(broker: broker, callerUID: connection.effectiveUserIdentifier) else {
+            releaseConnection()
+            return false
+        }
+        let endpoint = CaptureEndpoint(session: session) { [weak self] in self?.releaseConnection() }
         connection.exportedInterface = NSXPCInterface(with: HelperCaptureXPC.self)
         connection.exportedObject = endpoint
         connection.interruptionHandler = { [weak connection] in
@@ -71,8 +75,8 @@ private final class CaptureEndpoint: NSObject, HelperCaptureXPC, @unchecked Send
     private let gate = HelperRequestGate()
     private let session: HelperConnectionSession
     private let onClose: @Sendable () -> Void
-    init(broker: HelperCaptureBroker, onClose: @escaping @Sendable () -> Void) {
-        session = HelperConnectionSession(broker: broker)
+    init(session: HelperConnectionSession, onClose: @escaping @Sendable () -> Void) {
+        self.session = session
         self.onClose = onClose
     }
 

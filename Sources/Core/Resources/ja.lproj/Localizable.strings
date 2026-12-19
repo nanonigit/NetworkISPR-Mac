@@ -289,7 +289,7 @@
 "Manage audit log" = "監査ログ管理";
 "Generate test evidence" = "検証用データ生成";
 "Network isolation" = "ネットワーク隔離";
-"Controls proxy listeners outside numeric loopback, including hostnames." = "ループバックIP以外のプロキシ待受（ホスト名を含む）とUSBのHTTPS疎通確認を制御します。USBの承認範囲は USB uplink HTTPS verification です。 外部AIの承認範囲は AI とホスト名を半角スペースで区切ります（例 AI api.openai.com）。";
+"Controls proxy listeners outside numeric loopback, including hostnames." = "ループバックIP以外のプロキシ待受（ホスト名を含む）とUSBのHTTPS疎通確認を制御します。USBの承認範囲は USB uplink HTTPS verification です。 外部AIの承認範囲は AI とホスト名を半角スペースで区切ります（例 AI api.openai.com）。 共有設定を開く場合はネットワーク共有と同じ承認範囲を使います。macOSの共有設定自体は変更しません。";
 "Send data to cloud AI" = "クラウドAIへのデータ送信";
 "Use local language model" = "ローカルLLMの利用";
 "MCP server access" = "MCPサーバーへのアクセス";
@@ -346,12 +346,12 @@
 "Denied" = "拒否";
 "Approval is required for %@ in scope %@." = "%@ は対象 %@ の承認が必要です。";
 "%@ is denied for scope %@." = "%@ は対象 %@ で拒否されています。";
-"Administrator authorization is required to change security policy." = "セキュリティポリシーの変更には管理者認証が必要です。";
+"Administrator authorization is required to change security policy." = "macOSの管理者認証が完了していません。再度操作し、管理者として認証してください。アプリの許可設定だけでは変更できません。";
 "Approval scope is invalid." = "承認範囲が正しくありません。";
 "Approval expiry must be in the future." = "承認期限は未来の日時を指定してください。";
 "Approvals can only be created for Ask rules." = "承認はAskルールに対してのみ作成できます。";
 "This approval was changed elsewhere. Refresh the list and try again." = "この承認は別の操作で変更されています。一覧を更新して再試行してください。";
-"Security policy could not be read." = "セキュリティポリシーを読み込めません。";
+"Security policy could not be read." = "ポリシーを読み込めません。保護版では現在のユーザーの初期登録、ヘルパーの稼働状態、アプリの署名を確認してください。通常版ではファイルの読み取り権限を確認してください。";
 "Security policy could not be saved. Review macOS permissions and available storage." = "セキュリティポリシーを保存できません。macOSの権限と空き容量を確認してください。";
 "Security policy could not be saved: %@" = "セキュリティポリシーを保存できません: %@";
 "Security action failed: %@" = "セキュリティ操作に失敗しました: %@";

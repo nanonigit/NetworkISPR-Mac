@@ -387,6 +387,7 @@ extension PolicyAuthorityTests {
         for (rule, approved) in [(SecurityDisposition.deny, false), (.ask, false), (.ask, true), (.allow, false)] {
             var snapshot = SecurityPolicySnapshot(approvals: approved ? grants : [])
             snapshot.profileRules[.secure]?[.networkConfiguration] = .allow
+            snapshot.profileRules[.secure]?[.networkIsolation] = .allow
             snapshot.profileRules[.secure]?[.authenticateAndAuthorize] = .allow
             for operation in operations { snapshot.profileRules[.secure]?[operation] = rule }
             let encoder = JSONEncoder()

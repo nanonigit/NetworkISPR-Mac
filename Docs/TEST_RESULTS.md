@@ -649,3 +649,11 @@ The native audit controls and bundled MCP shared a seven-day retention setting. 
 - testSharedPolicyMatrixAcrossXPCClients 合格。匿名XPCで共有設定への誘導、API、MCP Server、MCP Client、AIの5経路にDeny、Ask未承認、単発承認、Allowを適用。承認IDと消費、5操作の無認証Allow変更拒否と原本一致を確認。OS設定呼出しと外部通信は代替処理。
 - testXPCRejectsUnprivilegedAndInvalidatedAuthorizationForms をnobodyで1件実行し合格。起動時に元の作業ディレクトリへのアクセス警告あり。一時領域で権限なし・失効済み認証の変更拒否を確認。testIsolatedRecoveryThroughXPCWithMacAdministrator も合格。破損させた合成設定の無認証復旧拒否、管理者認証後のCustom・Deny復元、単発承認の再発行なし、バックアップ不変を確認。両試験とも匿名XPCで、設置済みroot領域は未変更。
 - 前回の監査混入は取得試験が通常版の既定ポリシーを使用したため。明示注入に加えXCTestの既定領域も分離。VerificationStorageTests 2件、個人Keychain往復・暗号化DB選択・不正起動設定3件合格。検証ビルドのアプリとMCPで保存先を確認し、DB・Keychainグループ・監査ログ上書きの計6件は終了78。通常版Application Support配下の全ファイルの相対パスと内容のSHA-256集計は試験前後で一致。
+
+### B8 6ef779c以降の差分検証
+
+- 設置済みMCPをnobodyで起動し、保持設定照会は読取不能で終了1。元UIDの情報は返らなかった。別UIDの設定が存在しない場合と接続拒否は区別できず、変更要求の拒否試験には数えない。
+- 隔離したroot所有の一時領域で testMigrationAndRecoveryNeverOverwriteHealthyPolicyOrReplayGrants 合格。正常時の上書き拒否、権限なしの復旧拒否、破損時のCustom復元、単発承認の再発行防止を確認。ストア直接試験であり実サービスの保護データは未操作。
+- 共有設定誘導、暗号化コピー、共通XPC、日英カタログの8件中7件成功。復旧試験の前提に保存設定Allowを追加し、失敗した1件と日英カタログを再実行して合格。Deny・未承認のAskでは先行する単発承認が残り、共有画面またはDBへ到達しないことを確認。
+- 取得関連5件合格。合成取得元で保護設定欠落と4種類のDenyで開始拒否、既承認Askの追加消費なしを確認。アプリでAskを評価し、ヘルパーはXPC接続元UIDの最新の拒否を開始前に再確認する。ヘルパー単独で承認IDを検証した証拠ではない。
+- 検証領域の事前試験2件合格。通常版Application Supportの全ファイルの指紋一致。個人保護版をビルドし署名を検証。ネットワーク設定変更、実機の取得、通常データ移行は実施していない。

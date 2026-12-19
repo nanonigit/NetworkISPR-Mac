@@ -147,3 +147,5 @@ Set `NETWORKISPR_FLOW_RETENTION_DAYS` to a positive number of days (default: 30)
 ### Isolated verification
 
 Run `bash Scripts/build-app.sh --verification` to check separate app and MCP identifiers, storage under `Application Support/NetworkISPR Verification`, and dedicated service names in the login Keychain. This build omits the launch daemon registration file. Run `bash Scripts/test-isolated.sh --filter PolicyAuthorityTests` to check storage first and compare personal data fingerprints before and after testing. Quit the personal app first to avoid concurrent writes.
+
+Opening Internet Sharing settings now checks network isolation in the same scope as sharing. macOS still applies Wi-Fi AP, DHCP and NAT changes. An encrypted copy requires both export and encrypted storage configuration permissions for `encrypted flow database copy`. A blocked prerequisite leaves other one-shot approvals intact.

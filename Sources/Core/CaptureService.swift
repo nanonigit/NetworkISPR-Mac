@@ -40,6 +40,12 @@ extension HelperCapturePipeline: CaptureBackend {}
 
 /// Routes the app's capture request without installing helpers or changing network settings.
 public actor CaptureService {
+    static func operations(usesHelper: Bool) -> [SecurityOperation] {
+        var operations: [SecurityOperation] = [.selectNetworkInterface, .packetCapture, .trafficAnalysis]
+        if usesHelper { operations.append(.usePrivilegedHelper) }
+        return operations
+    }
+
     private let local: any CaptureBackend
     private let helper: any CaptureBackend
     private let registration: @Sendable () -> HelperRegistrationStatus
@@ -90,13 +96,8 @@ public actor CaptureService {
         try Task.checkCancellation()
         if let clientIPv4 { try CaptureClientFilter.validate(clientIPv4) }
         let usesHelper = registration() == .enabled
-        var requirements = [
-            SecurityPolicyRequirement(.selectNetworkInterface, scope: interface),
-            SecurityPolicyRequirement(.packetCapture, scope: interface),
-            SecurityPolicyRequirement(.trafficAnalysis, scope: interface)
-        ]
-        if usesHelper {
-            requirements.append(SecurityPolicyRequirement(.usePrivilegedHelper, scope: interface))
+        let requirements = Self.operations(usesHelper: usesHelper).map {
+            SecurityPolicyRequirement($0, scope: interface)
         }
         try await securityPolicy.requireAll(requirements)
         guard generation == token else { throw CancellationError() }

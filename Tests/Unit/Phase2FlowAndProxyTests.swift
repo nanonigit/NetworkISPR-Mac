@@ -217,7 +217,23 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         } catch let error as SecurityPolicyError {
             XCTAssertEqual(error, .approvalRequired(operation: .exportTrafficData, scope: "encrypted flow database copy"))
         }
-        try await policy.setDisposition(.allow, for: .exportTrafficData, in: .secure)
+        let scope = "encrypted flow database copy"
+        let grant = try await policy.grantApproval(for: .exportTrafficData, scope: scope,
+                                                   expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        for rule in [SecurityDisposition.deny, .ask] {
+            try await policy.setDisposition(rule, for: .configureFlowStorage, in: .secure)
+            do {
+                _ = try await configuration.copyPlaintextToEncrypted(at: destination, securityPolicy: policy)
+                XCTFail("Storage policy must prevent access to source and destination")
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, rule == .deny ? .operationDenied(operation: .configureFlowStorage, scope: scope)
+                                                     : .approvalRequired(operation: .configureFlowStorage, scope: scope))
+            }
+            let state = await policy.snapshot()
+            XCTAssertEqual(state.approvals.map(\.id), [grant.id])
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+        }
+        try await policy.setDisposition(.allow, for: .configureFlowStorage, in: .secure)
         do {
             _ = try await configuration.copyPlaintextToEncrypted(at: destination, securityPolicy: policy)
             XCTFail("Copy must not create a missing source.")
@@ -231,6 +247,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let sourceURL = root.appendingPathComponent("source.sqlite")
         let targetURL = root.appendingPathComponent("encrypted.sqlite")
         let policy = try await policyAllowing(.exportTrafficData)
+        try await policy.setDisposition(.allow, for: .configureFlowStorage, in: .secure)
         let source = try FlowDatabase(fileURL: sourceURL, securityPolicy: policy)
         let keyStore = TestFlowPayloadKeyStore()
         let payload = Data("snapshot-secret-942".utf8)
@@ -275,6 +292,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         }
         XCTAssertEqual(keyStore.keyCount, 1)
         try await policy.setDisposition(.allow, for: .exportTrafficData, in: .secure)
+        try await policy.setDisposition(.allow, for: .configureFlowStorage, in: .secure)
         let rows = (0..<65).map { index in
             HTTPFlow(id: String(format: "%03d", index), method: "GET", scheme: "https",
                      host: "test.local", port: 443, path: "/")
@@ -311,6 +329,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let sourceURL = root.appendingPathComponent("source.sqlite")
         let targetURL = root.appendingPathComponent("encrypted.sqlite")
         let policy = try await policyAllowing(.exportTrafficData)
+        try await policy.setDisposition(.allow, for: .configureFlowStorage, in: .secure)
         let source = try FlowDatabase(fileURL: sourceURL, securityPolicy: policy)
         let keyStore = TestFlowPayloadKeyStore()
         let flow = HTTPFlow(id: "fixture", method: "GET", scheme: "https", host: "device.test", port: 443, path: "/")
