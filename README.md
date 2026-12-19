@@ -152,7 +152,7 @@ Opening Internet Sharing settings now checks network isolation in the same scope
 
 Before updating an installed personal protected build, run `bash Scripts/check-personal-update.sh`. Exit 78 means stop and review the [registration requirements](Docs/HELPER_TRUST.md). This check does not install anything.
 
-The [helper update procedure](Docs/HELPER_TRUST.md) requires an installed build with update preparation support. The restored legacy build lacks this command. Do not overwrite it in place.
+The [helper update procedure](Docs/HELPER_TRUST.md) requires an installed build with update preparation support. Build `0b5d721` includes this command. After an update, verify a live MCP policy read even if macOS shows background execution as enabled.
 
 Manual and batch HTTP sends require network isolation approval in scope `HTTP <host>` when set to Ask. Redirect responses are returned without following them. Deny stops subsequent batch sends.
 

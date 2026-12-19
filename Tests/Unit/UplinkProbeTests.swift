@@ -348,3 +348,38 @@ extension UplinkProbeTests {
         XCTAssertEqual(retries, [usb.name])
     }
 }
+
+extension UplinkProbeTests {
+    @MainActor
+    func testUSBRetryConsumesMatchingApprovalIDsOnlyOnce() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        let usb = InterfaceObservation(name: "en802", displayName: "iPhone USB", kind: .ethernet, addresses: [], isUp: false)
+        let scope = "USB DHCP " + usb.name
+        let operations: [SecurityOperation] = [.selectNetworkInterface, .networkConfiguration, .networkIsolation]
+        var ids: [String] = []
+        for operation in operations {
+            try await policy.setDisposition(.ask, for: operation, in: .secure)
+            let grant = try await policy.grantApproval(for: operation,
+                scope: operation == .selectNetworkInterface ? usb.name : scope,
+                expiresAt: Date().addingTimeInterval(60), oneShot: true)
+            ids.append(grant.id)
+        }
+        var retries: [String] = []
+        func retry() async throws {
+            try await SharingSetup.retryDHCP(on: usb, policy: policy, currentSelection: { usb.name },
+                discover: { NetworkSnapshot(interfaces: [usb]) }, request: { retries.append($0) })
+        }
+        try await retry()
+        let result = await policy.snapshot()
+        XCTAssertTrue(result.approvals.isEmpty)
+        XCTAssertEqual(result.auditEvents.suffix(3).map(\.operation), operations)
+        XCTAssertEqual(result.auditEvents.suffix(3).map(\.approvalID), ids)
+        do {
+            try await retry()
+            XCTFail("Reused one-shot approval")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .selectNetworkInterface, scope: usb.name))
+        }
+        XCTAssertEqual(retries, [usb.name])
+    }
+}
