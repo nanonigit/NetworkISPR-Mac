@@ -398,3 +398,38 @@ extension UplinkProbeTests {
         XCTAssertEqual(retries, [usb.name])
     }
 }
+
+extension UplinkProbeTests {
+    @MainActor
+    func testSharingPaneUsesPolicyBeforeOpeningAndFallsBackOnlyOnFailure() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        try await policy.setActiveProfile(.testing)
+        var opened: [URL] = []
+        func handoff() async throws {
+            try await SharingSetup.openSharingPane(uplink: "", policy: policy, currentSelection: { "" }) {
+                opened.append($0)
+                return true
+            }
+        }
+        try await policy.setDisposition(.deny, for: .networkIsolation, in: .testing)
+        do {
+            try await handoff()
+            XCTFail("Denied handoff opened settings")
+        } catch SecurityPolicyError.operationDenied(.networkIsolation, "Internet Sharing") {}
+        XCTAssertTrue(opened.isEmpty)
+        try await policy.setDisposition(.allow, for: .networkIsolation, in: .testing)
+        do {
+            try await handoff()
+            XCTFail("Unapproved handoff opened settings")
+        } catch SecurityPolicyError.approvalRequired(.networkConfiguration, "Internet Sharing") {}
+        XCTAssertTrue(opened.isEmpty)
+        try await policy.setDisposition(.allow, for: .networkConfiguration, in: .testing)
+        try await handoff()
+        XCTAssertEqual(opened.map(\.absoluteString), ["x-apple.systempreferences:com.apple.Sharing-Settings.extension"])
+        opened.removeAll()
+        try SharingSetup.routeToSharing { opened.append($0); return $0.isFileURL }
+        XCTAssertEqual(opened.count, 2)
+        XCTAssertEqual(opened.last?.path, "/System/Applications/System Settings.app")
+        XCTAssertThrowsError(try SharingSetup.routeToSharing { _ in false })
+    }
+}

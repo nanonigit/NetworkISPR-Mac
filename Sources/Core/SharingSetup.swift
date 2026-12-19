@@ -5,6 +5,24 @@ import SystemConfiguration
 
 /// The wizard can open macOS settings. macOS manages downstream AP, DHCP and NAT changes.
 public enum SharingSetup {
+    /// Called only inside the authorized handoff. Older systems may reject the pane URL.
+    @MainActor
+    public static func openSharingPane(uplink: String, policy: SecurityPolicyEngine,
+                                       currentSelection: () -> String, open: (URL) -> Bool) async throws {
+        try await openSettings(uplink: uplink, policy: policy, currentSelection: currentSelection) {
+            try routeToSharing(using: open)
+        }
+    }
+
+    @MainActor
+    static func routeToSharing(using open: (URL) -> Bool) throws {
+        if let pane = URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension"),
+           open(pane) { return }
+        guard open(URL(fileURLWithPath: "/System/Applications/System Settings.app")) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+    }
+
     @MainActor
     public static func openSettings(
         uplink: String, policy: SecurityPolicyEngine,

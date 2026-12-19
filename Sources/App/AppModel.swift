@@ -1088,10 +1088,9 @@ final class AppModel {
         Task {
             defer { openingSharingSettings = false }
             do {
-                try await SharingSetup.openSettings(uplink: uplink, policy: securityPolicy,
+                try await SharingSetup.openSharingPane(uplink: uplink, policy: securityPolicy,
                                                     currentSelection: { self.selectedUplink }) {
-                    let settings = URL(fileURLWithPath: "/System/Applications/System Settings.app")
-                    guard NSWorkspace.shared.open(settings) else { throw CocoaError(.fileReadUnknown) }
+                    NSWorkspace.shared.open($0)
                 }
             } catch let error as SecurityPolicyError {
                 errorMessage = error.localizedErrorDescription(using: localization)
