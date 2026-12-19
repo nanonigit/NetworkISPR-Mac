@@ -82,16 +82,19 @@ public enum UplinkProbe {
         try Task.checkCancellation()
         guard UplinkProbeRequest.isValidInterfaceName(interfaceName) else { throw UplinkProbeError.invalidInterface }
         let scope = "USB uplink HTTPS verification"
-        try await securityPolicy.requireAll([
+        let requirements = [
             SecurityPolicyRequirement(.generateTestEvidence, scope: scope),
             SecurityPolicyRequirement(.selectNetworkInterface, scope: interfaceName),
             SecurityPolicyRequirement(.networkIsolation, scope: scope)
-        ])
+        ]
+        try await securityPolicy.preflightAll(requirements)
         let snapshot = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
         guard let interface = snapshot.iPhoneCandidates.first(where: { $0.name == interfaceName }) else {
             throw UplinkProbeError.invalidInterface
         }
         let request = try UplinkProbeRequest(interface: interface)
+        try Task.checkCancellation()
+        try await securityPolicy.requireAll(requirements)
         let worker = UplinkProbeProcess()
         let result = try await withTaskCancellationHandler {
             try Task.checkCancellation()

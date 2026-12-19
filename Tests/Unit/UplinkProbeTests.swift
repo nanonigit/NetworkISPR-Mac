@@ -78,14 +78,14 @@ final class UplinkProbeTests: XCTestCase {
             let saved = await policy.snapshot()
             XCTAssertTrue(saved.approvals.contains { $0.id == grant.id })
         }
-        _ = try await policy.grantApproval(for: .networkIsolation, scope: scope,
+        let isolation = try await policy.grantApproval(for: .networkIsolation, scope: scope,
                                            expiresAt: Date().addingTimeInterval(60), oneShot: true)
         do {
             _ = try await UplinkProbe.verify(interfaceName: "nisp9999", securityPolicy: policy)
             XCTFail("The synthetic interface must not exist")
         } catch UplinkProbeError.invalidInterface {}
         let saved = await policy.snapshot()
-        XCTAssertTrue(saved.approvals.isEmpty)
+        XCTAssertEqual(Set(saved.approvals.map(\.id)), [grant.id, isolation.id])
     }
 
     func testProcessRunsSystemCurlWithoutNetwork() throws {
