@@ -9,8 +9,24 @@ struct NetworkISPRApp: App {
 
     init() {
         RuntimeStorage.preflight()
-        _model = State(initialValue: AppModel.shared)
         let arguments = Array(CommandLine.arguments.dropFirst())
+        #if NETWORKISPR_PERSONAL_PINNED
+        if arguments.first == "--prepare-helper-update" {
+            guard arguments == ["--prepare-helper-update", "--confirm"] else { exit(64) }
+            Task.detached {
+                do {
+                    try await HelperRegistration.prepareInstalledUpdate()
+                    print("Helper unregistered. Register the replacement before using protected operations.")
+                    exit(0)
+                } catch {
+                    FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                    exit(78)
+                }
+            }
+            dispatchMain()
+        }
+        #endif
+        _model = State(initialValue: AppModel.shared)
         if arguments.first?.hasPrefix("--policy-") == true {
             do {
                 print(try PolicyMigration.run(arguments))

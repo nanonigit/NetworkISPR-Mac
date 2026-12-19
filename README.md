@@ -151,3 +151,5 @@ Run `bash Scripts/build-app.sh --verification` to check separate app and MCP ide
 Opening Internet Sharing settings now checks network isolation in the same scope as sharing. macOS still applies Wi-Fi AP, DHCP and NAT changes. An encrypted copy requires both export and encrypted storage configuration permissions for `encrypted flow database copy`. A blocked prerequisite leaves other one-shot approvals intact.
 
 Before updating an installed personal protected build, run `bash Scripts/check-personal-update.sh`. Exit 78 means stop and review the [registration requirements](Docs/HELPER_TRUST.md). This check does not install anything.
+
+The [helper update procedure](Docs/HELPER_TRUST.md) requires an installed build with update preparation support. The restored legacy build lacks this command. Do not overwrite it in place.

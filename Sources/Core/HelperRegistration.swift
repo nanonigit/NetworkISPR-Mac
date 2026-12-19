@@ -1,5 +1,8 @@
 import Foundation
 import ServiceManagement
+#if NETWORKISPR_PERSONAL_PINNED
+import AppKit
+#endif
 
 public enum HelperRegistration {
     public static let scope = "NetworkISPR helper registration"
@@ -40,28 +43,66 @@ public enum HelperRegistration {
         try authenticateAndInstall()
     }
 
+    static let updateScope = "NetworkISPR helper update"
+
+    static func prepareUpdate(using policy: SecurityPolicyEngine,
+                              check: @Sendable () throws -> Void,
+                              authenticate: @Sendable () throws -> Void,
+                              unregister: @Sendable () async throws -> Void) async throws {
+        try check()
+        try await policy.preflightHelperUpdate()
+        try Task.checkCancellation()
+        try authenticate()
+        try Task.checkCancellation()
+        try check()
+        try await policy.require(.installPrivilegedHelper, scope: updateScope)
+        try await unregister()
+    }
+
     #if NETWORKISPR_PERSONAL_PINNED
-    static func registerInitialPackage(source: Data) throws -> String {
-        let read = { try PolicyMigration.source(at: SecurityPolicyEngine.defaultFileURL) }
-        let check = {
-            try verifyPackage()
-            let bundle = Bundle.main.bundleURL
-            guard geteuid() != 0 else { throw HelperTrustError.untrustedSignature }
-            // Protect the registration path as well as the signed executable.
-            for relative in ["Contents/Library/LaunchServices/NetworkISPRHelper",
-                             "Contents/Library/LaunchDaemons/\(HelperTrustConfiguration.helperIdentifier).plist"] {
-                var item = bundle.appendingPathComponent(relative)
-                while item.path != "/" {
-                    var info = stat()
-                    guard lstat(item.path, &info) == 0, info.st_uid == 0,
-                          info.st_mode & S_IFMT != S_IFLNK, info.st_mode & 0o022 == 0,
-                          !FileManager.default.isWritableFile(atPath: item.path) else {
-                        throw HelperTrustError.untrustedSignature
-                    }
-                    item.deleteLastPathComponent()
+    private static func verifyInstalledPackage() throws {
+        try verifyPackage()
+        let bundle = Bundle.main.bundleURL
+        guard geteuid() != 0 else { throw HelperTrustError.untrustedSignature }
+        // Protect the registration path as well as the signed executable.
+        for relative in ["Contents/Library/LaunchServices/NetworkISPRHelper",
+                         "Contents/Library/LaunchDaemons/\(HelperTrustConfiguration.helperIdentifier).plist"] {
+            var item = bundle.appendingPathComponent(relative)
+            while item.path != "/" {
+                var info = stat()
+                guard lstat(item.path, &info) == 0, info.st_uid == 0,
+                      info.st_mode & S_IFMT != S_IFLNK, info.st_mode & 0o022 == 0,
+                      !FileManager.default.isWritableFile(atPath: item.path) else {
+                    throw HelperTrustError.untrustedSignature
                 }
+                item.deleteLastPathComponent()
             }
         }
+    }
+
+    public static func prepareInstalledUpdate() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil)
+        try await prepareUpdate(using: policy, check: {
+            try verifyInstalledPackage()
+            let clients = NSRunningApplication.runningApplications(withBundleIdentifier: HelperTrustConfiguration.clientIdentifier)
+            guard !clients.contains(where: { $0.processIdentifier != getpid() && !$0.isTerminated }) else {
+                throw HelperClientError.busy
+            }
+            let status = HelperRegistrationStatus.read()
+            guard status == .enabled else { throw RegistrationFailure(status: status) }
+        }, authenticate: {
+            _ = try PolicyAdminRight.acquire()
+        }, unregister: {
+            let daemon = SMAppService.daemon(plistName: HelperTrustConfiguration.helperIdentifier + ".plist")
+            try await daemon.unregister()
+            let status = HelperRegistrationStatus.read()
+            guard initialStatus(status) else { throw RegistrationFailure(status: status) }
+        })
+    }
+
+    static func registerInitialPackage(source: Data) throws -> String {
+        let read = { try PolicyMigration.source(at: SecurityPolicyEngine.defaultFileURL) }
+        let check = { try verifyInstalledPackage() }
         try bootstrap(source: source, reread: read, verify: check, status: HelperRegistrationStatus.read) {
             let right = try PolicyAdminRight.acquire()
             try withExtendedLifetime(right) {

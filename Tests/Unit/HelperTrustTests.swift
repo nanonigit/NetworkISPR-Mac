@@ -3,6 +3,44 @@ import Security
 @testable import NetworkISPRCore
 
 final class HelperTrustTests: XCTestCase {
+    func testHelperUpdateChecksPolicyAndPreservesGrantOnCancelledAuthentication() async throws {
+        struct Admin: SecurityPolicyAdminAuthorizing {
+            func authorizePolicyChange() async -> Bool { true }
+        }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: Admin())
+        let scope = HelperRegistration.updateScope
+        for rule in [SecurityDisposition.deny, .ask] {
+            try await policy.setDisposition(rule, for: .installPrivilegedHelper, in: .secure)
+            do {
+                try await HelperRegistration.prepareUpdate(using: policy, check: {}, authenticate: {
+                    XCTFail("Must not prompt before approval")
+                }, unregister: { XCTFail("Must not unregister") })
+                XCTFail("Missing refusal")
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, rule == .deny ? .operationDenied(operation: .installPrivilegedHelper, scope: scope)
+                                                     : .approvalRequired(operation: .installPrivilegedHelper, scope: scope))
+            }
+        }
+        let grant = try await policy.grantApproval(for: .installPrivilegedHelper, scope: scope,
+                                                   expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        do {
+            try await HelperRegistration.prepareUpdate(using: policy, check: {}, authenticate: {
+                throw SecurityPolicyError.administratorAuthorizationRequired
+            }, unregister: { XCTFail("Cancelled authentication") })
+            XCTFail("Missing authentication failure")
+        } catch SecurityPolicyError.administratorAuthorizationRequired {}
+        let before = await policy.snapshot()
+        XCTAssertEqual(before.approvals.map(\.id), [grant.id])
+        enum Probe: Error { case unregister }
+        do {
+            try await HelperRegistration.prepareUpdate(using: policy, check: {}, authenticate: {},
+                                                       unregister: { throw Probe.unregister })
+            XCTFail("Expected the unregistration error to propagate")
+        } catch Probe.unregister {}
+        let after = await policy.snapshot()
+        XCTAssertTrue(after.approvals.isEmpty)
+    }
+
     func testRegistrationRequiresSignedPackageAndPolicyBeforeOSCall() async throws {
         struct Admin: SecurityPolicyAdminAuthorizing {
             func authorizePolicyChange() async -> Bool { true }

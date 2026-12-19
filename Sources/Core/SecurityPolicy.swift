@@ -1122,6 +1122,10 @@ public actor SecurityPolicyEngine {
         }
     }
 
+    func preflightHelperUpdate() throws {
+        try preflightChange(.installPrivilegedHelper, scope: HelperRegistration.updateScope)
+    }
+
     private func preflightChange(_ operation: SecurityOperation, scope: String) throws {
         switch try evaluate(operation, scope: scope, now: Date(), operationApproved: false,
                             deferAllowedDecision: true) {
