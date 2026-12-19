@@ -119,10 +119,73 @@ final class Phase4SecurityToolsTests: XCTestCase {
         XCTAssertTrue(findings.contains { $0.flowID == "flow-https" && $0.category == "Security Headers" })
     }
 
+    func testHTTPIsolationPreservesApprovalAndBlocksBothSenders() async throws {
+        let transport = MockHTTPTransport()
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityToolsPolicyTestAuthorizer())
+        let single = RepeaterService(transport: transport, securityPolicy: policy)
+        let batch = IntruderService(transport: transport, securityPolicy: policy)
+        let request = HTTPExecutionRequest(urlString: "https://api.test/ping")
+        let config = IntruderConfig(authorizedHost: "api.test", template: request, payloads: ["one"])
+        try await policy.setDisposition(.ask, for: .activeScan, in: .secure)
+        let grant = try await policy.grantApproval(for: .activeScan, scope: "api.test",
+                                                   expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        let scope = "HTTP api.test"
+        for rule in [SecurityDisposition.deny, .ask] {
+            try await policy.setDisposition(rule, for: .networkIsolation, in: .secure)
+            let result = await single.send(request)
+            XCTAssertNil(result.response)
+            do {
+                _ = try await batch.run(config: config)
+                XCTFail("Blocked request reached transport")
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, rule == .deny ? .operationDenied(operation: .networkIsolation, scope: scope)
+                                                     : .approvalRequired(operation: .networkIsolation, scope: scope))
+            }
+            let state = await policy.snapshot()
+            XCTAssertEqual(state.approvals.map(\.id), [grant.id])
+        }
+        let count = await transport.recordedCount()
+        XCTAssertEqual(count, 0)
+        _ = try await policy.grantApproval(for: .networkIsolation, scope: scope,
+                                           expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        let allowed = await single.send(request)
+        XCTAssertEqual(allowed.response?.statusCode, 200)
+        let state = await policy.snapshot()
+        XCTAssertTrue(state.approvals.isEmpty)
+    }
+
+    func testHTTPIsolationRevocationStopsPendingBatch() async throws {
+        struct RevokingTransport: HTTPTransport {
+            let policy: SecurityPolicyEngine
+            let mock: MockHTTPTransport
+            func send(_ request: HTTPExecutionRequest) async throws -> HTTPExecutionResponse {
+                let response = try await mock.send(request)
+                try await policy.setDisposition(.deny, for: .networkIsolation, in: .secure)
+                return response
+            }
+        }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityToolsPolicyTestAuthorizer())
+        try await policy.setDisposition(.allow, for: .activeScan, in: .secure)
+        try await policy.setDisposition(.allow, for: .networkIsolation, in: .secure)
+        let mock = MockHTTPTransport()
+        let batch = IntruderService(transport: RevokingTransport(policy: policy, mock: mock), securityPolicy: policy)
+        let request = HTTPExecutionRequest(urlString: "https://api.test/ping")
+        do {
+            _ = try await batch.run(config: IntruderConfig(authorizedHost: "api.test", template: request,
+                                                          payloads: ["first", "second"]))
+            XCTFail("Revoked permission must end the batch")
+        } catch SecurityPolicyError.operationDenied(.networkIsolation, "HTTP api.test") {}
+        let sent = await mock.recordedCount()
+        XCTAssertEqual(sent, 1)
+        let running = await batch.isRunning()
+        XCTAssertFalse(running)
+    }
+
     func testRepeaterRecordsExecutionHistory() async throws {
         let transport = MockHTTPTransport()
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityToolsPolicyTestAuthorizer())
         try await policy.setDisposition(.allow, for: .activeScan, in: .secure)
+        try await policy.setDisposition(.allow, for: .networkIsolation, in: .secure)
         let repeater = RepeaterService(transport: transport, maxHistory: 5, securityPolicy: policy)
         let entry = await repeater.send(HTTPExecutionRequest(method: "POST", urlString: "https://api.test/ping"))
         XCTAssertEqual(entry.response?.statusCode, 200)
@@ -162,6 +225,7 @@ final class Phase4SecurityToolsTests: XCTestCase {
         let transport = MockHTTPTransport()
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityToolsPolicyTestAuthorizer())
         try await policy.setDisposition(.allow, for: .activeScan, in: .secure)
+        try await policy.setDisposition(.allow, for: .networkIsolation, in: .secure)
         let intruder = IntruderService(transport: transport, securityPolicy: policy)
 
         // 1. Rejects unauthorized host

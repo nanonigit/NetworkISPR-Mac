@@ -74,34 +74,16 @@ public struct URLSessionHTTPTransport: HTTPTransport {
     }
 
     public func send(_ request: HTTPExecutionRequest) async throws -> HTTPExecutionResponse {
-        guard let url = URL(string: request.urlString) else {
-            throw HTTPTransportError.invalidURL(request.urlString)
-        }
-        var urlRequest = URLRequest(url: url, timeoutInterval: timeoutSeconds)
-        urlRequest.httpMethod = request.method
-        for header in request.headers {
-            urlRequest.addValue(header.value, forHTTPHeaderField: header.name)
-        }
-        if !request.body.isEmpty {
-            urlRequest.httpBody = request.body
-        }
-        let start = Date()
-        let (data, response) = try await URLSession.shared.data(for: urlRequest)
-        let elapsedMs = Date().timeIntervalSince(start) * 1000.0
-        guard let http = response as? HTTPURLResponse else {
-            throw HTTPTransportError.nonHTTPResponse
-        }
-        let resHeaders: [HTTPHeader] = http.allHeaderFields.compactMap { key, value in
-            guard let k = key as? String else { return nil }
-            return HTTPHeader(name: k, value: String(describing: value))
-        }.sorted { $0.name < $1.name }
+        try await NoRedirectHTTPTransport(timeoutSeconds: timeoutSeconds).send(request)
+    }
+}
 
-        return HTTPExecutionResponse(
-            statusCode: http.statusCode,
-            headers: resHeaders,
-            body: data,
-            durationMs: elapsedMs
-        )
+private extension SecurityPolicyEngine {
+    func requireHTTPTransmission(to host: String) throws {
+        try requireAll([
+            .init(.activeScan, scope: host),
+            .init(.networkIsolation, scope: "HTTP " + host)
+        ])
     }
 }
 
@@ -148,7 +130,7 @@ public actor RepeaterService {
             guard let host = URL(string: request.urlString)?.host?.lowercased(), !host.isEmpty else {
                 throw HTTPTransportError.invalidURL(request.urlString)
             }
-            try await securityPolicy.require(.activeScan, scope: host)
+            try await securityPolicy.requireHTTPTransmission(to: host)
             let response = try await transport.send(request)
             let entry = RepeaterHistoryEntry(request: request, response: response, errorMessage: nil)
             append(entry)
@@ -239,7 +221,7 @@ public actor IntruderService {
         guard !config.authorizedHost.isEmpty, host == config.authorizedHost else {
             throw HTTPTransportError.unauthorizedHost(expected: config.authorizedHost, actual: host)
         }
-        try await securityPolicy.require(.activeScan, scope: host)
+        try await securityPolicy.requireHTTPTransmission(to: host)
 
         stopped = false
         running = true
@@ -252,6 +234,21 @@ public actor IntruderService {
         for (idx, payload) in cappedPayloads.enumerated() {
             if stopped || Task.isCancelled { break }
             let concrete = applyPayload(payload, to: config.template)
+            let destination = URL(string: concrete.urlString)
+            guard destination?.host?.lowercased() == host, destination?.scheme == url.scheme,
+                  destination?.port == url.port else {
+                throw HTTPTransportError.unauthorizedHost(expected: host, actual: destination?.host ?? "")
+            }
+            // Recheck revocation between sends without consuming an approved batch twice.
+            let state = await securityPolicy.snapshot()
+            guard state.configurationIssue == nil else { throw SecurityPolicyError.configurationUnreadable }
+            guard state.disposition(for: .networkIsolation) != .deny else {
+                throw SecurityPolicyError.operationDenied(operation: .networkIsolation, scope: "HTTP " + host)
+            }
+            guard state.disposition(for: .activeScan) != .deny else {
+                throw SecurityPolicyError.operationDenied(operation: .activeScan, scope: host)
+            }
+            if stopped || Task.isCancelled { break }
             do {
                 let res = try await transport.send(concrete)
                 results.append(IntruderResultEntry(
