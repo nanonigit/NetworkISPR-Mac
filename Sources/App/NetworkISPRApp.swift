@@ -11,6 +11,16 @@ struct NetworkISPRApp: App {
         RuntimeStorage.preflight()
         let arguments = Array(CommandLine.arguments.dropFirst())
         #if NETWORKISPR_PERSONAL_PINNED
+        if arguments == ["--policy-verify-live"] {
+            do {
+                try HelperRegistration.verifyInstalledConnection()
+                print("ServiceManagement and app policy XPC verified.")
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(78)
+            }
+        }
         if arguments.first == "--prepare-helper-update" {
             guard arguments == ["--prepare-helper-update", "--confirm"] else { exit(64) }
             Task.detached {

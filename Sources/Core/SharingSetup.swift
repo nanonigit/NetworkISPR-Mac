@@ -29,7 +29,7 @@ public enum SharingSetup {
         requirements.append(.init(.networkConfiguration, scope: scope))
         requirements.append(.init(.networkSharing, scope: scope))
         requirements.append(.init(.networkIsolation, scope: scope))
-        try await policy.requireAll(requirements)
+        try await policy.preflightAll(requirements)
         try Task.checkCancellation()
         guard currentSelection() == uplink else { throw UplinkProbeError.interfaceChanged }
         if !uplink.isEmpty {
@@ -38,6 +38,9 @@ public enum SharingSetup {
                 throw UplinkProbeError.interfaceChanged
             }
         }
+        try await policy.requireAll(requirements)
+        try Task.checkCancellation()
+        guard currentSelection() == uplink else { throw UplinkProbeError.interfaceChanged }
         try open()
     }
 }
@@ -106,13 +109,19 @@ extension SharingSetup {
               currentSelection() == name else { throw UplinkProbeError.interfaceChanged }
         try Task.checkCancellation()
         let scope = "USB DHCP " + name
-        try await policy.requireAll([.init(.selectNetworkInterface, scope: name),
-                                     .init(.networkConfiguration, scope: scope),
-                                     .init(.networkIsolation, scope: scope)])
+        let requirements = [
+            SecurityPolicyRequirement(.selectNetworkInterface, scope: name),
+            .init(.networkConfiguration, scope: scope),
+            .init(.networkIsolation, scope: scope)
+        ]
+        try await policy.preflightAll(requirements)
         try Task.checkCancellation()
         guard currentSelection() == name, try discover().iPhoneCandidates.contains(candidate) else {
             throw UplinkProbeError.interfaceChanged
         }
+        try await policy.requireAll(requirements)
+        try Task.checkCancellation()
+        guard currentSelection() == name else { throw UplinkProbeError.interfaceChanged }
         try request(name)
     }
 

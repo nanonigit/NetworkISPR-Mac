@@ -271,6 +271,14 @@ extension UplinkProbeTests {
         _ = try await admin.grantApproval(for: .networkIsolation, scope: scope,
                                           expiresAt: Date().addingTimeInterval(60), oneShot: true)
         let usb = InterfaceObservation(name: "en802", displayName: "iPhone USB", kind: .ethernet, addresses: [], isUp: false)
+        let before = await reader.snapshot()
+        do {
+            try await SharingSetup.perform(uplink: "en802", policy: reader,
+                discover: { NetworkSnapshot(interfaces: []) }, currentSelection: { "en802" }, open: { opened += 1 })
+            XCTFail("Stale sharing uplink")
+        } catch UplinkProbeError.interfaceChanged {}
+        let pending = await reader.snapshot()
+        XCTAssertEqual(pending.approvals, before.approvals)
         try await SharingSetup.perform(uplink: "en802", policy: reader, discover: { NetworkSnapshot(interfaces: [usb]) },
                                        currentSelection: { "en802" }, open: { opened += 1 })
         try await admin.setActiveProfile(.testing)
@@ -369,6 +377,13 @@ extension UplinkProbeTests {
             try await SharingSetup.retryDHCP(on: usb, policy: policy, currentSelection: { usb.name },
                 discover: { NetworkSnapshot(interfaces: [usb]) }, request: { retries.append($0) })
         }
+        do {
+            try await SharingSetup.retryDHCP(on: usb, policy: policy, currentSelection: { usb.name },
+                discover: { NetworkSnapshot(interfaces: []) }, request: { _ in XCTFail("Missing USB") })
+            XCTFail("Stale USB")
+        } catch UplinkProbeError.interfaceChanged {}
+        let pending = await policy.snapshot()
+        XCTAssertEqual(Set(pending.approvals.map(\.id)), Set(ids))
         try await retry()
         let result = await policy.snapshot()
         XCTAssertTrue(result.approvals.isEmpty)

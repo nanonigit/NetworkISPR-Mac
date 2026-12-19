@@ -680,3 +680,8 @@ B8 G27/G05 取得対象の保持 — 合成Ethernetフレーム256件をlibpcap�
 - ビルド、設置後の厳密署名、check-personal-update.sh 合格。通常版保存先の全ファイルの集約ハッシュは更新前と一致。
 - 新登録は enabled/allowed。launchctl で対象ジョブなし。設置済み MCP の --mcp-audit-retention は終了1。正規経路が停止中のため拒否試験の成功には計上しない。
 - test-isolated.sh の分離確認2件と testUSBRetryConsumesMatchingApprovalIDsOnlyOnce 1件合格。合成USBで Ask 3件の承認IDと操作順、単発消費、再試行拒否を確認。OSへのDHCP要求なし。通常版ハッシュ不変。
+
+### 2026-12-19 B8 更新確認とG27
+- launchdログで18:00:52に旧ジョブ削除、18:03:52に設置済みMCPのPolicy検索失敗（No such process）。新登録B60Eは許可済み、無効化なし。4707c86と0b5d721のサービス定義に差分なし。設置先・識別子・現行3署名は記録と一致。旧版は退避時の記録で照合。旧ジョブ解除後の新ジョブ欠落が直接原因。OSが自動ロードしなかった理由と現行アプリ内のSMAppService.statusは未確定。
+- preflight終了0、--verify-liveは起動ジョブ欠落で78。スクリプト構文、保護版ビルドと隔離パッケージの厳密署名確認に成功。未設置候補の --policy-verify-live は署名不一致で78。設置済み新版での正常系は未検証。
+- USB消失時に共有設定誘導とDHCP再試行が単発承認を先に消費する2件を再現。事前判定後に回線を確認し実行前に再判定する修正後、関連6件と分離2件合格。通常版ハッシュ不変。実回線変更なし。

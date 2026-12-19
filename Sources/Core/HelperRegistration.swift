@@ -80,6 +80,14 @@ public enum HelperRegistration {
         }
     }
 
+    public static func verifyInstalledConnection() throws {
+        try verifyInstalledPackage()
+        let status = HelperRegistrationStatus.read()
+        guard status == .enabled else { throw RegistrationFailure(status: status) }
+        let data = try SignedPolicyChannel().send(PolicyEnvelope(command: .read))
+        _ = try ProtectedPolicyStore.decode(data)
+    }
+
     public static func prepareInstalledUpdate() async throws {
         let policy = SecurityPolicyEngine(fileURL: nil)
         try await prepareUpdate(using: policy, check: {

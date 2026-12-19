@@ -721,6 +721,15 @@ public actor SecurityPolicyEngine {
     /// Evaluates prerequisites as one unit so a failed start does not consume only part of a one-shot approval set.
     func requireAll(_ requirements: [SecurityPolicyRequirement], now: Date = Date(),
                     explicitCloudApprovalID: String? = nil) throws {
+        try evaluateAll(requirements, now: now, explicitCloudApprovalID: explicitCloudApprovalID, preflight: false)
+    }
+
+    func preflightAll(_ requirements: [SecurityPolicyRequirement]) throws {
+        try evaluateAll(requirements, now: Date(), explicitCloudApprovalID: nil, preflight: true)
+    }
+
+    private func evaluateAll(_ requirements: [SecurityPolicyRequirement], now: Date,
+                             explicitCloudApprovalID: String?, preflight: Bool) throws {
         var normalized: [(requirement: SecurityPolicyRequirement, scope: String)] = []
         var scopeByOperation: [SecurityOperation: String] = [:]
         for requirement in requirements {
@@ -804,6 +813,8 @@ public actor SecurityPolicyEngine {
                     case .allowedByPolicy, .allowedByApproval: false
                     }
                 }
+                // Refusals are audited immediately. A successful preflight reserves nothing.
+                if preflight && !blocked { return results }
                 var updated = state
                 if !blocked {
                     let consumedIDs = Set(results.compactMap { result in

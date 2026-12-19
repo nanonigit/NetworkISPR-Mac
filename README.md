@@ -159,3 +159,5 @@ Manual and batch HTTP sends require network isolation approval in scope `HTTP <h
 In the iPhone USB setup step, request a DHCP retry on the selected uplink. USB connectivity may briefly change. Interface selection uses the interface name, while network configuration and isolation use `USB DHCP <interface>`. Refresh and verify connectivity after requesting a retry. This leaves manual IP settings and downstream DHCP service unchanged.
 
 Capture rechecks the selected interface before starting. A change in interface type, service name or USB evidence requires renewed confirmation. These checks cannot distinguish devices with identical descriptors.
+
+After registering a personal protected update, run `bash Scripts/check-personal-update.sh --verify-live`. A missing job or failed app or MCP policy read leaves the update unverified. Keep the backup and follow the [recovery procedure](Docs/HELPER_TRUST.md).

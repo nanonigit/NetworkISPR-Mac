@@ -5,6 +5,8 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 cd "$(dirname "$0")/.."
 installed='/Library/Application Support/NetworkISPR-Protected/NetworkISPR Mac.app'
 pins=/private/var/db/com.nanonigit.NetworkISPRMac.pins.json
+live=false
+if [[ ${1:-} == --verify-live ]]; then live=true; shift; fi
 candidate=${1:-"$PWD/build/PersonalProtected"}
 app_id=com.nanonigit.NetworkISPRMac
 plist=Contents/Library/LaunchDaemons/$app_id.Helper.plist
@@ -37,4 +39,21 @@ for role in helper app mcp; do
     [[ $current = "$next" ]] ||
         fail "Changed $role signature. Do not replace files under the existing registration. Plan a coordinated registration and approval."
 done
-echo 'Same signed components and service configuration. Check live XPC separately.'
+if [[ $live != true ]]; then
+    echo 'Preflight only. Run --verify-live after registration to confirm the update.'
+    exit 0
+fi
+service="system/$app_id.Helper"
+recovery='Update unverified. Keep the backup. Check Login Items and the registered job before retrying. Do not import policy.'
+launchctl print "$service" >/dev/null 2>&1 || fail "Missing launchd job. $recovery"
+home=$(mktemp -d)
+trap 'rm -rf "$home"' EXIT
+mcp="$installed/Contents/Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP"
+CFFIXED_USER_HOME="$home" "$mcp" --mcp-audit-retention >/dev/null || fail "MCP policy XPC failed. $recovery"
+[[ $(plutil -extract NetworkISPRLivePolicyCheck raw "$installed/Contents/Info.plist" 2>/dev/null) == true ]] ||
+    fail "Legacy app requires manual app-side XPC verification. $recovery"
+CFFIXED_USER_HOME="$home" "$installed/Contents/MacOS/NetworkISPR" --policy-verify-live ||
+    fail "App policy XPC failed. $recovery"
+job=$(launchctl print "$service") || fail "$recovery"
+grep -Eq '^[[:space:]]*pid = [1-9][0-9]*$' <<<"$job" || fail "Helper is not running. $recovery"
+echo 'Verified signed update, running helper, app and MCP policy XPC.'

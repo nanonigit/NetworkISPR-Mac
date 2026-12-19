@@ -49,6 +49,9 @@ if [[ "${1:-}" == --verification || "${1:-}" == --personal || "${1:-}" == --pers
         /usr/bin/plutil -insert NetworkISPRPersonal -bool YES "$bundle/Contents/Info.plist"
     done
 fi
+if [[ "${1:-}" == --personal-protected ]]; then
+    /usr/bin/plutil -insert NetworkISPRLivePolicyCheck -bool YES "$app_dir/Contents/Info.plist"
+fi
 bash Scripts/build-icon.sh "$app_dir/Contents/Resources/AppIcon.icns"
 cp -R "$binary_dir/NetworkISPR_NetworkISPRCore.bundle" "$app_dir/Contents/Resources/"
 for locale in en ja; do
