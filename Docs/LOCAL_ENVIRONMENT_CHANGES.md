@@ -57,3 +57,5 @@ Wi-Fi、Internet Sharing、pf、ルート優先順位、CA信頼、sudoers、ヘ
 2026-12-20 G25。管理者認証1回。保護設定と署名指定を NetworkISPR-Protected/G25-backup.BhB7ln に退避。API・AI試験時だけMCP署名指定を一時切替。切替・復帰時に対象ヘルパーを再起動。試験用クライアント設置分と専用UIDの合成設定を撤去し、専用Ollama停止。復旧確認済み。
 
 2026-12-20 G27。退避先 NetworkISPR-Protected/G27-backup.hw7TP9。保護版を終了し、専用試験中のみヘルパーが照合するアプリのCDHashを変更。切替と復帰時に対象ヘルパーを再起動。MCP・ヘルパー自身の署名指定とOSの検証設定は変更なし。試験用設置物と合成設定を撤去し、正規版に復帰。
+
+2026-12-20 16:15 G27 個人保護版更新。退避先 /Library/Application Support/NetworkISPR-Protected/update-5696796.2d8xlY。old.app、old.json、before（監査20件）と登録解除後のafter-approval（監査22件・承認0件）を保持。NetworkISPR helper update だけを単発承認し、設置版から正式に登録解除。旧版実体はprevious.app。アプリ・MCP・ヘルパーの署名先頭は旧9f2f3b66/d1f38fcf/f7d403c2、新97c97875/387abca8/e3050af1。plist一致。新規登録は既存ポリシーを移行せず実施。復旧時はサービス停止を確認し旧版と旧指定の組を検証すること。保護ポリシーを上書きしない。
