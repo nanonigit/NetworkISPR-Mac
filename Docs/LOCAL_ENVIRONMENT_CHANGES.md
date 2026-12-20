@@ -59,3 +59,5 @@ Wi-Fi、Internet Sharing、pf、ルート優先順位、CA信頼、sudoers、ヘ
 2026-12-20 G27。退避先 NetworkISPR-Protected/G27-backup.hw7TP9。保護版を終了し、専用試験中のみヘルパーが照合するアプリのCDHashを変更。切替と復帰時に対象ヘルパーを再起動。MCP・ヘルパー自身の署名指定とOSの検証設定は変更なし。試験用設置物と合成設定を撤去し、正規版に復帰。
 
 2026-12-20 16:15 G27 個人保護版更新。退避先 /Library/Application Support/NetworkISPR-Protected/update-5696796.2d8xlY。old.app、old.json、before（監査20件）と登録解除後のafter-approval（監査22件・承認0件）を保持。NetworkISPR helper update だけを単発承認し、設置版から正式に登録解除。旧版実体はprevious.app。アプリ・MCP・ヘルパーの署名先頭は旧9f2f3b66/d1f38fcf/f7d403c2、新97c97875/387abca8/e3050af1。plist一致。新規登録は既存ポリシーを移行せず実施。復旧時はサービス停止を確認し旧版と旧指定の組を検証すること。保護ポリシーを上書きしない。
+
+2026-12-20 16:33 更新復旧完了。旧ジョブが終了78・spawn failed・PIDなしであることを確認し対象のみ解除。利用者によるバックグラウンド設定の切替後に再ロード。新版5696796を維持。保護ポリシー再取込・通常版変更・ネットワーク再設定なし。旧版退避物を保持。
