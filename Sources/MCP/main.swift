@@ -4,6 +4,16 @@ import NetworkISPRCore
 @main
 struct NetworkISPRMCPMain {
     static func main() async {
+        #if NETWORKISPR_UID_PROBE
+        guard CommandLine.arguments.dropFirst().elementsEqual(["--check-uid-policy"]) else { exit(64) }
+        do {
+            try UIDPolicyProbe.run()
+            print("Verified fixture read, control commit, denied profile change and unchanged readback.")
+        } catch {
+            FileHandle.standardError.write(Data("UID policy check inconclusive or failed: \(error)\n".utf8))
+            exit(78)
+        }
+        #else
         RuntimeStorage.preflight()
         let env = ProcessInfo.processInfo.environment
         let defaultAuditURL = ProxyCAManager.defaultConfigDirectory().appendingPathComponent("mcp_audit.jsonl")
@@ -120,5 +130,6 @@ struct NetworkISPRMCPMain {
             stderrWrite("[NetworkISPRMCP] fatal startup error: \(error.localizedDescription)\n")
             Foundation.exit(1)
         }
+        #endif
     }
 }

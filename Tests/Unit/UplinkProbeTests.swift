@@ -460,3 +460,36 @@ extension UplinkProbeTests {
         XCTAssertEqual(count, 1)
     }
 }
+
+extension UplinkProbeTests {
+    func testDHCPConfigurationPreservesUnrelatedKeysAndRollsBackApplyFailure() throws {
+        let original: [String: Any] = ["ConfigMethod": "Manual", "Addresses": ["192.0.2.8"],
+            "SubnetMasks": ["255.255.255.0"], "Router": "192.0.2.1", "Other": true]
+        var writes: [[String: Any]] = []
+        try SharingSetup.applyDHCP(original, commit: { writes.append($0); return true }, apply: { true })
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(writes.first as NSDictionary?, ["ConfigMethod": "DHCP", "Other": true] as NSDictionary)
+        writes.removeAll()
+        XCTAssertThrowsError(try SharingSetup.applyDHCP(original, commit: { writes.append($0); return true },
+                                                        apply: { writes.count == 2 }))
+        XCTAssertEqual(writes.count, 2)
+        XCTAssertEqual(writes.last as NSDictionary?, original as NSDictionary)
+        try SharingSetup.applyDHCP(["ConfigMethod": "DHCP"], commit: { _ in XCTFail(); return false }, apply: { false })
+    }
+
+    @MainActor
+    func testDHCPConfigurationCannotUseRetryApproval() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        let usb = interface()
+        try await policy.setDisposition(.allow, for: .networkIsolation, in: .secure)
+        let grant = try await policy.grantApproval(for: .networkConfiguration, scope: "USB DHCP en42",
+            expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        do {
+            try await SharingSetup.retryDHCP(on: usb, policy: policy, currentSelection: { usb.name },
+                discover: { NetworkSnapshot(interfaces: [usb]) }, configure: true, request: { _ in XCTFail() })
+            XCTFail()
+        } catch SecurityPolicyError.approvalRequired(.networkConfiguration, "USB IPv4 DHCP en42") {}
+        let saved = await policy.snapshot()
+        XCTAssertEqual(saved.approvals.map(\.id), [grant.id])
+    }
+}

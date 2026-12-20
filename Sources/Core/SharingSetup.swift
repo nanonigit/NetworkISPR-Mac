@@ -122,24 +122,33 @@ extension SharingSetup {
 }
 
 extension SharingSetup {
+    @MainActor
+    public static func configureDHCP(on candidate: InterfaceObservation, policy: SecurityPolicyEngine,
+                                     currentSelection: () -> String) async throws {
+        try await retryDHCP(on: candidate, policy: policy, currentSelection: currentSelection,
+                            discover: NetworkDiscovery.snapshot, configure: true) { name in
+            try requestRefresh(name, configuring: candidate)
+        }
+    }
+
     /// Requests a retry on the upstream DHCP client. No preferences are written.
     @MainActor
     public static func retryDHCP(on candidate: InterfaceObservation, policy: SecurityPolicyEngine,
                                  currentSelection: () -> String) async throws {
         try await retryDHCP(on: candidate, policy: policy, currentSelection: currentSelection,
-                            discover: NetworkDiscovery.snapshot, request: requestRefresh)
+                            discover: NetworkDiscovery.snapshot, request: { try requestRefresh($0) })
     }
 
     @MainActor
     static func retryDHCP(on candidate: InterfaceObservation, policy: SecurityPolicyEngine,
                           currentSelection: () -> String, discover: () throws -> NetworkSnapshot,
-                          request: (String) throws -> Void) async throws {
+                          configure: Bool = false, request: (String) throws -> Void) async throws {
         let name = candidate.name
         guard UplinkProbeRequest.isValidInterfaceName(name),
               NetworkSnapshot(interfaces: [candidate]).iPhoneCandidates.contains(candidate),
               currentSelection() == name else { throw UplinkProbeError.interfaceChanged }
         try Task.checkCancellation()
-        let scope = "USB DHCP " + name
+        let scope = (configure ? "USB IPv4 DHCP " : "USB DHCP ") + name
         let requirements = [
             SecurityPolicyRequirement(.selectNetworkInterface, scope: name),
             .init(.networkConfiguration, scope: scope),
@@ -160,14 +169,36 @@ extension SharingSetup {
         config[kSCPropNetIPv4ConfigMethod as String] as? String == kSCValNetIPv4ConfigMethodDHCP as String
     }
 
-    private static func requestRefresh(_ name: String) throws {
+    static func applyDHCP(_ original: [String: Any], commit: ([String: Any]) -> Bool,
+                          apply: () -> Bool) throws {
+        if usesDHCP(original) { return }
+        guard original["ConfigMethod"] as? String == "Manual" else { throw DHCPRetryError.unsupported }
+        var next = original
+        for key in ["Addresses", "SubnetMasks", "Router", "BroadcastAddresses", "DestAddresses"] {
+            next.removeValue(forKey: key)
+        }
+        next["ConfigMethod"] = "DHCP"
+        guard commit(next) else { throw DHCPRetryError.unavailable }
+        guard apply() else {
+            guard commit(original), apply() else { throw DHCPRetryError.restoreFailed }
+            throw DHCPRetryError.unavailable
+        }
+    }
+
+    private static func requestRefresh(_ name: String, configuring candidate: InterfaceObservation? = nil) throws {
         var auth: AuthorizationRef?
         guard AuthorizationCreate(nil, nil, [], &auth) == errAuthorizationSuccess, let auth else {
             throw DHCPRetryError.unavailable
         }
         defer { AuthorizationFree(auth, []) }
-        guard let prefs = SCPreferencesCreateWithAuthorization(nil, "NetworkISPR USB DHCP" as CFString, nil, auth),
-              let set = SCNetworkSetCopyCurrent(prefs),
+        guard let prefs = SCPreferencesCreateWithAuthorization(nil, "NetworkISPR USB DHCP" as CFString, nil, auth) else {
+            throw DHCPRetryError.unavailable
+        }
+        if candidate != nil {
+            guard SCPreferencesLock(prefs, false) else { throw DHCPRetryError.unavailable }
+        }
+        defer { if candidate != nil { SCPreferencesUnlock(prefs) } }
+        guard let set = SCNetworkSetCopyCurrent(prefs),
               let services = SCNetworkSetCopyServices(set) as? [SCNetworkService] else {
             throw DHCPRetryError.unavailable
         }
@@ -179,17 +210,29 @@ extension SharingSetup {
               let interface = SCNetworkServiceGetInterface(service),
               let ipv4 = SCNetworkServiceCopyProtocol(service, kSCNetworkProtocolTypeIPv4),
               SCNetworkProtocolGetEnabled(ipv4),
-              let config = SCNetworkProtocolGetConfiguration(ipv4) as? [String: Any],
-              usesDHCP(config)
+              let config = SCNetworkProtocolGetConfiguration(ipv4) as? [String: Any]
         else { throw DHCPRetryError.notDHCP }
+        if let candidate {
+            guard try NetworkDiscovery.snapshot().iPhoneCandidates.contains(candidate) else {
+                throw UplinkProbeError.interfaceChanged
+            }
+            try Task.checkCancellation()
+            try applyDHCP(config, commit: {
+                SCNetworkProtocolSetConfiguration(ipv4, $0 as CFDictionary) && SCPreferencesCommitChanges(prefs)
+            }, apply: { SCPreferencesApplyChanges(prefs) })
+            return
+        }
+        guard usesDHCP(config) else { throw DHCPRetryError.notDHCP }
         guard SCNetworkInterfaceForceConfigurationRefresh(interface) else { throw DHCPRetryError.unavailable }
     }
 }
 
 private enum DHCPRetryError: LocalizedError {
-    case notDHCP, unavailable
+    case notDHCP, unavailable, unsupported, restoreFailed
     var errorDescription: String? {
         switch self {
+        case .restoreFailed: Localization.current.text("Could not restore USB IPv4. Check TCP/IP in Network settings before retrying.")
+        case .unsupported: Localization.current.text("Select an enabled USB service with manual IPv4 or DHCP.")
         case .notDHCP: Localization.current.text("Check that the selected USB service has IPv4 enabled and uses DHCP. No settings were changed.")
         case .unavailable: Localization.current.text("macOS could not refresh USB networking. Check permissions or renew the lease in Network settings under TCP/IP.")
         }

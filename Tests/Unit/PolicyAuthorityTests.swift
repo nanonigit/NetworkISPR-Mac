@@ -442,3 +442,20 @@ extension PolicyAuthorityTests {
         }
     }
 }
+
+#if NETWORKISPR_UID_PROBE
+extension PolicyAuthorityTests {
+    func testUIDProbeRequiresControlCommitAndExplicitReply() throws {
+        let delegate = TestListener(store: store)
+        let listener = NSXPCListener.anonymous()
+        listener.delegate = delegate
+        listener.resume()
+        defer { listener.invalidate(); withExtendedLifetime(delegate) {} }
+        let channel = TestChannel(endpoint: listener.endpoint)
+        XCTAssertThrowsError(try UIDPolicyProbe.verify(channel))
+        _ = try store.apply(.init(command: .migrate, payload: UIDPolicyProbe.fixture), administrator: true)
+        try UIDPolicyProbe.verify(channel)
+        XCTAssertEqual(try Data(contentsOf: live), UIDPolicyProbe.fixture)
+    }
+}
+#endif

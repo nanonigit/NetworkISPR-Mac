@@ -521,3 +521,9 @@
 "Capture selection changed. Refresh and confirm the intended interface and device." = "取得対象が変わりました。再検出して回線と対象機器を確認してください。";
 
 "Open Network settings for USB IPv4" = "USBのIPv4設定を確認するため「ネットワーク」を開く";
+"Switch USB IPv4 to DHCP" = "USBのIPv4をDHCPに切り替える";
+"Replace manual USB IPv4 settings?" = "USBのIPv4手動設定を置き換えますか？";
+"Record the manual IP, mask and router first. This replaces them and may disconnect USB." = "手動設定のIP、サブネットマスク、ルーターを先に控えてください。これらを置き換えるため、USB通信が切れる場合があります。";
+"USB IPv4 is configured for DHCP. Verify connectivity." = "USBのIPv4設定はDHCPです。疎通を確認してください。";
+"Could not restore USB IPv4. Check TCP/IP in Network settings before retrying." = "USBのIPv4設定を復元できませんでした。再試行する前にネットワーク設定のTCP/IPを確認してください。";
+"Select an enabled USB service with manual IPv4 or DHCP." = "IPv4が手入力またはDHCPの有効なUSBサービスを選択してください。";

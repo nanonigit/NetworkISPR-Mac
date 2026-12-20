@@ -255,8 +255,17 @@ struct SignedPolicyChannel: PolicyChannel {
         guard let proxy = connection.remoteObjectProxyWithErrorHandler({ _ in response.finish(nil) }) as? PolicyAuthorityXPC else {
             throw SecurityPolicyError.configurationUnreadable
         }
+        #if NETWORKISPR_UID_PROBE
+        // Only an actual nil reply counts as rejection. Transport failures still throw.
+        proxy.exchange(try JSONEncoder().encode(request)) { response.finish($0 ?? UIDPolicyProbe.rejected) }
+        #else
         proxy.exchange(try JSONEncoder().encode(request)) { response.finish($0) }
-        return try response.wait()
+        #endif
+        let result = try response.wait()
+        #if NETWORKISPR_UID_PROBE
+        if result == UIDPolicyProbe.rejected { throw UIDPolicyProbe.Failure.rejected }
+        #endif
+        return result
     }
 }
 
@@ -308,3 +317,33 @@ public enum PolicyMigration {
         return "OK"
     }
 }
+
+#if NETWORKISPR_UID_PROBE
+public enum UIDPolicyProbe {
+    enum Failure: Error { case wrongUser, wrongFixture, rejected, unexpectedSuccess, changed }
+    static let rejected = Data([0xff])
+    static let fixture = Data(#"{"schemaVersion":3,"activeProfile":"secure","fixture":"NetworkISPR-G26-only"}"#.utf8)
+
+    public static func run() throws {
+        guard getuid() == geteuid(), geteuid() == uid_t.max - 1 else { throw Failure.wrongUser }
+        try verify(SignedPolicyChannel())
+    }
+
+    static func verify(_ channel: any PolicyChannel) throws {
+        let initial = try channel.send(.init(command: .read))
+        guard initial == fixture else { throw Failure.wrongFixture }
+        var changed = try ProtectedPolicyStore.decode(initial)
+        changed.activeProfile = .testing
+        let revision = Data(SHA256.hash(data: initial))
+        let payload = try JSONEncoder().encode(changed)
+        _ = try ProtectedPolicyStore.decode(payload)
+        guard try channel.send(.init(command: .commit, revision: revision, payload: initial)).isEmpty,
+              try channel.send(.init(command: .read)) == initial else { throw Failure.changed }
+        do {
+            _ = try channel.send(.init(command: .commit, revision: revision, payload: payload))
+            throw Failure.unexpectedSuccess
+        } catch Failure.rejected {}
+        guard try channel.send(.init(command: .read)) == initial else { throw Failure.changed }
+    }
+}
+#endif

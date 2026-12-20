@@ -860,21 +860,31 @@ final class AppModel {
     private(set) var dhcpRetryMessage: String?
     private(set) var isRetryingDHCP = false
 
-    func retryUSBDHCP() async {
+    func retryUSBDHCP(configuring confirmed: InterfaceObservation? = nil) async {
         guard !isRetryingDHCP, !isProbingUplink, !isRefreshing, !capture.isRunning,
               let candidate = snapshot?.iPhoneCandidates.first(where: { $0.name == selectedUplink }) else { return }
+        guard confirmed == nil || confirmed == candidate else {
+            errorMessage = UplinkProbeError.interfaceChanged.localizedDescription
+            return
+        }
         isRetryingDHCP = true
         defer { isRetryingDHCP = false }
         dhcpRetryMessage = nil
         do {
-            try await SharingSetup.retryDHCP(on: candidate, policy: securityPolicy, currentSelection: {
-                self.capture.isRunning || self.isProbingUplink ? "" : self.selectedUplink
-            })
+            let selection = { self.capture.isRunning || self.isProbingUplink ? "" : self.selectedUplink }
+            if confirmed != nil {
+                uplinkEvidence = nil
+                sharingObservation = nil
+                sharingUserConfirmed = false
+                try await SharingSetup.configureDHCP(on: candidate, policy: securityPolicy, currentSelection: selection)
+            } else {
+                try await SharingSetup.retryDHCP(on: candidate, policy: securityPolicy, currentSelection: selection)
+            }
             uplinkEvidence = nil
             uplinkError = nil
             sharingObservation = nil
             sharingUserConfirmed = false
-            dhcpRetryMessage = localization.text("DHCP retry requested. Refresh and verify the USB connection again.")
+            dhcpRetryMessage = confirmed != nil ? localization.text("USB IPv4 is configured for DHCP. Verify connectivity.") : localization.text("DHCP retry requested. Refresh and verify the USB connection again.")
             await refresh()
         } catch {
             errorMessage = error.localizedDescription

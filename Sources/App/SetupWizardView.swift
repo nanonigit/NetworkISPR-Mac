@@ -3,6 +3,7 @@ import NetworkISPRCore
 
 struct SetupWizardView: View {
     @Bindable var model: AppModel
+    @State private var pendingDHCP: InterfaceObservation?
     private let titles = ["iPhone USB", "Wi-Fi共有", "解析の準備", "検証機器"]
 
     var body: some View {
@@ -46,6 +47,20 @@ struct SetupWizardView: View {
                             .font(.caption).foregroundStyle(.secondary)
                         Button("Open Network settings for USB IPv4") { model.openSystemSettings(usbSettings: true) }
                             .disabled(model.selectedUplink.isEmpty || model.isRefreshing || model.isRetryingDHCP)
+                        Button("Switch USB IPv4 to DHCP") {
+                            pendingDHCP = candidates.first { $0.name == model.selectedUplink }
+                        }
+                        .disabled(model.selectedUplink.isEmpty || model.isRefreshing || model.isRetryingDHCP ||
+                                  model.isProbingUplink || model.capture.isRunning)
+                        .confirmationDialog("Replace manual USB IPv4 settings?", isPresented: Binding(
+                            get: { pendingDHCP != nil }, set: { if !$0 { pendingDHCP = nil } }
+                        ), presenting: pendingDHCP) { candidate in
+                            Button("Switch USB IPv4 to DHCP", role: .destructive) {
+                                Task { await model.retryUSBDHCP(configuring: candidate) }
+                            }
+                        } message: { candidate in
+                            Text(candidate.name + " · " + model.localization.text("Record the manual IP, mask and router first. This replaces them and may disconnect USB."))
+                        }
                         Button("Retry DHCP on selected USB interface") { Task { await model.retryUSBDHCP() } }
                             .disabled(model.selectedUplink.isEmpty || model.isRefreshing || model.isRetryingDHCP ||
                                       model.isProbingUplink || model.capture.isRunning)
