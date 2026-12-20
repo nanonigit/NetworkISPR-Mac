@@ -88,3 +88,21 @@ final class NetworkReadinessTests: XCTestCase {
         XCTAssertTrue(NetworkSnapshot(interfaces: [wifi]).iPhoneCandidates.isEmpty)
     }
 }
+
+extension NetworkReadinessTests {
+    func testSharedNetworkNeedsUniqueUSBAndMatchingClient() {
+        func usb(_ name: String) -> InterfaceObservation {
+            .init(name: name, displayName: "iPhone USB", kind: .ethernet, addresses: ["192.0.2.2"], isUp: true)
+        }
+        let bridge = InterfaceObservation(name: "bridge8", displayName: "LAN", kind: .bridge,
+            addresses: ["10.1.2.65"], isUp: true, ipv4Masks: ["10.1.2.65": 0xffffffc0])
+        let snapshot = NetworkSnapshot(interfaces: [usb("en17"), bridge])
+        XCTAssertEqual(snapshot.uniqueUSB, "en17")
+        XCTAssertNil(NetworkSnapshot(interfaces: [usb("en17"), usb("en18")]).uniqueUSB)
+        XCTAssertEqual(snapshot.clientBridge("10.1.2.66"), "bridge8")
+        for ip in ["", "10.1.2.64", "10.1.2.65", "10.1.2.127", "10.1.2.128", "10.1.2.66X"] {
+            XCTAssertNil(snapshot.clientBridge(ip))
+        }
+        XCTAssertNil(NetworkSnapshot(interfaces: [bridge, bridge]).clientBridge("10.1.2.66"))
+    }
+}

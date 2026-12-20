@@ -527,3 +527,17 @@
 "USB IPv4 is configured for DHCP. Verify connectivity." = "USBのIPv4設定はDHCPです。疎通を確認してください。";
 "Could not restore USB IPv4. Check TCP/IP in Network settings before retrying." = "USBのIPv4設定を復元できませんでした。再試行する前にネットワーク設定のTCP/IPを確認してください。";
 "Select an enabled USB service with manual IPv4 or DHCP." = "IPv4が手入力またはDHCPの有効なUSBサービスを選択してください。";
+"Reuse detected AP and bridge" = "検出したWi-Fi APとブリッジを再利用できます。共有元を確認してください。";
+"Check existing sharing before setup" = "共有状態を確認し、無効な場合だけ設定してください。";
+"Confirm DHCP and internet on the client" = "子機のWi-Fi詳細でIPv4の自動取得とアドレスを確認し、モバイル通信を切ってWebページを開いてください。入力したIPを取得フィルタにも使います。";
+"Client DHCP IPv4" = "子機のDHCP取得IPv4";
+"Client subnet match" = "子機と同じネットワーク";
+"Client reports automatic IPv4 via DHCP" = "子機でDHCPによる自動取得を確認しました";
+"Client observations do not prove NAT translation" = "子機の疎通とUSBのHTTPS試験は間接証拠です。NAT変換自体は確認できません。";
+"DHCP (client)" = "DHCP（子機）";
+"NAT / forwarding" = "NAT・転送";
+"Client confirmed" = "子機で確認済み";
+"Not checked" = "未確認";
+"Indirect evidence only" = "子機とUSBで疎通（間接証拠）";
+"AP and bridge detected" = "AP・ブリッジ検出";
+"Check USB before changing sharing" = "まずiPhone USBを接続し、上流回線を確認してください。共有が設定済みならそのまま使えます。";

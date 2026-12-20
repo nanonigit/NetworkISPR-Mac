@@ -527,3 +527,17 @@
 "USB IPv4 is configured for DHCP. Verify connectivity." = "USB IPv4 is configured for DHCP. Verify connectivity.";
 "Could not restore USB IPv4. Check TCP/IP in Network settings before retrying." = "Could not restore USB IPv4. Check TCP/IP in Network settings before retrying.";
 "Select an enabled USB service with manual IPv4 or DHCP." = "Select an enabled USB service with manual IPv4 or DHCP.";
+"Reuse detected AP and bridge" = "AP and bridge detected. Check the sharing source before reuse.";
+"Check existing sharing before setup" = "Check sharing first. Configure it only if inactive.";
+"Confirm DHCP and internet on the client" = "Check automatic IPv4 and the address in the client’s Wi-Fi settings. Disable mobile data and open a web page. The entered IP also filters capture.";
+"Client DHCP IPv4" = "Client DHCP IPv4";
+"Client subnet match" = "Client subnet match";
+"Client reports automatic IPv4 via DHCP" = "Client reports automatic IPv4 via DHCP";
+"Client observations do not prove NAT translation" = "Client and USB HTTPS checks provide indirect evidence only. They do not verify NAT translation.";
+"DHCP (client)" = "DHCP (client)";
+"NAT / forwarding" = "NAT / forwarding";
+"Client confirmed" = "Client confirmed";
+"Not checked" = "Not checked";
+"Indirect evidence only" = "Indirect evidence only";
+"AP and bridge detected" = "AP and bridge detected";
+"Check USB before changing sharing" = "Select the iPhone USB uplink first. Existing sharing settings can remain enabled.";

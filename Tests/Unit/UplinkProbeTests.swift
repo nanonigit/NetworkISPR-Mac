@@ -304,6 +304,13 @@ extension UplinkProbeTests {
         XCTAssertNil(skipped)
         let saved = await policy.snapshot()
         XCTAssertEqual(saved.approvals.map(\.id), [grant.id])
+        let reusable = try await policy.grantApproval(for: .networkSharing, scope: "*",
+            expiresAt: Date().addingTimeInterval(120), oneShot: false)
+        let reused = try await SharingSetup.inspectAfterHandoff(uplink: "", policy: policy)
+        XCTAssertNotNil(reused)
+        let after = await policy.snapshot()
+        XCTAssertEqual(after.auditEvents.last?.approvalID, reusable.id)
+        XCTAssertTrue(after.approvals.contains(grant))
         try await policy.setDisposition(.allow, for: .networkSharing, in: .secure)
         try await policy.setDisposition(.deny, for: .selectNetworkInterface, in: .secure)
         let denied = try await SharingSetup.inspectAfterHandoff(uplink: "nisp9999", policy: policy)

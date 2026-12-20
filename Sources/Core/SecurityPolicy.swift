@@ -728,8 +728,18 @@ public actor SecurityPolicyEngine {
         try evaluateAll(requirements, now: Date(), explicitCloudApprovalID: nil, preflight: true)
     }
 
+    /// Background sharing checks must not spend approvals reserved for explicit actions.
+    func authorizeSharingObservation(_ requirements: [SecurityPolicyRequirement]) throws -> Bool {
+        do {
+            try evaluateAll(requirements, now: Date(), explicitCloudApprovalID: nil,
+                            preflight: false, reusableOnly: true)
+            return true
+        } catch SecurityPolicyError.approvalRequired { return false }
+          catch SecurityPolicyError.operationDenied { return false }
+    }
+
     private func evaluateAll(_ requirements: [SecurityPolicyRequirement], now: Date,
-                             explicitCloudApprovalID: String?, preflight: Bool) throws {
+                             explicitCloudApprovalID: String?, preflight: Bool, reusableOnly: Bool = false) throws {
         var normalized: [(requirement: SecurityPolicyRequirement, scope: String)] = []
         var scopeByOperation: [SecurityOperation: String] = [:]
         for requirement in requirements {
@@ -779,7 +789,7 @@ public actor SecurityPolicyEngine {
                     let disposition = state.disposition(for: operation)
                     let approval = disposition == .ask
                         ? state.approvals.first(where: {
-                            $0.operation == operation && $0.expiresAt > now && ($0.scope == item.scope || $0.scope == "*")
+                            (!reusableOnly || !$0.oneShot) && $0.operation == operation && $0.expiresAt > now && ($0.scope == item.scope || $0.scope == "*")
                         })
                         : nil
                     let decision: SecurityPolicyDecision

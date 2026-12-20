@@ -29,6 +29,7 @@ public enum NetworkDiscovery {
         guard getifaddrs(&list) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { freeifaddrs(list) }
         var addresses: [String: Set<String>] = [:]
+        var masks: [String: [String: UInt32]] = [:]
         var flags: [String: UInt32] = [:]
         var current = list
         while let item = current {
@@ -39,7 +40,14 @@ public enum NetworkDiscovery {
                 || address.pointee.sa_family == UInt8(AF_INET6) {
                 var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                 if getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
-                    addresses[name, default: []].insert(String(decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self))
+                    let ip = String(decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                    addresses[name, default: []].insert(ip)
+                    if address.pointee.sa_family == UInt8(AF_INET), let mask = entry.ifa_netmask,
+                       let offset = MemoryLayout<sockaddr_in>.offset(of: \.sin_addr),
+                       Int(mask.pointee.sa_len) >= offset + MemoryLayout<in_addr>.size {
+                        let raw = UnsafeRawPointer(mask).loadUnaligned(fromByteOffset: offset, as: in_addr.self)
+                        masks[name, default: [:]][ip] = UInt32(bigEndian: raw.s_addr)
+                    }
                 }
             }
             current = entry.ifa_next
@@ -53,7 +61,7 @@ public enum NetworkDiscovery {
             return InterfaceObservation(name: name, displayName: labels[name] ?? name, kind: kind,
                 addresses: (addresses[name] ?? []).sorted(),
                 isUp: bits & UInt32(IFF_UP) != 0 && bits & UInt32(IFF_RUNNING) != 0,
-                usbHardware: registry.interfaces[name])
+                usbHardware: registry.interfaces[name], ipv4Masks: masks[name])
         }
         var primary: [String: Any] = [:]
         if let store = SCDynamicStoreCreate(nil, "NetworkISPR discovery" as CFString, nil, nil),

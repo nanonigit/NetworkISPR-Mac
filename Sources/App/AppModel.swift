@@ -87,8 +87,44 @@ final class AppModel {
     var capture = CaptureStatus()
     var helperRegistrationStatus: HelperRegistrationStatus?
     var rows: [PacketRow] = []
-    var selectedInterface = ""
-    var captureClientIPv4 = ""
+    var selectedInterface = "" {
+        didSet {
+            if selectedInterface != suggestedBridge { suggestedBridge = nil }
+        }
+    }
+    var captureClientIPv4 = "" {
+        didSet {
+            guard oldValue != captureClientIPv4 else { return }
+            clientUserConfirmed = false
+            dhcpConfirmed = false
+            authorized = false
+            if selectedInterface == suggestedBridge { selectedInterface = "" }
+            suggestedBridge = nil
+            suggestCaptureBridge()
+        }
+    }
+    private var suggestedBridge: String?
+    var dhcpConfirmed = false
+    var observedBridge: String? {
+        guard let status = sharingObservation, !status.hostAccessPoints.isEmpty,
+              let bridge = snapshot?.clientBridge(captureClientIPv4),
+              status.activeBridges.contains(bridge) else { return nil }
+        return bridge
+    }
+
+    var sharingDetected: Bool {
+        guard let status = sharingObservation, !status.hostAccessPoints.isEmpty else { return false }
+        return snapshot?.bridgeCandidates.contains {
+            status.activeBridges.contains($0.name) && $0.hasUsableAddress && $0.ipv4Masks?.isEmpty == false
+        } == true
+    }
+
+    private func suggestCaptureBridge() {
+        guard !selectedUplink.isEmpty, !capture.isRunning, !isBusy, !authorized, selectedInterface.isEmpty,
+              let bridge = observedBridge else { return }
+        suggestedBridge = bridge
+        selectedInterface = bridge
+    }
     var mode: OperatingMode = .capture
     var pcapLimitMode: PCAPStorageLimitMode = .stopAtLimit
     var authorized = false
@@ -105,7 +141,10 @@ final class AppModel {
     var wizardStep = 0
     var sharingUserConfirmed = false {
         didSet {
-            if !sharingUserConfirmed { clientUserConfirmed = false }
+            if !sharingUserConfirmed {
+                clientUserConfirmed = false
+                dhcpConfirmed = false
+            }
         }
     }
     var clientUserConfirmed = false
@@ -114,7 +153,7 @@ final class AppModel {
         didSet {
             guard selectedUplink != oldValue else { return }
             dhcpRetryMessage = nil
-            pendingSharingCheck = nil
+            pendingSharingCheck = selectedUplink.isEmpty ? nil : selectedUplink
             sharingObservation = nil
             sharingUserConfirmed = false
             uplinkEvidence = nil
@@ -934,45 +973,69 @@ final class AppModel {
             .appendingPathComponent("Captures", isDirectory: true)
     }
 
-    func refresh() async {
+    func resumeSharingCheck() async {
+        guard pendingSharingCheck != nil else { return }
+        await refresh(returnedFromSettings: true)
+    }
+
+    func refresh(returnedFromSettings: Bool = false) async {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         helperRegistrationStatus = HelperRegistrationStatus.read()
         do {
-            let previousUplink = snapshot?.iPhoneCandidates.first { $0.name == selectedUplink }
-            let previousWiFi = snapshot?.wifiInterfaces.map(\.name)
+            let previousWiFi = snapshot?.wifiInterfaces
             let observed = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
-            let observedUplink = observed.iPhoneCandidates.first { $0.name == selectedUplink }
-            if previousUplink != observedUplink || previousWiFi != observed.wifiInterfaces.map(\.name) {
+            let changed = snapshot?.iPhoneCandidates != observed.iPhoneCandidates ||
+                previousWiFi != observed.wifiInterfaces || snapshot?.bridgeCandidates != observed.bridgeCandidates ||
+                snapshot?.primaryIPv4Interface != observed.primaryIPv4Interface
+            if changed {
                 sharingUserConfirmed = false
+                sharingObservation = nil
+                if selectedInterface == suggestedBridge, !capture.isRunning, !isBusy {
+                    selectedInterface = ""
+                    authorized = false
+                    suggestedBridge = nil
+                }
+                if !observed.iPhoneCandidates.contains(where: { $0.name == selectedUplink }) {
+                    selectedUplink = ""
+                }
+                if selectedUplink.isEmpty, let unique = observed.uniqueUSB {
+                    let policy = await securityPolicy.snapshot()
+                    if policy.configurationIssue == nil, policy.disposition(for: .selectNetworkInterface) == .allow,
+                       selectedUplink.isEmpty { selectedUplink = unique }
+                }
+                if !selectedUplink.isEmpty || !observed.bridgeCandidates.isEmpty {
+                    pendingSharingCheck = selectedUplink
+                }
             }
             if let selected = snapshot?.interfaces.first(where: { $0.name == selectedInterface }),
                !observed.stillContainsCaptureInterface(selected) {
                 authorized = false
             }
             snapshot = observed
-            if observedUplink == nil {
-                selectedUplink = ""
-            }
             if !capture.isRunning, !((snapshot?.interfaces ?? []).contains { $0.name == selectedInterface }) {
                 selectedInterface = ""
                 authorized = false
             }
-            if NSApp.isActive, !checkingSharing, let name = pendingSharingCheck {
+            if returnedFromSettings || NSApp.isActive, !checkingSharing, let name = pendingSharingCheck {
                 pendingSharingCheck = nil
                 guard name == selectedUplink else { return }
                 checkingSharing = true
                 defer { checkingSharing = false }
                 do {
                     let result = try await SharingSetup.inspectAfterHandoff(uplink: name, policy: securityPolicy)
-                    if name == selectedUplink { sharingObservation = result }
+                    if name == selectedUplink {
+                        sharingObservation = result
+                        suggestCaptureBridge()
+                    }
                 } catch {
                     if name == selectedUplink { errorMessage = error.localizedDescription }
                 }
             }
         } catch {
             sharingUserConfirmed = false
+            sharingObservation = nil
             uplinkEvidence = nil
             uplinkTask?.cancel()
             errorMessage = error.localizedDescription
@@ -1010,6 +1073,11 @@ final class AppModel {
             return
         }
         guard !isBusy, !capture.isRunning else { return }
+        if !selectedUplink.isEmpty && !checkingSharing && !isRefreshing {
+            pendingSharingCheck = selectedUplink
+            await refresh()
+            guard !isBusy, !capture.isRunning, mode != .intercept else { return }
+        }
         if mode == .gateway {
             let uplink = gatewayReadiness.uplink
             guard uplink == .readyForTest || uplink == .verified else { return }
@@ -1026,6 +1094,7 @@ final class AppModel {
             await engine.setStorageLimitMode(pcapLimitMode)
             let observed = try await Task.detached(priority: .userInitiated) { try NetworkDiscovery.snapshot() }.value
             guard authorized, selectedInterface == selected.name, captureClientIPv4 == client,
+                  suggestedBridge != selected.name || observed.clientBridge(client) == selected.name,
                   observed.stillContainsCaptureInterface(selected) else {
                 authorized = false
                 throw CaptureFileError.invalid("Capture selection changed. Refresh and confirm the intended interface and device.")
@@ -1095,6 +1164,7 @@ final class AppModel {
             let result = try await SharingSetup.inspect(uplink: name, policy: securityPolicy)
             guard selectedUplink == name else { return }
             sharingObservation = result
+            suggestCaptureBridge()
         } catch let error as SecurityPolicyError {
             errorMessage = error.localizedErrorDescription(using: localization)
         } catch {

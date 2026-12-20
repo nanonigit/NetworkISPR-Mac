@@ -68,8 +68,14 @@ struct SetupWizardView: View {
                             .font(.caption).foregroundStyle(.secondary)
                         if let message = model.dhcpRetryMessage { Text(message) }
                     case 1:
-                        Text("macOSのインターネット共有を設定します").font(.headline)
-                        Text("「システム設定 → 一般 → 共有 → インターネット共有」で、共有元にiPhone USB、共有先にWi-Fiを選択します。Wi-Fiのネットワーク名とパスワードを設定し、共有を有効にしてください。")
+                        if model.selectedUplink.isEmpty {
+                            Text("Check USB before changing sharing").font(.headline)
+                        } else if model.sharingDetected {
+                            Text("Reuse detected AP and bridge").font(.headline)
+                        } else {
+                            Text("Check existing sharing before setup").font(.headline)
+                            Text("「システム設定 → 一般 → 共有 → インターネット共有」で、共有元にiPhone USB、共有先にWi-Fiを選択します。Wi-Fiのネットワーク名とパスワードを設定し、共有を有効にしてください。")
+                        }
                         Button("システム設定を開く") { model.openSystemSettings() }.buttonStyle(.borderedProminent)
                         StatusRow(title: "Wi-Fi検出", value: model.snapshot?.wifiInterfaces.map(\.name).joined(separator: ", ") ?? "未検出", symbol: "wifi")
                         Button("Check sharing status") { Task { await model.inspectSharing() } }
@@ -93,11 +99,16 @@ struct SetupWizardView: View {
                             .foregroundStyle(.secondary)
                     default:
                         Text("検証機器をMacのWi-Fiへ接続します").font(.headline)
-                        Text("前の手順でシステム設定に指定したネットワーク名を、対象機器で選択してください。対象機器からWebページが開けることを確認します。")
+                        Text("Confirm DHCP and internet on the client")
+                        TextField("Client DHCP IPv4", text: $model.captureClientIPv4)
+                            .disabled(model.capture.isRunning || model.isBusy)
+                        StatusRow(title: "Client subnet match", value: model.observedBridge ?? "未検出", symbol: "network")
+                        Toggle("Client reports automatic IPv4 via DHCP", isOn: $model.dhcpConfirmed)
+                            .disabled(!model.sharingUserConfirmed || model.observedBridge == nil)
                         Toggle("対象機器でWi-Fi接続とインターネット疎通を確認しました", isOn: $model.clientUserConfirmed)
                             .disabled(!model.sharingUserConfirmed)
-                        Text("接続機器の自動検出とDNS・HTTP疎通の自動検証は開発中です。チェックによって接続機器数やGateway状態を成功表示にはしません。")
-                            .foregroundStyle(.secondary)
+                        SharedPathStatus(model: model)
+                        Text("Client observations do not prove NAT translation").font(.caption).foregroundStyle(.secondary)
                         Button("ダッシュボードで取得回線を選ぶ") { model.destination = .dashboard }
                             .buttonStyle(.borderedProminent)
                     }
@@ -114,6 +125,7 @@ struct SetupWizardView: View {
                 }.keyboardShortcut(.defaultAction)
             }
         }.padding(28)
+        .task(id: model.wizardStep) { await model.resumeSharingCheck() }
     }
 }
 
@@ -155,5 +167,15 @@ struct UplinkProbeControls: View {
                 .foregroundStyle(.secondary)
         }
         if let error = model.uplinkError { Text(verbatim: error).foregroundStyle(.orange) }
+    }
+}
+
+struct SharedPathStatus: View {
+    let model: AppModel
+    var body: some View {
+        StatusRow(title: "Wi-Fi AP mode", value: model.sharingObservation?.hostAccessPoints.joined(separator: ", ") ?? "", symbol: "wifi")
+        StatusRow(title: "USB IPv4 method", value: model.sharingObservation?.uplinkIPv4Methods.joined(separator: ", ") ?? "", symbol: "cable.connector")
+        StatusRow(title: "DHCP (client)", value: model.dhcpConfirmed && model.observedBridge != nil ? "Client confirmed" : "Not checked", symbol: "network")
+        StatusRow(title: "NAT / forwarding", value: model.clientUserConfirmed && model.observedBridge != nil && model.currentUplinkEvidence != nil ? "Indirect evidence only" : "Not checked", symbol: "arrow.left.arrow.right")
     }
 }

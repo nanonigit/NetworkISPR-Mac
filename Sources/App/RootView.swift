@@ -85,6 +85,9 @@ struct RootView: View {
         .alert("操作を完了できません", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("閉じる", role: .cancel) { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.resumeSharingCheck() }
+        }
         .task {
             await model.refresh()
             var ticks = 0
@@ -109,9 +112,9 @@ struct DashboardView: View {
                         .foregroundStyle(.secondary)
                 }
                 HStack(spacing: 12) {
-                    topology("検証機器", symbol: "sensor", detail: "接続未検証")
+                    topology("検証機器", symbol: "sensor", detail: model.clientUserConfirmed ? "Client confirmed" : "接続未検証")
                     Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                    topology("MacBook", symbol: "laptopcomputer", detail: "Wi-Fi共有 未確認")
+                    topology("MacBook", symbol: "laptopcomputer", detail: model.sharingDetected ? "AP and bridge detected" : "Wi-Fi共有 未確認")
                     Image(systemName: "chevron.right").foregroundStyle(.secondary)
                     topology("iPhone", symbol: "iphone", detail: usbStatus)
                 }
@@ -132,6 +135,9 @@ struct DashboardView: View {
                 HStack {
                     Button("初回セットアップを確認") { model.destination = .setup }.buttonStyle(.borderedProminent)
                     Text("ネットワーク設定は自動変更しません。").font(.callout).foregroundStyle(.secondary)
+                }
+                if model.sharingObservation != nil {
+                    SharedPathStatus(model: model)
                 }
                 ForEach(model.snapshot?.warnings ?? [], id: \.self) { warning in
                     Text(warning).font(.callout).foregroundStyle(.orange)

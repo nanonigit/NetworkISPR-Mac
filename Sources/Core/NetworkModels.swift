@@ -28,10 +28,12 @@ public struct InterfaceObservation: Identifiable, Codable, Sendable, Equatable {
     public let kind: InterfaceKind
     public let addresses: [String]
     public let isUp: Bool
+    public let ipv4Masks: [String: UInt32]?
     public let usbHardware: USBHardwareEvidence?
 
     public init(name: String, displayName: String, kind: InterfaceKind, addresses: [String], isUp: Bool,
-                usbHardware: USBHardwareEvidence? = nil) {
+                usbHardware: USBHardwareEvidence? = nil, ipv4Masks: [String: UInt32]? = nil) {
+        self.ipv4Masks = ipv4Masks
         self.name = name
         self.displayName = displayName
         self.kind = kind
@@ -99,6 +101,31 @@ public struct NetworkSnapshot: Codable, Sendable {
             return interface.displayName.localizedCaseInsensitiveContains("iPhone")
         }
     }
+    public var uniqueUSB: String? {
+        let candidates = iPhoneCandidates
+        return candidates.count == 1 ? candidates.first?.name : nil
+    }
+
+    /// A subnet match suggests an interface, never a lease or capture permission.
+    public func clientBridge(_ ip: String) -> String? {
+        var client = in_addr()
+        guard !ip.utf8.contains(0), inet_pton(AF_INET, ip, &client) == 1,
+              !interfaces.contains(where: { $0.addresses.contains(ip) }) else { return nil }
+        let value = UInt32(bigEndian: client.s_addr)
+        guard value >> 24 > 0, value >> 24 < 224, value >> 24 != 127, value >> 16 != 0xa9fe else { return nil }
+        let matches = bridgeCandidates.filter { bridge in
+            bridge.isUp && bridge.addresses.contains { address in
+                var host = in_addr()
+                guard let mask = bridge.ipv4Masks?[address], mask != 0, mask.trailingZeroBitCount >= 2,
+                      mask.nonzeroBitCount + mask.trailingZeroBitCount == 32,
+                      inet_pton(AF_INET, address, &host) == 1 else { return false }
+                let network = UInt32(bigEndian: host.s_addr) & mask
+                return value & mask == network && value != network && value != (network | ~mask)
+            }
+        }
+        return matches.count == 1 ? matches.first?.name : nil
+    }
+
     public var wifiInterfaces: [InterfaceObservation] { interfaces.filter { $0.kind == .wifi } }
     public var bridgeCandidates: [InterfaceObservation] { interfaces.filter { $0.kind == .bridge } }
 

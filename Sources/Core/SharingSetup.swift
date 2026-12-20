@@ -84,22 +84,29 @@ public struct SharingObservation: Sendable {
 }
 
 extension SharingSetup {
-    /// Leave Ask and its grants for the explicit status button.
     public static func inspectAfterHandoff(uplink: String, policy: SecurityPolicyEngine) async throws -> SharingObservation? {
-        let current = await policy.snapshot()
-        guard current.configurationIssue == nil, current.disposition(for: .networkSharing) == .allow,
-              uplink.isEmpty || current.disposition(for: .selectNetworkInterface) == .allow else { return nil }
-        return try await inspect(uplink: uplink, policy: policy)
+        let checks = try statusRequirements(uplink)
+        try Task.checkCancellation()
+        guard try await policy.authorizeSharingObservation(checks) else { return nil }
+        return try observe(uplink: uplink)
     }
 
-    public static func inspect(uplink: String, policy: SecurityPolicyEngine) async throws -> SharingObservation {
+    private static func statusRequirements(_ uplink: String) throws -> [SecurityPolicyRequirement] {
         var checks = [SecurityPolicyRequirement(.networkSharing, scope: "Internet Sharing status")]
         if !uplink.isEmpty {
             guard UplinkProbeRequest.isValidInterfaceName(uplink) else { throw UplinkProbeError.invalidInterface }
             checks.append(.init(.selectNetworkInterface, scope: uplink))
         }
+        return checks
+    }
+
+    public static func inspect(uplink: String, policy: SecurityPolicyEngine) async throws -> SharingObservation {
         try Task.checkCancellation()
-        try await policy.requireAll(checks)
+        try await policy.requireAll(statusRequirements(uplink))
+        return try observe(uplink: uplink)
+    }
+
+    private static func observe(uplink: String) throws -> SharingObservation {
         try Task.checkCancellation()
         let snapshot = try NetworkDiscovery.snapshot()
         guard uplink.isEmpty || snapshot.iPhoneCandidates.contains(where: { $0.name == uplink }) else {
