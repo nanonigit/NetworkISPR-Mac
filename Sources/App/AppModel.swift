@@ -1080,7 +1080,7 @@ final class AppModel {
 
     private var openingSharingSettings = false
 
-    func openSystemSettings() {
+    func openSystemSettings(usbSettings: Bool = false) {
         guard !openingSharingSettings else { return }
         openingSharingSettings = true
         sharingObservation = nil
@@ -1088,6 +1088,11 @@ final class AppModel {
         Task {
             defer { openingSharingSettings = false }
             do {
+                if usbSettings {
+                    try await SharingSetup.openUSBSettings(uplink: uplink, policy: securityPolicy,
+                        currentSelection: { self.selectedUplink }) { NSWorkspace.shared.open($0) }
+                    return
+                }
                 try await SharingSetup.openSharingPane(uplink: uplink, policy: securityPolicy,
                                                     currentSelection: { self.selectedUplink }) {
                     NSWorkspace.shared.open($0)

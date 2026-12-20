@@ -519,3 +519,5 @@
 "Check that the selected USB service has IPv4 enabled and uses DHCP. No settings were changed." = "Check that the selected USB service has IPv4 enabled and uses DHCP. No settings were changed.";
 "macOS could not refresh USB networking. Check permissions or renew the lease in Network settings under TCP/IP." = "macOS could not refresh USB networking. Check permissions or renew the lease in Network settings under TCP/IP.";
 "Capture selection changed. Refresh and confirm the intended interface and device." = "Capture selection changed. Refresh and confirm the intended interface and device.";
+
+"Open Network settings for USB IPv4" = "Open Network settings for USB IPv4";

@@ -161,3 +161,5 @@ In the iPhone USB setup step, request a DHCP retry on the selected uplink. USB c
 Capture rechecks the selected interface before starting. A change in interface type, service name or USB evidence requires renewed confirmation. These checks cannot distinguish devices with identical descriptors.
 
 After registering a personal protected update, run `bash Scripts/check-personal-update.sh --verify-live`. A missing job or failed app or MCP policy read leaves the update unverified. Keep the backup and follow the [recovery procedure](Docs/HELPER_TRUST.md).
+
+The USB IPv4 action requests macOS Network settings after interface, configuration and isolation checks. If another pane opens, choose Network → iPhone USB → Details → TCP/IP. The app does not write IP settings.

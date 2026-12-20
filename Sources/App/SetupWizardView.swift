@@ -44,6 +44,8 @@ struct SetupWizardView: View {
                         }
                         Text("この試験はMacからのIPv4 HTTPSのみを確認します。USB経由のDNS、Wi-Fi共有、対象機器の通信は別途検証が必要です。")
                             .font(.caption).foregroundStyle(.secondary)
+                        Button("Open Network settings for USB IPv4") { model.openSystemSettings(usbSettings: true) }
+                            .disabled(model.selectedUplink.isEmpty || model.isRefreshing || model.isRetryingDHCP)
                         Button("Retry DHCP on selected USB interface") { Task { await model.retryUSBDHCP() } }
                             .disabled(model.selectedUplink.isEmpty || model.isRefreshing || model.isRetryingDHCP ||
                                       model.isProbingUplink || model.capture.isRunning)

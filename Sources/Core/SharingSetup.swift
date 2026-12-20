@@ -5,7 +5,19 @@ import SystemConfiguration
 
 /// The wizard can open macOS settings. macOS manages downstream AP, DHCP and NAT changes.
 public enum SharingSetup {
-    /// Called only inside the authorized handoff. Older systems may reject the pane URL.
+    @MainActor
+    public static func openUSBSettings(uplink: String, policy: SecurityPolicyEngine,
+                                       currentSelection: () -> String, open: (URL) -> Bool) async throws {
+        try await perform(uplink: uplink, policy: policy, discover: NetworkDiscovery.snapshot,
+                          currentSelection: currentSelection, usbSettings: true) {
+            if let pane = URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension"),
+               open(pane) { return }
+            guard open(URL(fileURLWithPath: "/System/Applications/System Settings.app")) else {
+                throw CocoaError(.fileReadUnknown)
+            }
+        }
+    }
+
     @MainActor
     public static func openSharingPane(uplink: String, policy: SecurityPolicyEngine,
                                        currentSelection: () -> String, open: (URL) -> Bool) async throws {
@@ -35,17 +47,18 @@ public enum SharingSetup {
     @MainActor
     static func perform(
         uplink: String, policy: SecurityPolicyEngine, discover: @Sendable () throws -> NetworkSnapshot,
-        currentSelection: () -> String, open: () throws -> Void
+        currentSelection: () -> String, usbSettings: Bool = false, open: () throws -> Void
     ) async throws {
         try Task.checkCancellation()
         var requirements: [SecurityPolicyRequirement] = []
-        let scope = uplink.isEmpty ? "Internet Sharing" : "Internet Sharing \(uplink) Wi-Fi"
+        if usbSettings && uplink.isEmpty { throw UplinkProbeError.invalidInterface }
+        let scope = usbSettings ? "USB IPv4 \(uplink)" : uplink.isEmpty ? "Internet Sharing" : "Internet Sharing \(uplink) Wi-Fi"
         if !uplink.isEmpty {
             guard UplinkProbeRequest.isValidInterfaceName(uplink) else { throw UplinkProbeError.invalidInterface }
             requirements.append(.init(.selectNetworkInterface, scope: uplink))
         }
         requirements.append(.init(.networkConfiguration, scope: scope))
-        requirements.append(.init(.networkSharing, scope: scope))
+        if !usbSettings { requirements.append(.init(.networkSharing, scope: scope)) }
         requirements.append(.init(.networkIsolation, scope: scope))
         try await policy.preflightAll(requirements)
         try Task.checkCancellation()

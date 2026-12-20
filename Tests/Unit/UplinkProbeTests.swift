@@ -433,3 +433,30 @@ extension UplinkProbeTests {
         XCTAssertThrowsError(try SharingSetup.routeToSharing { _ in false })
     }
 }
+
+extension UplinkProbeTests {
+    @MainActor
+    func testUSBNetworkSettingsAreIndependentOfSharing() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        let usb = interface()
+        var count = 0
+        func attempt() async throws {
+            try await SharingSetup.perform(uplink: usb.name, policy: policy,
+                discover: { NetworkSnapshot(interfaces: [usb]) }, currentSelection: { usb.name },
+                usbSettings: true, open: { count += 1 })
+        }
+        try await policy.setDisposition(.deny, for: .networkSharing, in: .secure)
+        try await policy.setDisposition(.allow, for: .networkConfiguration, in: .secure)
+        for rule in [SecurityDisposition.ask, .deny, .allow] {
+            try await policy.setDisposition(rule, for: .networkIsolation, in: .secure)
+            do {
+                try await attempt()
+                XCTAssertEqual(rule, .allow)
+            } catch let error as SecurityPolicyError {
+                XCTAssertEqual(error, rule == .ask ? .approvalRequired(operation: .networkIsolation, scope: "USB IPv4 en42")
+                    : .operationDenied(operation: .networkIsolation, scope: "USB IPv4 en42"))
+            }
+        }
+        XCTAssertEqual(count, 1)
+    }
+}

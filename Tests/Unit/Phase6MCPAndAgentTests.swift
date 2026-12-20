@@ -1192,3 +1192,77 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityPolicyTestAuthorizer())
     }
 }
+
+extension Phase6MCPAndAgentTests {
+    func testThreeLivePolicyRoutes() async throws {
+        guard let raw = ProcessInfo.processInfo.environment["NETWORKISPR_SMOKE_OLLAMA_PORT"],
+              let port = UInt16(raw), port > 0 else { throw XCTSkip("Requires a local Ollama with qwen3:4b") }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let file = home.appendingPathComponent("Library/Application Support/NetworkISPR Mac/Security/policy.json")
+        let admin = SecurityPolicyEngine(fileURL: file, administratorAuthorizer: SecurityPolicyTestAuthorizer())
+        let reader = SecurityPolicyEngine(fileURL: file)
+        let ai = AIClient(secretStore: InMemorySecretStore(), securityPolicy: reader)
+        let config = AIProviderConfig(kind: .ollama, baseURL: "http://127.0.0.1:\(port)", model: "qwen3:4b", maxRetries: 0)
+        try await admin.setDisposition(.deny, for: .cloudAITransmission, in: .secure)
+
+        func invoke(_ op: SecurityOperation, _ scope: String) async throws -> Bool {
+            do {
+                switch op {
+                case .trafficAnalysis:
+                    try await reader.require(op, scope: scope)
+                case .localLLMUse:
+                    let reply = try await ai.complete(systemPrompt: "", userPrompt: "/no_think Reply only OK", config: config)
+                    XCTAssertFalse(reply.text.isEmpty)
+                case .mcpServerAccess:
+                    let process = Process(), input = Pipe(), output = Pipe()
+                    process.executableURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".build/debug/NetworkISPRMCP")
+                    process.environment = ["CFFIXED_USER_HOME": home.path, "HOME": home.path,
+                        "NETWORKISPR_FLOW_DB": home.appendingPathComponent("empty.sqlite").path,
+                        "NETWORKISPR_MCP_AUDIT_LOG": home.appendingPathComponent("audit.jsonl").path]
+                    process.standardInput = input
+                    process.standardOutput = output
+                    try process.run()
+                    let line = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_flows","arguments":{}}}"#
+                    try input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
+                    try input.fileHandleForWriting.close()
+                    let bytes = output.fileHandleForReading.readDataToEndOfFile()
+                    process.waitUntilExit()
+                    XCTAssertEqual(process.terminationStatus, 0)
+                    let json = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
+                    let result = try XCTUnwrap(json?["result"] as? [String: Any])
+                    return try !XCTUnwrap(result["isError"] as? Bool)
+                default: throw CocoaError(.featureUnsupported)
+                }
+                return true
+            } catch SecurityPolicyError.approvalRequired { return false }
+              catch SecurityPolicyError.operationDenied { return false }
+        }
+
+        let routes: [(SecurityOperation, String)] = [(.trafficAnalysis, "fixture"), (.mcpServerAccess, "list_flows:*"),
+                                                     (.localLLMUse, "127.0.0.1")]
+        for (op, scope) in routes {
+            for rule in [SecurityDisposition.deny, .allow, .ask] {
+                try await admin.setDisposition(rule, for: op, in: .secure)
+                let grant = rule == .ask ? try await admin.grantApproval(for: op, scope: scope,
+                    expiresAt: Date().addingTimeInterval(120), oneShot: true) : nil
+                for attempt in 0..<(grant == nil ? 1 : 2) {
+                    let before = await admin.snapshot()
+                    let success = try await invoke(op, scope)
+                    let after = await admin.snapshot()
+                    let allowed = rule != .deny && attempt == 0
+                    XCTAssertEqual(success, allowed)
+                    XCTAssertTrue(after.approvals.isEmpty)
+                    XCTAssertEqual(after.auditEvents.count, before.auditEvents.count + 1)
+                    let event = try XCTUnwrap(after.auditEvents.last)
+                    XCTAssertEqual(event.operation, op)
+                    XCTAssertEqual(event.scope, scope)
+                    XCTAssertEqual(event.approvalID, allowed ? grant?.id : nil)
+                    XCTAssertEqual(event.outcome, allowed ? .allowed : rule == .deny ? .denied : .approvalRequired)
+                }
+            }
+        }
+    }
+}

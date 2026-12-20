@@ -1,7 +1,7 @@
 import XCTest
 @testable import NetworkISPRCore
 
-private final class InMemorySecretStore: SecretStore, @unchecked Sendable {
+final class InMemorySecretStore: SecretStore, @unchecked Sendable {
     private var storage: [String: String] = [:]
     func save(secret: String, account: String) throws { storage[account] = secret }
     func load(account: String) -> String? { storage[account] }
