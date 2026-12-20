@@ -74,7 +74,7 @@ macOS SDK の SMAppService.h は実行ファイルやplistの変更時に再登�
 - APIとAIはG26と同じ退避・復旧手順で試験用MCPの署名だけを一時指定。nobodyで引数 api または ai、deny/allow/ask、ローカルOllamaのポートを指定。各回は新しい合成Secure設定でクラウド拒否、監査0件、対象操作を指定した判定にする。askのみID G25-api（trafficAnalysis、fixture）または G25-ai（localLLMUse、127.0.0.1）の有効な単発承認を1件設定する。2回目の承認要求まで照合する。
 - 試験終了時は署名指定と実サービスを復旧して通常版・保護版の整合性を照合する。試験用クライアントのビルド成功だけでは設置版合格にしない。
 
-### G27 取得直前の拒否（専用環境への切替は未承認）
+### G27 取得直前の拒否（専用環境で合格、復旧済み）
 一時コピーの Sources/MCP/main.swift を Tests/Acceptance/G27HelperProbe.swift に差し替え、G25と同じフラグでDebugビルド。取得用XPCはアプリ署名だけを受け付けるため、Resources/Info.plist と実行名 NetworkISPR の専用バンドルで署名する。通常版・設置版には同梱しない。
 
 承認後、G26と同じ退避・復旧手順でアプリの署名指定だけを一時変更。nobodyの空領域にSecure合成設定を用意し、selectNetworkInterface、trafficAnalysis、usePrivilegedHelper はAllow。packetCapture だけ deny / allow と切り替えて同名の引数で各1回実行する。試験用の存在しない回線名で、拒否時は permissionRequired、対照時は invalidInterface が必要。通信障害は不合格。実キャプチャ成功や共有動作の証拠には使わない。

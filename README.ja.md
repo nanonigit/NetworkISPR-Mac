@@ -148,7 +148,7 @@ USBのHTTPS疎通確認では、検証ログ生成・インターフェース選
 
 `bash Scripts/build-app.sh --verification` でアプリとMCPの専用識別子、保存先 `Application Support/NetworkISPR Verification`、ログインキーチェーン内の専用サービス名を確認します。検証版は常駐ヘルパーの登録ファイルを含みません。`bash Scripts/test-isolated.sh --filter PolicyAuthorityTests` は保存先を先に確認し、試験前後で通常版データのハッシュを比較します。同時書き込みを避けるため、通常版を終了してから実行してください。
 
-共有・隔離の判定後、ウィザードからmacOSの「共有」を開きます。直接開けない場合はシステム設定の「一般」→「共有」→「インターネット共有」に進んでください。Wi-Fi AP・DHCP・NATの設定はmacOSで行います。暗号化コピーには `encrypted flow database copy` の範囲で出力と暗号化ストレージ設定の両方の許可が必要です。前提条件が満たされない場合、他の単発承認は消費しません。
+共有・隔離の判定後、ウィザードからmacOSの「共有」を開きます。直接開けない場合はシステム設定の「一般」→「共有」→「インターネット共有」に進んでください。Wi-Fi AP・DHCP・NATの設定はmacOSで行います。アプリに戻った後の最初の再検出で、状態確認に必要なルールがAllowならAPモード・稼働中のブリッジ・選択したUSBのIPv4設定方式を一度確認します。Askでは手動で状態を確認してください。これらの表示だけでは下流DHCPやNATの動作は確認できません。暗号化コピーには `encrypted flow database copy` の範囲で出力と暗号化ストレージ設定の両方の許可が必要です。前提条件が満たされない場合、他の単発承認は消費しません。
 
 個人保護版の更新前に `bash Scripts/check-personal-update.sh` で確認します。終了78の場合は入れ替えを止め、[登録条件](Docs/HELPER_TRUST.md)を確認してください。このチェックは設置操作を行いません。
 

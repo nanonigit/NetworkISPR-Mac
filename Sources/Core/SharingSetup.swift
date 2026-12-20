@@ -84,6 +84,14 @@ public struct SharingObservation: Sendable {
 }
 
 extension SharingSetup {
+    /// Leave Ask and its grants for the explicit status button.
+    public static func inspectAfterHandoff(uplink: String, policy: SecurityPolicyEngine) async throws -> SharingObservation? {
+        let current = await policy.snapshot()
+        guard current.configurationIssue == nil, current.disposition(for: .networkSharing) == .allow,
+              uplink.isEmpty || current.disposition(for: .selectNetworkInterface) == .allow else { return nil }
+        return try await inspect(uplink: uplink, policy: policy)
+    }
+
     public static func inspect(uplink: String, policy: SecurityPolicyEngine) async throws -> SharingObservation {
         var checks = [SecurityPolicyRequirement(.networkSharing, scope: "Internet Sharing status")]
         if !uplink.isEmpty {

@@ -722,3 +722,9 @@ G25準備。専用API・AIクライアントの隔離ビルド、アドホック
 - 元の署名指定と保護設定の退避物との一致、専用領域の空状態、launchd稼働、正規MCPの保持設定off、再起動した保護アプリのセキュア・監査20件・OS登録有効を確認。通常版の全ファイル集計SHA-256は前後一致。ネットワーク変更なし。
 
 G27事前確認。専用クライアントの分離ビルド、アドホック署名照合、通常UID拒否（77）を確認。アプリ署名指定は変更せず、設置版ヘルパーによる取得直前の拒否は未検証。
+
+### 2026-12-20 G27 / SEC-02
+- 設置版の実XPCとnobody専用Secure設定を使用。packetCaptureだけDenyにするとpermissionRequired。Allowでは存在しない回線のinvalidInterfaceまで到達。いずれも取得なし。試験設定は各回の前後一致。正規署名指定と保護設定を退避物と照合、ヘルパー稼働、正規MCP読取off、保護アプリのセキュア・監査20件・登録有効、通常版ハッシュ一致を確認。
+- 共有設定から戻った後の観測処理 testSharingReturnOnlyReadsWhenAllowed と分離2件合格。Ask単発保持、対象選択Denyによる省略、上流未選択でのAllow観測。アプリ復帰から表示までの設置版試験は未実施。
+- [Appleの共有手順](https://support.apple.com/ja-jp/guide/mac-help/mchlp1540/mac)と[管理制限](https://developer.apple.com/documentation/devicemanagement/restrictions)、ローカルSDKとnetworksetupを照合。allowInternetSharingModificationは変更可否、-setdhcpは上流クライアント設定。共有先・AP・下流DHCP/NATを構成する公開手段は今回確認できず。利用者が共有元とWi-Fiを指定し共有を有効化、macOSに配布・転送を委ねる案は要承認。自動構成2件の代替合格にはしない。
+- 個人保護版の両コンパイルフラグでNetworkISPRの分離ビルド成功。設置版は変更なし。

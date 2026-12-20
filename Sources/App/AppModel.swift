@@ -114,6 +114,7 @@ final class AppModel {
         didSet {
             guard selectedUplink != oldValue else { return }
             dhcpRetryMessage = nil
+            pendingSharingCheck = nil
             sharingObservation = nil
             sharingUserConfirmed = false
             uplinkEvidence = nil
@@ -958,6 +959,18 @@ final class AppModel {
                 selectedInterface = ""
                 authorized = false
             }
+            if NSApp.isActive, !checkingSharing, let name = pendingSharingCheck {
+                pendingSharingCheck = nil
+                guard name == selectedUplink else { return }
+                checkingSharing = true
+                defer { checkingSharing = false }
+                do {
+                    let result = try await SharingSetup.inspectAfterHandoff(uplink: name, policy: securityPolicy)
+                    if name == selectedUplink { sharingObservation = result }
+                } catch {
+                    if name == selectedUplink { errorMessage = error.localizedDescription }
+                }
+            }
         } catch {
             sharingUserConfirmed = false
             uplinkEvidence = nil
@@ -1073,6 +1086,7 @@ final class AppModel {
 
     func inspectSharing() async {
         guard !checkingSharing else { return }
+        pendingSharingCheck = nil
         checkingSharing = true
         defer { checkingSharing = false }
         let name = selectedUplink
@@ -1088,10 +1102,12 @@ final class AppModel {
         }
     }
 
+    private var pendingSharingCheck: String?
     private var openingSharingSettings = false
 
     func openSystemSettings(usbSettings: Bool = false) {
         guard !openingSharingSettings else { return }
+        pendingSharingCheck = nil
         openingSharingSettings = true
         sharingObservation = nil
         let uplink = selectedUplink
@@ -1107,6 +1123,7 @@ final class AppModel {
                                                     currentSelection: { self.selectedUplink }) {
                     NSWorkspace.shared.open($0)
                 }
+                if selectedUplink == uplink { pendingSharingCheck = uplink }
             } catch let error as SecurityPolicyError {
                 errorMessage = error.localizedErrorDescription(using: localization)
             } catch {

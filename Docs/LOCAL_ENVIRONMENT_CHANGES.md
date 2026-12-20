@@ -55,3 +55,5 @@ Wi-Fi、Internet Sharing、pf、ルート優先順位、CA信頼、sudoers、ヘ
 2026-12-20 G26の承認範囲でMCPピンのみ一時切替、対象ヘルパー再起動、試験後に元のピンへ復帰し再起動。退避先 NetworkISPR-Protected/G26-backup.dc1kwm。試験クライアント・別UIDの合成設定を撤去。ネットワーク変更なし。
 
 2026-12-20 G25。管理者認証1回。保護設定と署名指定を NetworkISPR-Protected/G25-backup.BhB7ln に退避。API・AI試験時だけMCP署名指定を一時切替。切替・復帰時に対象ヘルパーを再起動。試験用クライアント設置分と専用UIDの合成設定を撤去し、専用Ollama停止。復旧確認済み。
+
+2026-12-20 G27。退避先 NetworkISPR-Protected/G27-backup.hw7TP9。保護版を終了し、専用試験中のみヘルパーが照合するアプリのCDHashを変更。切替と復帰時に対象ヘルパーを再起動。MCP・ヘルパー自身の署名指定とOSの検証設定は変更なし。試験用設置物と合成設定を撤去し、正規版に復帰。

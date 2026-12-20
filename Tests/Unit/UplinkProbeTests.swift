@@ -295,6 +295,23 @@ extension UplinkProbeTests {
 }
 
 extension UplinkProbeTests {
+    func testSharingReturnOnlyReadsWhenAllowed() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        try await policy.setDisposition(.ask, for: .networkSharing, in: .secure)
+        let grant = try await policy.grantApproval(for: .networkSharing, scope: "Internet Sharing status",
+                                                   expiresAt: Date().addingTimeInterval(120), oneShot: true)
+        let skipped = try await SharingSetup.inspectAfterHandoff(uplink: "", policy: policy)
+        XCTAssertNil(skipped)
+        let saved = await policy.snapshot()
+        XCTAssertEqual(saved.approvals.map(\.id), [grant.id])
+        try await policy.setDisposition(.allow, for: .networkSharing, in: .secure)
+        try await policy.setDisposition(.deny, for: .selectNetworkInterface, in: .secure)
+        let denied = try await SharingSetup.inspectAfterHandoff(uplink: "nisp9999", policy: policy)
+        XCTAssertNil(denied)
+        let allowed = try await SharingSetup.inspectAfterHandoff(uplink: "", policy: policy)
+        XCTAssertNotNil(allowed)
+    }
+
     func testSharingStatusChecksPolicyBeforeReadingMacInterfaces() async throws {
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
         try await policy.setDisposition(.deny, for: .networkSharing, in: .secure)
