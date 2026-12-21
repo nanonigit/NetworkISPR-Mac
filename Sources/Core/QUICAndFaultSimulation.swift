@@ -59,6 +59,15 @@ public struct QUICPacketMetadata: Codable, Sendable, Equatable {
 }
 
 public enum QUICInspector {
+    /// Only known long headers have enough context for automatic packet-list classification.
+    static func knownLongHeader(_ payload: ArraySlice<UInt8>) -> QUICPacketMetadata? {
+        guard let first = payload.first, first & 0xc0 == 0xc0, payload.count >= 7 else { return nil }
+        let version = payload.dropFirst().prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        guard version == 1 || version == 0x6b33_43cf else { return nil }
+        // Two one-byte lengths plus at most 20 bytes per connection ID.
+        return inspect(udpPayload: Data(payload.prefix(47)))
+    }
+
     /// Inspects raw UDP payload (typically UDP/443) for QUIC v1/v2 header metadata.
     /// Honestly reports encryption constraints: QUIC payloads remain encrypted without endpoint SSLKEYLOG keys.
     public static func inspect(udpPayload: Data, destinationPort: UInt16 = 443) -> QUICPacketMetadata? {
@@ -105,7 +114,12 @@ public enum QUICInspector {
 
             let dcidLen = Int(udpPayload[udpPayload.startIndex + 5])
             let scidLenOffset = udpPayload.startIndex + 6 + dcidLen
-            let scidLen: Int? = scidLenOffset < udpPayload.endIndex ? Int(udpPayload[scidLenOffset]) : nil
+            guard scidLenOffset < udpPayload.endIndex else { return nil }
+            let scidLen = Int(udpPayload[scidLenOffset])
+            guard scidLenOffset + 1 + scidLen <= udpPayload.endIndex else { return nil }
+            if version == 1 || version == 0x6b33_43cf {
+                guard dcidLen <= 20, scidLen <= 20 else { return nil }
+            }
 
             return QUICPacketMetadata(
                 headerForm: .longHeader,

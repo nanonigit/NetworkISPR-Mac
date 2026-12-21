@@ -8,6 +8,11 @@ public struct PacketSummary: Sendable, Equatable {
     public var sourcePort: UInt16?
     public var destinationPort: UInt16?
     public var isTruncated = false
+    public var quic: QUICPacketMetadata?
+    public var protocolLabel: String {
+        guard let quic else { return protocolName }
+        return "\(protocolName) · QUIC \(quic.versionHex == "0x00000001" ? "v1" : "v2")?"
+    }
 }
 
 public enum PacketParser {
@@ -94,7 +99,11 @@ public enum PacketParser {
             } else {
                 let length = Int(word(offset + 4))
                 guard length >= 8 else { result.isTruncated = true; return result }
-                if end < offset + length { result.isTruncated = true }
+                if end < offset + length {
+                    result.isTruncated = true
+                } else if !result.isTruncated {
+                    result.quic = QUICInspector.knownLongHeader(bytes[(offset + 8)..<(offset + length)])
+                }
             }
             result.sourcePort = word(offset)
             result.destinationPort = word(offset + 2)

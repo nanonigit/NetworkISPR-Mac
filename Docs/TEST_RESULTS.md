@@ -769,3 +769,7 @@ Ollama同梱のllama-serverをオフラインでループバック限定起動�
 
 ### G14 マスク付きHARの診断文とURLヘッダー
 合成データでHTTP応答理由・TLS診断文の残存を修正前に再現。マスク時は状態コードとTLS区分を維持し、診断文を置換。Content-Typeから複製するMIME欄にも処理済みの値を使用。URLヘッダーの資格情報・既知の機密クエリ・フラグメントとLink・Refreshの値を保護。メモとタグはHAR項目に含まれない。マスクなしの応答理由・TLS診断・ヘッダーは再読込で一致。隔離確認2件とHAR・cURL・MCP関連8件合格。通常版の指紋は一致。既存の出力ファイルは変更していない。
+
+### G18 QUICロングヘッダー候補のパケット表示
+既存のUDP分類を維持し、取得とPCAP再生の共通解析からv1/v2の種別と接続ID長を一覧・詳細・検索に接続。合成Ethernet/IPv4/UDPのPCAPで再読込後のバイト一致、両版のInitial候補、ID長を検証。未知版、短いヘッダー、ID長異常、切断、UDP範囲外は自動分類しない。隔離2件と関連18件合格。通常版指紋一致。実機のQUIC通信、画面上の検索は未確認。暗号化本文は解析対象外。
+Lazywebで「network traffic packet inspector desktop table selected row details」を検索。候補のballparkhq（248260）は通信解析専用画面ではないため、既存の一覧と選択詳細の構成を維持した。

@@ -8,6 +8,49 @@ final class PacketParserTests: XCTestCase {
     }
     private let udp: [UInt8] = [0x13, 0x88, 0, 53, 0, 8, 0, 0]
 
+    private func datagram(_ payload: [UInt8]) -> Data {
+        var ip = ipv4
+        ip[3] = UInt8(28 + payload.count)
+        let ports: [UInt8] = [1, 187, 0xc0, 1, 0, UInt8(8 + payload.count), 0, 0]
+        return Data(ethernet + ip + ports + payload)
+    }
+
+    func testQUICLongHeaderSurvivesPCAPWithoutReplacingUDP() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try PCAPWriter(url: url, linkType: 1)
+        let frames = [datagram([0xc0, 0, 0, 0, 1, 2, 1, 2, 1, 3]),
+                      datagram([0xd0, 0x6b, 0x33, 0x43, 0xcf, 0, 0])]
+        for (index, data) in frames.enumerated() {
+            try writer.append(CapturedPacket(number: index + 1, timestamp: Date(), wireLength: UInt32(data.count),
+                                              data: data, linkType: 1))
+        }
+        try writer.close()
+        let policy = SecurityPolicyEngine(fileURL: nil)
+        let capture = try await PCAPAnalysisService(securityPolicy: policy).read(url: url)
+        XCTAssertEqual(capture.packets.map(\.data), frames)
+        let rows = capture.packets.map(\.summary)
+        XCTAssertEqual(rows.map(\.protocolName), ["UDP", "UDP"])
+        XCTAssertEqual(rows.map(\.protocolLabel), ["UDP · QUIC v1?", "UDP · QUIC v2?"])
+        XCTAssertEqual(rows.compactMap { $0.quic?.packetType }, ["Initial", "Initial"])
+        XCTAssertEqual(rows.first?.quic?.dcidLength, 2)
+        XCTAssertEqual(rows.first?.quic?.scidLength, 1)
+    }
+
+    func testQUICRejectsTruncatedIDsUnknownVersionsAndPadding() {
+        let header: [UInt8] = [0xc0, 0, 0, 0, 1]
+        let invalid: [[UInt8]] = [header + [2, 1], header + [0, 3, 1],
+                                  header + [0, 21] + Array(repeating: 0, count: 21),
+                                  [0xc0, 0, 0, 0, 8, 0, 0], [0x40, 1, 2, 3, 4, 5, 6]]
+        for payload in invalid {
+            XCTAssertNil(PacketParser.parse(datagram(payload), linkType: 1).quic)
+        }
+        var padded = datagram(header + [0, 0])
+        padded[39] = 8
+        XCTAssertNil(PacketParser.parse(padded, linkType: 1).quic)
+        XCTAssertNil(PacketParser.parse(datagram(header + [0, 0]).dropLast(), linkType: 1).quic)
+    }
+
     func testTCPAndInvalidTCPDataOffset() {
         var header = ipv4
         header[3] = 40

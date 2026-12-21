@@ -38,13 +38,18 @@ struct PacketListView: View {
                         TableColumn("時刻") { Text($0.packet.timestamp, format: .dateTime.hour().minute().second()).monospacedDigit() }.width(85)
                         TableColumn("送信元", value: \.source)
                         TableColumn("宛先", value: \.destination)
-                        TableColumn("Protocol") { Text($0.summary.protocolName) }.width(100)
+                        TableColumn("Protocol") { Text($0.summary.protocolLabel) }.width(136)
                         TableColumn("Bytes") { Text("\($0.packet.data.count)/\($0.packet.wireLength)").monospacedDigit() }.width(90)
                     }.frame(minHeight: 180)
                     ScrollView([.vertical, .horizontal]) {
                         if let row = model.rows.first(where: { $0.id == selection }) {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("#\(row.id) · \(row.summary.protocolName) · \(row.source) → \(row.destination)").font(.headline)
+                                if let quic = row.summary.quic, let dcid = quic.dcidLength, let scid = quic.scidLength {
+                                    Text("\(quic.versionLabel) · \(quic.packetType) · DCID \(dcid) B · SCID \(scid) B")
+                                    Text(model.localization.text("QUIC candidate based on the long header. Payload not decrypted."))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                                 if row.summary.isTruncated { Text("取得長不足、またはヘッダーに不正な値があります。").foregroundStyle(.orange) }
                                 Text(row.packet.hexDump).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                             }.padding()

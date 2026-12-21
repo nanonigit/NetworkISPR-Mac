@@ -543,3 +543,4 @@
 "Check USB before changing sharing" = "まずiPhone USBを接続し、上流回線を確認してください。共有が設定済みならそのまま使えます。";
 
 "The model reached its output limit. The report is incomplete." = "モデルが出力上限に達したため、レポートは未完成です。";
+"QUIC candidate based on the long header. Payload not decrypted." = "ロングヘッダーに基づくQUIC候補です。通信内容は復号していません。";

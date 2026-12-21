@@ -543,3 +543,4 @@
 "Check USB before changing sharing" = "Select the iPhone USB uplink first. Existing sharing settings can remain enabled.";
 
 "The model reached its output limit. The report is incomplete." = "The model reached its output limit. The report is incomplete.";
+"QUIC candidate based on the long header. Payload not decrypted." = "QUIC candidate based on the long header. Payload not decrypted.";

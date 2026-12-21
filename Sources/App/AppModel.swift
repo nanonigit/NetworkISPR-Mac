@@ -963,7 +963,7 @@ final class AppModel {
     var visibleRows: [PacketRow] {
         guard !filter.isEmpty else { return rows }
         return rows.filter {
-            "\($0.source) \($0.destination) \($0.summary.protocolName) \($0.id)"
+            "\($0.source) \($0.destination) \($0.summary.protocolLabel) \($0.summary.quic?.packetType ?? "") \($0.id)"
                 .localizedCaseInsensitiveContains(filter)
         }
     }
