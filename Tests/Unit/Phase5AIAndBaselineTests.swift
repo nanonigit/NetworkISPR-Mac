@@ -554,6 +554,82 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertEqual(calls, 1)
     }
 
+    func testInstalledLocalCompatibleModel() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let kind = AIProviderKind(rawValue: env["NETWORKISPR_LOCAL_KIND"] ?? ""),
+              [.lmStudio, .mlx, .llamaCpp].contains(kind),
+              let port = UInt16(env["NETWORKISPR_LOCAL_PORT"] ?? ""), port > 0,
+              let model = env["NETWORKISPR_LOCAL_MODEL"] else { throw XCTSkip("Local model required") }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        try await policy.setDisposition(.deny, for: .cloudAITransmission, in: .secure)
+        let client = AIClient(secretStore: InMemorySecretStore(), securityPolicy: policy)
+        var config = AIProviderConfig(kind: kind, baseURL: "http://127.0.0.1:\(port)",
+                                      model: model, maxRetries: 0, localOutputTokenLimit: 128)
+        let models = try await client.listLocalModels(config: config)
+        XCTAssertTrue(models.contains(model))
+        let answer = try await client.complete(systemPrompt: "Return only the supplied flow ID.",
+            userPrompt: "Synthetic request GET /status. Flow ID: F-726.", config: config)
+        XCTAssertTrue(answer.text.contains("F-726"))
+        config.localOutputTokenLimit = 2
+        do {
+            _ = try await client.complete(systemPrompt: "", userPrompt: "Count from one to fifty.", config: config)
+            XCTFail("Truncated response accepted")
+        } catch AIProviderError.outputLimitReached {}
+    }
+
+    func testLocalCompatibleOutputLimitRejectsPartialReports() async throws {
+        for kind in [AIProviderKind.lmStudio, .mlx, .llamaCpp] {
+            let transport = MockAITransport(responseBody: Data(
+                #"{"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}"#.utf8))
+            let client = AIClient(transport: transport, secretStore: InMemorySecretStore(),
+                                  securityPolicy: SecurityPolicyEngine(fileURL: nil))
+            let config = AIProviderConfig(kind: kind, localOutputTokenLimit: 8)
+            do {
+                _ = try await client.complete(systemPrompt: "", userPrompt: "test", config: config)
+                XCTFail("A truncated answer must not become a report")
+            } catch AIProviderError.outputLimitReached {}
+            let request = await transport.capturedRequest()
+            let body = try XCTUnwrap(request?.body)
+            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+            XCTAssertEqual(json?["max_tokens"] as? Int, 8)
+        }
+    }
+
+    @MainActor
+    func testInstalledOllamaLimitAndCancellation() async throws {
+        guard let rawPort = ProcessInfo.processInfo.environment["NETWORKISPR_SMOKE_OLLAMA_PORT"],
+              let port = UInt16(rawPort), port > 0 else { throw XCTSkip("Local Ollama required") }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        try await policy.setDisposition(.deny, for: .cloudAITransmission, in: .secure)
+        let client = AIClient(secretStore: InMemorySecretStore(), securityPolicy: policy)
+        var config = AIProviderConfig(kind: .ollama, baseURL: "http://127.0.0.1:\(port)",
+                                      model: "qwen3:4b", maxRetries: 0, localOutputTokenLimit: 8)
+        let prompt = "List all integers from 1 through 500, one per line."
+        var draft = ""
+        do {
+            _ = try await client.complete(systemPrompt: "", userPrompt: prompt, config: config) { draft += $0 }
+            XCTFail("Expected a truncated stream")
+        } catch AIProviderError.outputLimitReached {}
+        XCTAssertFalse(draft.isEmpty)
+        do {
+            _ = try await client.complete(systemPrompt: "", userPrompt: prompt, config: config)
+            XCTFail("Expected a truncated response")
+        } catch AIProviderError.outputLimitReached {}
+        config.localOutputTokenLimit = 256
+        var chunks = 0
+        let task = Task {
+            try await client.complete(systemPrompt: "", userPrompt: prompt, config: config) { _ in
+                chunks += 1
+                if chunks == 3 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled generation returned a report")
+        } catch is CancellationError {}
+        XCTAssertEqual(chunks, 3)
+    }
+
     @MainActor
     func testInstalledOllamaListsAndRunsQuantizedModel() async throws {
         let environment = ProcessInfo.processInfo.environment

@@ -541,3 +541,5 @@
 "Indirect evidence only" = "Indirect evidence only";
 "AP and bridge detected" = "AP and bridge detected";
 "Check USB before changing sharing" = "Select the iPhone USB uplink first. Existing sharing settings can remain enabled.";
+
+"The model reached its output limit. The report is incomplete." = "The model reached its output limit. The report is incomplete.";

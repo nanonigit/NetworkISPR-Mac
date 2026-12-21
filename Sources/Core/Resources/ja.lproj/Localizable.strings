@@ -541,3 +541,5 @@
 "Indirect evidence only" = "子機とUSBで疎通（間接証拠）";
 "AP and bridge detected" = "AP・ブリッジ検出";
 "Check USB before changing sharing" = "まずiPhone USBを接続し、上流回線を確認してください。共有が設定済みならそのまま使えます。";
+
+"The model reached its output limit. The report is incomplete." = "モデルが出力上限に達したため、レポートは未完成です。";

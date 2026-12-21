@@ -57,6 +57,7 @@ public struct AIProviderConfig: Codable, Sendable, Equatable {
     public var maskSensitiveBeforeSend: Bool
     public var explicitSendApproved: Bool
     public var maxRetries: Int
+    public var localOutputTokenLimit: Int?
 
     public init(
         kind: AIProviderKind = .ollama,
@@ -64,13 +65,15 @@ public struct AIProviderConfig: Codable, Sendable, Equatable {
         model: String? = nil,
         maskSensitiveBeforeSend: Bool = true,
         explicitSendApproved: Bool = false,
-        maxRetries: Int = 1
+        maxRetries: Int = 1,
+        localOutputTokenLimit: Int? = nil
     ) {
         self.kind = kind
         self.baseURL = baseURL ?? kind.defaultBaseURL
         self.model = model ?? kind.defaultModel
         self.maskSensitiveBeforeSend = maskSensitiveBeforeSend
         self.explicitSendApproved = explicitSendApproved
+        self.localOutputTokenLimit = localOutputTokenLimit
         self.maxRetries = max(0, min(maxRetries, 3))
     }
 }
@@ -131,6 +134,7 @@ public struct KeychainSecretStore: SecretStore {
 }
 
 public enum AIProviderError: Error, LocalizedError, Sendable, Equatable {
+    case outputLimitReached
     case approvalRequired
     case missingAPIKey(AIProviderKind)
     case invalidResponse(String)
@@ -139,6 +143,8 @@ public enum AIProviderError: Error, LocalizedError, Sendable, Equatable {
 
     public var errorDescription: String? {
         switch self {
+        case .outputLimitReached:
+            return Localization.current.text("The model reached its output limit. The report is incomplete.")
         case .approvalRequired:
             return "Explicit user approval is required before sending traffic data to a cloud AI provider."
         case .missingAPIKey(let kind):
@@ -197,6 +203,7 @@ private struct OllamaStreamEvent: Decodable {
     }
     let message: Message?
     let done: Bool?
+    let done_reason: String?
     let error: String?
 }
 
@@ -217,6 +224,7 @@ private actor AIStreamResponse {
             guard let event = try? JSONDecoder().decode(OllamaStreamEvent.self, from: line), event.error == nil else {
                 throw AIProviderError.invalidResponse("Invalid Ollama stream event.")
             }
+            if event.done_reason == "length" { throw AIProviderError.outputLimitReached }
             chunk = event.message?.content ?? ""
             done = event.done == true
         } else {
@@ -509,13 +517,15 @@ public actor AIClient {
         stream: Bool
     ) throws -> HTTPExecutionRequest {
         let base = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let limit = config.kind.isLocal ? config.localOutputTokenLimit : nil
+        if let limit, limit <= 0 { throw AIProviderError.invalidResponse("Expected a positive token limit.") }
         switch config.kind {
         case .openAI, .openAICompatible, .lmStudio, .mlx, .llamaCpp:
             var headers = [HTTPHeader(name: "Content-Type", value: "application/json")]
             if let apiKey, !apiKey.isEmpty {
                 headers.append(HTTPHeader(name: "Authorization", value: "Bearer \(apiKey)"))
             }
-            let payload: [String: Any] = [
+            var payload: [String: Any] = [
                 "model": config.model,
                 "messages": [
                     ["role": "system", "content": systemPrompt],
@@ -524,6 +534,7 @@ public actor AIClient {
                 "stream": stream,
                 "temperature": 0.2
             ]
+            if let limit { payload["max_tokens"] = limit }
             let body = try JSONSerialization.data(withJSONObject: payload)
             return HTTPExecutionRequest(method: "POST", urlString: "\(base)/v1/chat/completions", headers: headers, body: body)
 
@@ -561,12 +572,13 @@ public actor AIClient {
                 messages.append(["role": "system", "content": systemPrompt])
             }
             messages.append(["role": "user", "content": userPrompt])
-            let payload: [String: Any] = [
+            var payload: [String: Any] = [
                 "model": config.model,
                 "stream": stream,
                 "think": false,
                 "messages": messages
             ]
+            if let limit { payload["options"] = ["num_predict": limit] }
             let body = try JSONSerialization.data(withJSONObject: payload)
             return HTTPExecutionRequest(method: "POST", urlString: "\(base)/api/chat", headers: headers, body: body)
         }
@@ -578,6 +590,9 @@ public actor AIClient {
         }
         switch kind {
         case .openAI, .openAICompatible, .lmStudio, .mlx, .llamaCpp:
+            if (json["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String == "length" {
+                throw AIProviderError.outputLimitReached
+            }
             if let choices = json["choices"] as? [[String: Any]],
                let message = choices.first?["message"] as? [String: Any],
                let content = message["content"] as? String {
@@ -596,6 +611,7 @@ public actor AIClient {
                 return text
             }
         case .ollama:
+            if json["done_reason"] as? String == "length" { throw AIProviderError.outputLimitReached }
             if let message = json["message"] as? [String: Any],
                let content = message["content"] as? String {
                 return content
