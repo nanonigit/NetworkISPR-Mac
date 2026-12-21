@@ -157,22 +157,22 @@ public enum QUICCapabilityMatrix {
         ProtocolCapabilityItem(
             feature: "QUIC v1/v2 Long Header Metadata",
             status: "Supported",
-            limitation: "Extracts version, packet type, and DCID/SCID lengths from UDP/443 payloads."
+            limitation: "The first long header in a UDP datagram can identify a candidate version, type and connection ID lengths on any port."
         ),
         ProtocolCapabilityItem(
             feature: "QUIC 1-RTT / HTTP/3 Decryption",
-            status: "Not Supported (Encrypted)",
-            limitation: "Requires endpoint SSLKEYLOG or QUIC-terminating proxy; cannot decrypt blindly from raw PCAP."
+            status: "Not supported",
+            limitation: "Packet inspection does not decrypt QUIC payloads or confirm HTTP/3 from a header alone."
         ),
         ProtocolCapabilityItem(
             feature: "Proxy-Layer Fault Simulation",
             status: "Supported",
-            limitation: "Host/path-scoped latency jitter, 502 drop, and flow kill/RST via mitmproxy addon with instant Off switch."
+            limitation: "Delay, HTTP 502 and flow termination apply to matching proxy traffic. They do not simulate UDP packet loss."
         ),
         ProtocolCapabilityItem(
             feature: "Packet-Level UDP/443 Block (QUIC Fallback)",
-            status: "Backlog (TD-07)",
-            limitation: "Deferred until privileged helper pf anchor signing (BLK-01) is completed."
+            status: "Not supported",
+            limitation: "The app does not block UDP/443 or force clients to switch to TCP."
         )
     ]
 }

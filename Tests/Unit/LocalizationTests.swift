@@ -2,6 +2,19 @@ import XCTest
 @testable import NetworkISPRCore
 
 final class LocalizationTests: XCTestCase {
+    func testQUICCapabilitiesExplainUnsupportedOperationsInBothLanguages() {
+        let ja = Localization(language: .japanese)
+        let en = Localization(language: .english)
+        for item in QUICCapabilityMatrix.items {
+            for key in [item.feature, item.status, item.limitation] {
+                XCTAssertNotEqual(ja.text(key), en.text(key), key)
+            }
+        }
+        let unsupported = QUICCapabilityMatrix.items.filter { $0.status == "Not supported" }
+        XCTAssertTrue(unsupported.contains { $0.feature.contains("HTTP/3") })
+        XCTAssertTrue(unsupported.contains { $0.feature.contains("UDP/443") })
+    }
+
     func testPolicyErrorsExplainRecoveryInBothLanguages() {
         let ja = Localization(language: .japanese)
         let en = Localization(language: .english)

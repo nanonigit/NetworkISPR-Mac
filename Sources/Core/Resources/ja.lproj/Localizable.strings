@@ -544,3 +544,14 @@
 
 "The model reached its output limit. The report is incomplete." = "モデルが出力上限に達したため、レポートは未完成です。";
 "QUIC candidate based on the long header. Payload not decrypted." = "ロングヘッダーに基づくQUIC候補です。通信内容は復号していません。";
+"QUIC and fault simulation support" = "QUICと障害シミュレーションの対応範囲";
+"QUIC v1/v2 Long Header Metadata" = "QUIC v1/v2 ロングヘッダー情報";
+"Supported" = "対応";
+"The first long header in a UDP datagram can identify a candidate version, type and connection ID lengths on any port." = "UDPデータグラムの先頭がロングヘッダーの場合、ポートを問わずバージョンと種別の候補、接続ID長を表示します。";
+"QUIC 1-RTT / HTTP/3 Decryption" = "QUIC 1-RTT / HTTP/3 復号";
+"Not supported" = "未対応";
+"Packet inspection does not decrypt QUIC payloads or confirm HTTP/3 from a header alone." = "パケット解析ではQUIC本文を復号できません。ヘッダーだけでHTTP/3の利用は確定できません。";
+"Proxy-Layer Fault Simulation" = "プロキシ層の障害シミュレーション";
+"Delay, HTTP 502 and flow termination apply to matching proxy traffic. They do not simulate UDP packet loss." = "条件に一致したプロキシ通信に遅延、HTTP 502、フロー終了を適用します。UDPのパケット損失は再現しません。";
+"Packet-Level UDP/443 Block (QUIC Fallback)" = "UDP/443遮断によるQUICフォールバック";
+"The app does not block UDP/443 or force clients to switch to TCP." = "アプリはUDP/443を遮断せず、クライアントにTCPへの切り替えを強制しません。";

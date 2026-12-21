@@ -15,6 +15,60 @@ final class PacketParserTests: XCTestCase {
         return Data(ethernet + ip + ports + payload)
     }
 
+    func testLoopbackQUICDatagramsThroughPCAP() async throws {
+        guard let python = ProcessInfo.processInfo.environment["NETWORKISPR_QUIC_PYTHON"] else {
+            throw XCTSkip("Set NETWORKISPR_QUIC_PYTHON to a Python interpreter with aioquic.")
+        }
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Acceptance/quic_loopback.py")
+        let origin = Process()
+        let output = Pipe()
+        origin.executableURL = URL(fileURLWithPath: python)
+        origin.arguments = ["-I", fixture.path]
+        origin.standardOutput = output
+        try origin.run()
+        let bytes = output.fileHandleForReading.readDataToEndOfFile()
+        origin.waitUntilExit()
+        XCTAssertEqual(origin.terminationStatus, 0)
+        let pairs = try JSONDecoder().decode([[String: Data]].self, from: bytes)
+        XCTAssertEqual(pairs.count, 2)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try PCAPWriter(url: url, linkType: 101)
+        var frames: [Data] = []
+        for pair in pairs {
+            for receiver in ["server", "client"] {
+                let payload = try XCTUnwrap(pair[receiver])
+                XCTAssertGreaterThanOrEqual(payload.count, 1200)
+                // Synthetic IPv4/UDP framing, not a kernel capture. Neither port is 443.
+                var ip = ipv4
+                let total = 28 + payload.count
+                ip[2] = UInt8(total >> 8)
+                ip[3] = UInt8(truncatingIfNeeded: total)
+                let ports: [UInt8] = receiver == "server" ? [0xc0, 1, 0xc0, 2] : [0xc0, 2, 0xc0, 1]
+                let length = 8 + payload.count
+                let udp = ports + [UInt8(length >> 8), UInt8(truncatingIfNeeded: length), 0, 0]
+                let frame = Data(ip + udp) + payload
+                frames.append(frame)
+                try writer.append(CapturedPacket(number: frames.count, timestamp: Date(),
+                                                 wireLength: UInt32(total), data: frame, linkType: 101))
+            }
+        }
+        try writer.close()
+        let capture = try await PCAPAnalysisService(securityPolicy: SecurityPolicyEngine(fileURL: nil)).read(url: url)
+        XCTAssertEqual(capture.packets.map(\.data), frames)
+        let rows = capture.packets.map(\.summary)
+        XCTAssertEqual(rows.compactMap { $0.quic?.versionHex },
+                       ["0x00000001", "0x00000001", "0x6b3343cf", "0x6b3343cf"])
+        for row in rows {
+            XCTAssertFalse(row.isTruncated)
+            XCTAssertEqual(row.protocolName, "UDP")
+            XCTAssertEqual(row.quic?.packetType, "Initial")
+            XCTAssertEqual(row.quic?.dcidLength, 8)
+            XCTAssertEqual(row.quic?.scidLength, 8)
+        }
+    }
+
     func testQUICLongHeaderSurvivesPCAPWithoutReplacingUDP() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }

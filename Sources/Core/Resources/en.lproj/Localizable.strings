@@ -544,3 +544,14 @@
 
 "The model reached its output limit. The report is incomplete." = "The model reached its output limit. The report is incomplete.";
 "QUIC candidate based on the long header. Payload not decrypted." = "QUIC candidate based on the long header. Payload not decrypted.";
+"QUIC and fault simulation support" = "QUIC and fault simulation support";
+"QUIC v1/v2 Long Header Metadata" = "QUIC v1/v2 Long Header Metadata";
+"Supported" = "Supported";
+"The first long header in a UDP datagram can identify a candidate version, type and connection ID lengths on any port." = "The first long header in a UDP datagram can identify a candidate version, type and connection ID lengths on any port.";
+"QUIC 1-RTT / HTTP/3 Decryption" = "QUIC 1-RTT / HTTP/3 Decryption";
+"Not supported" = "Not supported";
+"Packet inspection does not decrypt QUIC payloads or confirm HTTP/3 from a header alone." = "Packet inspection does not decrypt QUIC payloads or confirm HTTP/3 from a header alone.";
+"Proxy-Layer Fault Simulation" = "Proxy-Layer Fault Simulation";
+"Delay, HTTP 502 and flow termination apply to matching proxy traffic. They do not simulate UDP packet loss." = "Delay, HTTP 502 and flow termination apply to matching proxy traffic. They do not simulate UDP packet loss.";
+"Packet-Level UDP/443 Block (QUIC Fallback)" = "Packet-Level UDP/443 Block (QUIC Fallback)";
+"The app does not block UDP/443 or force clients to switch to TCP." = "The app does not block UDP/443 or force clients to switch to TCP.";

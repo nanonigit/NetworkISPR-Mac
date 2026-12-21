@@ -412,19 +412,19 @@ struct TrafficRulesView: View {
                 }.padding(8)
             }
 
-            GroupBox("QUIC / HTTP/3 解析・障害シミュレーション対応範囲表（G18）") {
+            GroupBox(model.localization.text("QUIC and fault simulation support")) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(QUICCapabilityMatrix.items) { item in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack {
-                                Text(item.feature).font(.headline)
+                                Text(model.localization.text(item.feature)).font(.headline)
                                 Spacer()
-                                Text(item.status)
+                                Text(model.localization.text(item.status))
                                     .font(.caption2.bold())
                                     .padding(.horizontal, 6).padding(.vertical, 2)
                                     .background(item.status == "Supported" ? Color.green.opacity(0.2) : Color.orange.opacity(0.2), in: Capsule())
                             }
-                            Text(item.limitation).font(.caption).foregroundStyle(.secondary)
+                            Text(model.localization.text(item.limitation)).font(.caption).foregroundStyle(.secondary)
                         }
                         .padding(6)
                     }
