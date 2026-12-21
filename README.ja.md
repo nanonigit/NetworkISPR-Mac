@@ -104,6 +104,8 @@ README.mdとREADME.ja.mdを同時に更新することを開発ルールにし�
 
 ### HARとcURLの出力
 
+マスク付きHARではHTTPステータスコードとTLSの状態を残し、応答理由、TLS失敗・通過の診断文を伏せます。MIME欄には処理済みのヘッダーを使います。HARとcURLではURLを含むヘッダーも処理し、LinkとRefreshの値は全体を伏せます。共有前に自由記述や未知のクエリ項目を確認してください。
+
 HTTPフロー画面では、HAR保存とcURLコピーに共通のマスキング設定を使います。有効時は既知の機密クエリ値を伏せ、URLの資格情報とフラグメントを取り除きます。cURLは「通信データの出力」ポリシーが許可した場合にクリップボードに書き込みます。Askの場合、マスク付きは `cURL export`、マスクなしは `unmasked cURL export` を承認範囲に指定します。
 
 解析レポートのコピーには、Askの場合は `traffic report copy` の承認が必要です。MCPの `get_flow_body` は、マスク付きで `MCP body export`、マスクなしで `unmasked MCP body export` を使います。マスクなしでは、既存のセッション・フロー単位の承認も必要です。

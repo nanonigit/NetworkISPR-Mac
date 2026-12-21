@@ -238,6 +238,9 @@ public struct HTTPFlow: Identifiable, Codable, Sendable, Equatable {
 
 public enum SensitiveDataMasker {
     private static let sensitiveHeaderNames: Set<String> = [
+        // These fields can carry multiple URLs or embedded parameters.
+        "link",
+        "refresh",
         "authorization",
         "proxy-authorization",
         "cookie",
@@ -278,7 +281,12 @@ public enum SensitiveDataMasker {
 
     public static func maskHeaders(_ headers: [HTTPHeader]) -> [HTTPHeader] {
         headers.map { header in
-            if sensitiveHeaderNames.contains(header.name.lowercased()) {
+            let name = header.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if ["location", "content-location", "referer", "origin"].contains(name) {
+                let url = maskURL(header.value)?.string
+                return HTTPHeader(name: header.name, value: url.map(maskText) ?? redactedPlaceholder)
+            }
+            if sensitiveHeaderNames.contains(name) {
                 return HTTPHeader(name: header.name, value: redactedPlaceholder)
             }
             return HTTPHeader(name: header.name, value: maskText(header.value))

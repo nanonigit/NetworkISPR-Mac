@@ -120,6 +120,8 @@ With `NETWORKISPR_FLOW_DB` unset, administrators can choose or clear an existing
 
 ### HAR and cURL export
 
+Masked HAR files retain HTTP status codes and TLS states but omit reason phrases and failure or passthrough details. MIME fields use the filtered headers. Masked HAR and cURL exports also filter URL headers and hide Link and Refresh values. Review free text and unknown query parameters before sharing.
+
 The HTTP Flows screen uses the same masking switch for HAR files and cURL copies. With masking enabled, both redact recognized sensitive query values and remove URL credentials and fragments. Copying cURL checks the **Export traffic data** policy before writing to the clipboard. Under Ask, use `cURL export` for masked copies or `unmasked cURL export` for unmasked copies.
 
 Under Ask, copying an analysis report uses scope `traffic report copy`. The MCP `get_flow_body` tool uses `MCP body export` for masked output and `unmasked MCP body export` for unmasked output. Unmasked MCP output also requires the existing per-session, per-flow approval.

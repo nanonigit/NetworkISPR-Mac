@@ -103,6 +103,20 @@ public enum HARCodec {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 
+        func contentType(_ headers: [HARNameValue]) -> String {
+            headers.first { $0.name.caseInsensitiveCompare("Content-Type") == .orderedSame }?.value
+                ?? "application/octet-stream"
+        }
+
+        func exportedTLS(_ state: TLSInspectionState) -> TLSInspectionState {
+            guard maskSensitive else { return state }
+            switch state {
+            case .failed: return .failed(reason: SensitiveDataMasker.redactedPlaceholder)
+            case .passthrough: return .passthrough(reason: SensitiveDataMasker.redactedPlaceholder)
+            case .plaintext, .decrypted: return state
+            }
+        }
+
         let entries: [HAREntry] = try flows.map { flow in
             let reqHeaders = (maskSensitive ? SensitiveDataMasker.maskHeaders(flow.requestHeaders) : flow.requestHeaders)
                 .map { HARNameValue(name: $0.name, value: $0.value) }
@@ -131,7 +145,7 @@ public enum HARCodec {
                 let text = maskSensitive
                     ? utf8.map(SensitiveDataMasker.maskText) ?? SensitiveDataMasker.redactedPlaceholder
                     : utf8 ?? flow.requestBody.base64EncodedString()
-                postData = HARPostData(mimeType: flow.requestContentType ?? "application/octet-stream", text: text)
+                postData = HARPostData(mimeType: contentType(reqHeaders), text: text)
             } else {
                 postData = nil
             }
@@ -166,13 +180,14 @@ public enum HARCodec {
 
             let response = HARResponse(
                 status: flow.statusCode ?? 0,
-                statusText: flow.reasonPhrase ?? "",
+                statusText: maskSensitive && flow.reasonPhrase?.isEmpty == false
+                    ? SensitiveDataMasker.redactedPlaceholder : flow.reasonPhrase ?? "",
                 httpVersion: flow.httpVersion,
                 cookies: [],
                 headers: resHeaders,
                 content: HARContent(
                     size: flow.responseBody.count,
-                    mimeType: flow.responseContentType ?? "application/octet-stream",
+                    mimeType: contentType(resHeaders),
                     text: responseText,
                     encoding: responseEncoding
                 ),
@@ -190,7 +205,7 @@ public enum HARCodec {
                 timings: HARTimings(send: 0, wait: flow.durationMs, receive: 0),
                 serverIPAddress: flow.serverAddress,
                 _networkisprID: flow.id,
-                _networkisprTLS: flow.tlsState,
+                _networkisprTLS: exportedTLS(flow.tlsState),
                 _networkisprWebSocketFrames: flow.webSocketFrames.isEmpty ? nil : flow.webSocketFrames.map { frame in
                     guard maskSensitive else { return frame }
                     return WebSocketFrameRecord(

@@ -1040,6 +1040,42 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         }
     }
 
+    func testHARMaskCoversDiagnosticsAndDuplicateHeaderFields() async throws {
+        let policy = try await policyAllowing(.exportTrafficData)
+        let flows = [TLSInspectionState.failed(reason: "private-failure"),
+                     .passthrough(reason: "private-passthrough")].enumerated().map { index, tls in
+            HTTPFlow(id: "sample-\(index)", method: "POST", scheme: "https", host: "example.test",
+                     port: 443, path: "/login", requestHeaders: [
+                        .init(name: "Referer", value: "https://example.test/?session=private-session"),
+                        .init(name: "Content-Type", value: "text/plain; token=private-request")],
+                     requestBody: Data("test".utf8), statusCode: 302, reasonPhrase: "private-reason",
+                     responseHeaders: [
+                        .init(name: "Link", value: "</next?sig=private-link>; rel=next"),
+                        .init(name: "Refresh", value: "0; url=/next?session=private-refresh"),
+                        .init(name: "Content-Location", value: "/local?sessionid=private-local"),
+                        .init(name: "LOCATION", value: "https://user:private-user@example.test/next?sig=private-signature&mode=fast#private-fragment"),
+                        .init(name: "Content-Type", value: "text/plain; password=private-response")],
+                     tlsState: tls, tags: ["private-tag"], note: "private-note")
+        }
+        let masked = try await HARCodec.exportHAR(flows: flows, securityPolicy: policy)
+        let text = String(decoding: masked, as: UTF8.self)
+        XCTAssertFalse(text.contains("private-"))
+        XCTAssertTrue(text.contains("mode=fast"))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try masked.write(to: url)
+        let imported = try await HARCodec.importHAR(from: url, securityPolicy: policy)
+        XCTAssertEqual(imported.map(\.statusCode), [302, 302])
+        XCTAssertEqual(imported.map(\.tlsState), [.failed(reason: SensitiveDataMasker.redactedPlaceholder),
+                                                 .passthrough(reason: SensitiveDataMasker.redactedPlaceholder)])
+        let raw = try await HARCodec.exportHAR(flows: flows, securityPolicy: policy, maskSensitive: false)
+        try raw.write(to: url)
+        let original = try await HARCodec.importHAR(from: url, securityPolicy: policy)
+        XCTAssertEqual(original.map(\.tlsState), flows.map(\.tlsState))
+        XCTAssertEqual(original.first?.reasonPhrase, "private-reason")
+        XCTAssertEqual(original.first?.responseHeaders, flows.first?.responseHeaders)
+    }
+
     func testHARExportRedactsQueryCredentialsAndOpaquePayloads() async throws {
         let binary = Data([0xff, 0x00, 0xfe, 0x01])
         let frame = WebSocketFrameRecord(
