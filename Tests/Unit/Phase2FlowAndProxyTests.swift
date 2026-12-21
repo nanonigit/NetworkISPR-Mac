@@ -416,16 +416,19 @@ final class Phase2FlowAndProxyTests: XCTestCase {
             path: "/device/status?token=query-private-sample#fragment-private-sample",
             requestHeaders: [.init(name: "Authorization", value: "header-private-sample")],
             requestBody: Data("request-private-sample".utf8),
+            reasonPhrase: "reason-private-sample",
             responseHeaders: [.init(name: "Set-Cookie", value: "cookie-private-sample")],
             responseBody: Data("response-private-sample".utf8),
+            tlsState: .failed(reason: "tls-private-sample"),
             webSocketFrames: [.init(flowID: "protected-flow", direction: .serverToClient, opcode: .text,
-                                    payloadPreview: "websocket-private-sample", byteCount: 24)]
+                                    payloadPreview: "websocket-private-sample", byteCount: 24)],
+            tags: ["tag-private-sample"], note: "note-private-sample"
         )
         let writer = try FlowDatabase(fileURL: url, payloadKey: key)
         try await writer.upsert(flow)
         let walURL = URL(fileURLWithPath: url.path + "-wal")
         let diskData = try Data(contentsOf: url) + Data(contentsOf: walURL)
-        for secret in ["header", "request", "cookie", "response", "websocket", "query", "fragment"] {
+        for secret in ["header", "request", "cookie", "response", "websocket", "query", "fragment", "reason", "tls", "tag", "note"] {
             XCTAssertNil(diskData.range(of: Data("\(secret)-private-sample".utf8)))
         }
         XCTAssertThrowsError(try FlowDatabase(fileURL: url))
@@ -437,6 +440,10 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(row?.responseHeaders, flow.responseHeaders)
         XCTAssertEqual(row?.responseBody, flow.responseBody)
         XCTAssertEqual(row?.path, flow.path)
+        XCTAssertEqual(row?.reasonPhrase, flow.reasonPhrase)
+        XCTAssertEqual(row?.tlsState, flow.tlsState)
+        XCTAssertEqual(row?.tags, flow.tags)
+        XCTAssertEqual(row?.note, flow.note)
         XCTAssertEqual(row?.webSocketFrames.first?.payloadPreview, flow.webSocketFrames.first?.payloadPreview)
         let byPath = try await reopened.fetchFlows(query: FlowQuery(searchText: "/device/status"))
         XCTAssertEqual(byPath.map(\.id), [flow.id])
@@ -450,6 +457,8 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         var connection: OpaquePointer?
         XCTAssertEqual(sqlite3_open_v2(url.path, &connection, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
         defer { sqlite3_close(connection) }
+        XCTAssertEqual(sqlite3_exec(connection, "UPDATE http_flows SET note = 'legacy writer';", nil, nil, nil),
+                       SQLITE_CONSTRAINT)
         XCTAssertEqual(sqlite3_exec(connection, "UPDATE http_flows SET path = '/old-writer';", nil, nil, nil),
                        SQLITE_CONSTRAINT)
         XCTAssertEqual(sqlite3_exec(connection, "UPDATE http_flows SET request_body = response_body;", nil, nil, nil), SQLITE_OK)
@@ -476,6 +485,10 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(sqlite3_open_v2(url.path, &connection, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
         defer { sqlite3_close(connection) }
         let fixtureSQL = """
+        DROP TRIGGER require_protected_metadata_INSERT;
+        DROP TRIGGER require_protected_metadata_UPDATE;
+        UPDATE http_flows SET note = 'old note', tags_json = '["old tag"]', reason_phrase = 'legacy',
+            tls_state_json = '{"failed":{"reason":"old diagnostic"}}';
         DROP TRIGGER require_protected_request_target_insert;
         DROP TRIGGER require_protected_request_target_update;
         ALTER TABLE http_flows DROP COLUMN protected_request_target;
@@ -483,9 +496,15 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         PRAGMA user_version = 1;
         """
         XCTAssertEqual(sqlite3_exec(connection, fixtureSQL, nil, nil, nil), SQLITE_OK)
-        let upgraded = try FlowDatabase(fileURL: url, payloadKey: key)
+        let policy = try await policyAllowing(.exportTrafficData)
+        try await policy.setDisposition(.allow, for: .configureFlowStorage, in: .secure)
+        let upgraded = try FlowDatabase(fileURL: url, payloadKey: key, securityPolicy: policy)
         let old = try await upgraded.fetchFlow(id: legacy.id)
         XCTAssertEqual(old?.path, legacy.path)
+        XCTAssertEqual(old?.note, "old note")
+        XCTAssertEqual(old?.tags, ["old tag"])
+        XCTAssertEqual(old?.reasonPhrase, "legacy")
+        XCTAssertEqual(old?.tlsState, .failed(reason: "old diagnostic"))
         let fresh = HTTPFlow(id: "fresh", method: "GET", scheme: "https", host: "iot.test", port: 443,
                              path: "/fresh?query=new-private-value")
         try await upgraded.upsert(fresh)
@@ -493,6 +512,20 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(new?.path, fresh.path)
         let querySearch = try await upgraded.fetchFlows(query: FlowQuery(searchText: "new-private-value"))
         XCTAssertTrue(querySearch.isEmpty)
+
+        let destination = directory.appendingPathComponent("protected-copy.sqlite")
+        let keys = TestFlowPayloadKeyStore()
+        let count = try await upgraded.copyToProtectedDatabase(at: destination, keyStore: keys)
+        XCTAssertEqual(count, 2)
+        let bytes = try Data(contentsOf: destination)
+        for marker in ["old note", "old tag", "old diagnostic", "query=old"] {
+            XCTAssertNil(bytes.range(of: Data(marker.utf8)))
+        }
+        let copy = try FlowDatabase(fileURL: destination, keyStore: keys)
+        let restored = try await copy.fetchFlow(id: legacy.id)
+        XCTAssertEqual(restored, old)
+        let original = try await upgraded.fetchFlow(id: legacy.id)
+        XCTAssertEqual(original, old)
         withExtendedLifetime(writer) {}
     }
 

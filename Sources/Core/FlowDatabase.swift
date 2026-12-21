@@ -91,7 +91,7 @@ public struct FlowDatabaseStats: Sendable, Equatable {
 
 public actor FlowDatabase {
     public static let defaultRetentionDays = 30
-    private static let currentSchemaVersion: Int32 = 3
+    private static let currentSchemaVersion: Int32 = 4
     private static let transientDestructor = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     private final class ConnectionBox: @unchecked Sendable {
@@ -461,14 +461,14 @@ public actor FlowDatabase {
                 } else {
                     sqlite3_bind_null(flowStmt, 14)
                 }
-                bindOptionalText(flowStmt, 15, flow.reasonPhrase)
+                try bindProtectedOptionalText(flowStmt, 15, flow.reasonPhrase, domain: ["flow", flow.id, "reasonPhrase"])
                 try bindProtectedText(flowStmt, 16, resHeaders, domain: ["flow", flow.id, "responseHeaders"])
                 bindBlob(flowStmt, 17, try protect(flow.responseBody, domain: ["flow", flow.id, "responseBody"]))
-                bindText(flowStmt, 18, tlsState)
+                try bindProtectedText(flowStmt, 18, tlsState, domain: ["flow", flow.id, "tlsState"])
                 sqlite3_bind_int(flowStmt, 19, flow.isWebSocket ? 1 : 0)
                 sqlite3_bind_int(flowStmt, 20, flow.tlsState.isDecrypted ? 1 : 0)
-                bindText(flowStmt, 21, tags)
-                bindOptionalText(flowStmt, 22, flow.note)
+                try bindProtectedText(flowStmt, 21, tags, domain: ["flow", flow.id, "tags"])
+                try bindProtectedOptionalText(flowStmt, 22, flow.note, domain: ["flow", flow.id, "note"])
 
                 try Self.finishWrite(flowStmt, db: db)
 
@@ -1000,6 +1000,14 @@ public actor FlowDatabase {
         return try Self.openPayload(data, key: payloadKey, domain: domain)
     }
 
+    private func bindProtectedOptionalText(_ stmt: OpaquePointer, _ index: Int32, _ value: String?, domain: [String]) throws {
+        guard let value else {
+            sqlite3_bind_null(stmt, index)
+            return
+        }
+        try bindProtectedText(stmt, index, value, domain: domain)
+    }
+
     private func bindProtectedText(_ stmt: OpaquePointer, _ index: Int32, _ value: String, domain: [String]) throws {
         if payloadKey == nil {
             bindText(stmt, index, value)
@@ -1142,6 +1150,22 @@ public actor FlowDatabase {
                     last_run REAL
                 );
                 """)
+        }
+        if version < 4 {
+            if protectsPayloads {
+                for operation in ["INSERT", "UPDATE"] {
+                    try exec(db: db, sql: """
+                        CREATE TRIGGER IF NOT EXISTS require_protected_metadata_\(operation)
+                        BEFORE \(operation) ON http_flows
+                        WHEN typeof(NEW.tls_state_json) != 'blob' OR typeof(NEW.tags_json) != 'blob'
+                             OR typeof(NEW.reason_phrase) NOT IN ('blob', 'null')
+                             OR typeof(NEW.note) NOT IN ('blob', 'null')
+                        BEGIN
+                            SELECT RAISE(ABORT, 'Encrypted flow metadata required');
+                        END;
+                        """)
+                }
+            }
             try exec(db: db, sql: "PRAGMA user_version = \(currentSchemaVersion);")
         }
     }
@@ -1169,12 +1193,22 @@ public actor FlowDatabase {
         let reqHeaders: [HTTPHeader] = try decodeJSON(readProtectedText(stmt, 11, domain: ["flow", id, "requestHeaders"]))
         let reqBody = try unprotect(columnBlob(stmt, 12), domain: ["flow", id, "requestBody"])
         let statusCode: Int? = sqlite3_column_type(stmt, 13) == SQLITE_NULL ? nil : Int(sqlite3_column_int(stmt, 13))
-        let reasonPhrase = columnOptionalText(stmt, 14)
+        // Legacy encrypted databases stored these columns as TEXT. Never retry failed BLOB decryption as text.
+        func readMetadata(_ row: OpaquePointer, _ index: Int32, field: String) throws -> String? {
+            switch sqlite3_column_type(row, index) {
+            case SQLITE_NULL: return nil
+            case SQLITE_TEXT: return columnText(row, index)
+            case SQLITE_BLOB where payloadKey != nil:
+                return try readProtectedText(row, index, domain: ["flow", id, field])
+            default: throw FlowDatabaseError.payloadProtection("Invalid flow metadata storage type.")
+            }
+        }
+        let reasonPhrase = try readMetadata(stmt, 14, field: "reasonPhrase")
         let resHeaders: [HTTPHeader] = try decodeJSON(readProtectedText(stmt, 15, domain: ["flow", id, "responseHeaders"]))
         let resBody = try unprotect(columnBlob(stmt, 16), domain: ["flow", id, "responseBody"])
-        let tlsState: TLSInspectionState = try decodeJSON(columnText(stmt, 17))
-        let tags: [String] = try decodeJSON(columnText(stmt, 18))
-        let note = columnOptionalText(stmt, 19)
+        let tlsState: TLSInspectionState = try decodeJSON(readMetadata(stmt, 17, field: "tlsState") ?? "")
+        let tags: [String] = try decodeJSON(readMetadata(stmt, 18, field: "tags") ?? "")
+        let note = try readMetadata(stmt, 19, field: "note")
         let frames = try fetchWebSocketFrames(flowID: id, db: db)
 
         return HTTPFlow(
