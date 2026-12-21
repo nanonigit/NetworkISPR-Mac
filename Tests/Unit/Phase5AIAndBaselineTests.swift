@@ -235,6 +235,101 @@ final class Phase5AIAndBaselineTests: XCTestCase {
     }
 
     @MainActor
+    func testCloudDraftArrivesBeforeFinalEventOverLoopbackHTTP() async throws {
+        let origin = Process()
+        let output = Pipe()
+        let acknowledgement = Pipe()
+        origin.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        origin.standardOutput = output
+        origin.standardInput = acknowledgement
+        origin.arguments = ["-I", "-u", "-c", #"""
+        import http.server, json, select, sys
+        class Origin(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if "secret999" in str(body):
+                    return self.send_error(400)
+                if self.path == "/v1/chat/completions" and body.get("stream"):
+                    event = lambda t: {"choices":[{"delta":{"content":t}}]}
+                    end = "[DONE]"
+                elif self.path == "/v1/messages" and body.get("stream"):
+                    event = lambda t: {"type":"content_block_delta","delta":{"type":"text_delta","text":t}}
+                    end = {"type":"message_stop"}
+                elif ":streamGenerateContent?alt=sse&" in self.path:
+                    event = lambda t: {"candidates":[{"content":{"parts":[{"text":t}]}}]}
+                    end = {"candidates":[{"finishReason":"STOP"}]}
+                else:
+                    return self.send_error(400)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                def send(item):
+                    data = item if isinstance(item, str) else json.dumps(item, ensure_ascii=False)
+                    self.wfile.write(("data: " + data + "\r\n\r\n").encode())
+                    self.wfile.flush()
+                send(event("通信"))
+                if body.get("model") == "cancel-test":
+                    self.connection.settimeout(5)
+                    try:
+                        closed = self.connection.recv(1) == b""
+                    except ConnectionResetError:
+                        closed = True
+                    except OSError:
+                        closed = False
+                    print("closed" if closed else "timeout")
+                    return
+                # Withhold completion until the app's draft callback acknowledges the first chunk.
+                if not select.select([sys.stdin], [], [], 5)[0] or sys.stdin.buffer.read(1) != b"+":
+                    return
+                send(event("確認"))
+                send(end)
+        with http.server.HTTPServer(("127.0.0.1", 0), Origin) as server:
+            print(server.server_port)
+            server.serve_forever()
+        """#]
+        try origin.run()
+        defer {
+            acknowledgement.fileHandleForWriting.closeFile()
+            if origin.isRunning { origin.terminate() }
+            origin.waitUntilExit()
+        }
+        let port = try XCTUnwrap(UInt16(String(decoding: output.fileHandleForReading.availableData,
+                                               as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)))
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+        try await policy.setDisposition(.allow, for: .networkIsolation, in: .secure)
+        let secrets = InMemorySecretStore()
+        let client = AIClient(transport: NoRedirectHTTPTransport(timeoutSeconds: 10),
+                              secretStore: secrets, securityPolicy: policy)
+        for kind in [AIProviderKind.openAI, .openAICompatible, .anthropic, .gemini] {
+            try secrets.save(secret: "synthetic", account: kind.rawValue)
+            let config = AIProviderConfig(kind: kind, baseURL: "http://127.0.0.1:\(port)",
+                                          explicitSendApproved: true, maxRetries: 0)
+            var chunks: [String] = []
+            let result = try await client.complete(systemPrompt: "", userPrompt: "Bearer secret999", config: config) {
+                chunks.append($0)
+                if chunks.count == 1 { acknowledgement.fileHandleForWriting.write(Data([43])) }
+            }
+            XCTAssertEqual(chunks, ["通信", "確認"], kind.rawValue)
+            XCTAssertEqual(result.text, "通信確認", kind.rawValue)
+        }
+
+        let cancelConfig = AIProviderConfig(kind: .openAI, baseURL: "http://127.0.0.1:\(port)",
+                                            model: "cancel-test", explicitSendApproved: true)
+        let task = Task {
+            try await client.complete(systemPrompt: "", userPrompt: "trial", config: cancelConfig) { chunk in
+                XCTAssertEqual(chunk, "通信")
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Cancellation must not produce a report")
+        } catch is CancellationError {}
+        XCTAssertEqual(String(decoding: output.fileHandleForReading.availableData, as: UTF8.self), "closed\n")
+    }
+
+    @MainActor
     func testCloudStreamsOnlyVisibleText() async throws {
         let open = [#"data: {"choices":[{"delta":{"content":"通信"}}]}"#, "", "data: [DONE]", ""]
         let cases: [(AIProviderKind, [String])] = [
