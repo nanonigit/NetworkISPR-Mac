@@ -86,7 +86,7 @@ protocol HTTPLineStreamingTransport: HTTPTransport {
     // Return false to close the stream after the final line.
     func streamLines(
         _ request: HTTPExecutionRequest,
-        validateStatus: @Sendable (Int) throws -> Void,
+        validateStatus: @Sendable (Int, String?) throws -> Void,
         receive: @Sendable (Data) async throws -> Bool
     ) async throws
 }
@@ -127,7 +127,7 @@ public final class NoRedirectHTTPTransport: NSObject, HTTPLineStreamingTransport
 
     func streamLines(
         _ request: HTTPExecutionRequest,
-        validateStatus: @Sendable (Int) throws -> Void,
+        validateStatus: @Sendable (Int, String?) throws -> Void,
         receive: @Sendable (Data) async throws -> Bool
     ) async throws {
         try Task.checkCancellation()
@@ -136,7 +136,7 @@ public final class NoRedirectHTTPTransport: NSObject, HTTPLineStreamingTransport
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(for: urlRequest)
         guard let http = response as? HTTPURLResponse else { throw HTTPTransportError.nonHTTPResponse }
-        try validateStatus(http.statusCode)
+        try validateStatus(http.statusCode, http.value(forHTTPHeaderField: "Retry-After"))
 
         var line = Data()
         var byteCount = 0
@@ -147,10 +147,8 @@ public final class NoRedirectHTTPTransport: NSObject, HTTPLineStreamingTransport
             }
             if byte == 0x0A {
                 try Task.checkCancellation()
-                if !line.isEmpty {
-                    let shouldContinue = try await receive(line)
-                    guard shouldContinue else { return }
-                }
+                // Empty lines delimit server-sent events.
+                guard try await receive(line) else { return }
                 line.removeAll(keepingCapacity: true)
             } else {
                 line.append(byte)

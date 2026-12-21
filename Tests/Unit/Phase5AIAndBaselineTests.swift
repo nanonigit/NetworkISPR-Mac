@@ -35,7 +35,10 @@ private actor StreamingAITransport: HTTPLineStreamingTransport {
     let lines: [String]
     private(set) var requests: [HTTPExecutionRequest] = []
 
-    init(_ lines: [String]) {
+    let firstStatus: Int
+
+    init(_ lines: [String], firstStatus: Int = 200) {
+        self.firstStatus = firstStatus
         self.lines = lines
     }
 
@@ -46,11 +49,11 @@ private actor StreamingAITransport: HTTPLineStreamingTransport {
 
     func streamLines(
         _ request: HTTPExecutionRequest,
-        validateStatus: @Sendable (Int) throws -> Void,
+        validateStatus: @Sendable (Int, String?) throws -> Void,
         receive: @Sendable (Data) async throws -> Bool
     ) async throws {
         requests.append(request)
-        try validateStatus(200)
+        try validateStatus(requests.count == 1 ? firstStatus : 200, "0")
         for line in lines {
             let shouldContinue = try await receive(Data(line.utf8))
             guard shouldContinue else { return }
@@ -229,6 +232,67 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         let body = try XCTUnwrap(request?.body)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         XCTAssertEqual(payload["think"] as? Bool, false)
+    }
+
+    @MainActor
+    func testCloudStreamsOnlyVisibleText() async throws {
+        let open = [#"data: {"choices":[{"delta":{"content":"通信"}}]}"#, "", "data: [DONE]", ""]
+        let cases: [(AIProviderKind, [String])] = [
+            (.openAI, open), (.openAICompatible, open),
+            (.anthropic, ["event: content_block_delta", #"data: {"type":"content_block_delta","#,
+                          #"data: "delta":{"type":"text_delta","text":"通信"}}"#, "",
+                          #"data: {"type":"message_stop"}"#, ""]),
+            (.gemini, [#"data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"通信"}]},"finishReason":"STOP"}]}"#, ""])
+        ]
+        for (kind, lines) in cases {
+            let transport = StreamingAITransport([": ping", ""] + lines + ["data: malformed", ""],
+                                                 firstStatus: kind == .openAI ? 429 : 200)
+            let secrets = InMemorySecretStore()
+            try secrets.save(secret: "synthetic", account: kind.rawValue)
+            let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+            try await policy.setDisposition(.allow, for: .networkIsolation, in: .secure)
+            let client = AIClient(transport: transport, secretStore: secrets, securityPolicy: policy)
+            var chunks: [String] = []
+            let config = AIProviderConfig(kind: kind, maskSensitiveBeforeSend: true, explicitSendApproved: true)
+            let result = try await client.complete(systemPrompt: "", userPrompt: "Bearer secret999", config: config) {
+                chunks.append($0)
+            }
+            XCTAssertEqual(chunks, ["通信"])
+            XCTAssertEqual(result.text, "通信")
+            let requests = await transport.requests
+            XCTAssertEqual(requests.count, kind == .openAI ? 2 : 1)
+            let request = try XCTUnwrap(requests.first)
+            let body = try XCTUnwrap(request.body)
+            XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("secret999"))
+            if kind == .gemini {
+                XCTAssertTrue(request.urlString.contains(":streamGenerateContent?alt=sse&"))
+            } else {
+                let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+                XCTAssertEqual(json?["stream"] as? Bool, true)
+            }
+        }
+    }
+
+    @MainActor
+    func testCloudStreamRejectsPartialResultsWithoutResending() async throws {
+        for tail in [[], ["data: invalid", ""], [#"data: {"error":{"message":"private"}}"#, ""],
+                     [#"data: {"choices":[{"finish_reason":"length"}]}"#, "", "data: [DONE]", ""]] {
+            let transport = StreamingAITransport([#"data: {"choices":[{"delta":{"content":"draft"}}]}"#, ""] + tail)
+            let secrets = InMemorySecretStore()
+            try secrets.save(secret: "synthetic", account: AIProviderKind.openAI.rawValue)
+            let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
+            try await policy.setDisposition(.allow, for: .networkIsolation, in: .secure)
+            let client = AIClient(transport: transport, secretStore: secrets, securityPolicy: policy)
+            var chunks: [String] = []
+            do {
+                _ = try await client.complete(systemPrompt: "", userPrompt: "test",
+                    config: AIProviderConfig(kind: .openAI, explicitSendApproved: true)) { chunks.append($0) }
+                XCTFail("Unexpected final report")
+            } catch AIProviderError.invalidResponse {}
+            XCTAssertEqual(chunks, ["draft"])
+            let requests = await transport.requests
+            XCTAssertEqual(requests.count, 1)
+        }
     }
 
     @MainActor

@@ -200,31 +200,90 @@ private struct OllamaStreamEvent: Decodable {
     let error: String?
 }
 
-private actor OllamaStreamResponse {
+private actor AIStreamResponse {
+    private let kind: AIProviderKind
+    private var dataLines: [String] = []
+
+    init(kind: AIProviderKind) { self.kind = kind }
+
     private var text = ""
     private var done = false
 
     func receive(_ line: Data, onTextChunk: @MainActor @Sendable (String) -> Void) async throws -> Bool {
         try Task.checkCancellation()
-        if line.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0D }) { return true }
-        guard let event = try? JSONDecoder().decode(OllamaStreamEvent.self, from: line) else {
-            throw AIProviderError.invalidResponse("Malformed Ollama stream event.")
+        let chunk: String
+        if kind == .ollama {
+            if line.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0D }) { return true }
+            guard let event = try? JSONDecoder().decode(OllamaStreamEvent.self, from: line), event.error == nil else {
+                throw AIProviderError.invalidResponse("Invalid Ollama stream event.")
+            }
+            chunk = event.message?.content ?? ""
+            done = event.done == true
+        } else {
+            guard var field = String(data: line, encoding: .utf8) else { throw invalidEvent }
+            if field.last == "\r" { field.removeLast() }
+            if field.hasPrefix("data:") {
+                dataLines.append(String(field.dropFirst(5)))
+                return true
+            }
+            guard field.isEmpty, !dataLines.isEmpty else { return true }
+            let payload = dataLines.joined(separator: "\n")
+            dataLines.removeAll(keepingCapacity: true)
+            chunk = try cloudText(payload)
         }
-        guard event.error == nil else {
-            throw AIProviderError.invalidResponse("Ollama reported a streaming error.")
+        if !chunk.isEmpty {
+            text.append(chunk)
+            await onTextChunk(chunk)
         }
-        if let content = event.message?.content, !content.isEmpty {
-            text.append(content)
-            await onTextChunk(content)
-        }
-        done = event.done == true
         return !done
     }
+
+    private var invalidEvent: AIProviderError {
+        .invalidResponse("Invalid or incomplete AI stream event.")
+    }
+
+    private func cloudText(_ payload: String) throws -> String {
+        typealias Object = [String: Any]
+        if (kind == .openAI || kind == .openAICompatible),
+           payload.trimmingCharacters(in: .whitespaces) == "[DONE]" {
+            done = true
+            return ""
+        }
+        guard let event = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? Object,
+              event["error"] == nil else { throw invalidEvent }
+        switch kind {
+        case .openAI, .openAICompatible:
+            guard let choices = event["choices"] as? [Object] else { throw invalidEvent }
+            guard let choice = choices.first else { return "" }
+            if let reason = choice["finish_reason"] as? String, reason != "stop" { throw invalidEvent }
+            return (choice["delta"] as? Object)?["content"] as? String ?? ""
+        case .anthropic:
+            guard let type = event["type"] as? String, type != "error" else { throw invalidEvent }
+            let delta = event["delta"] as? Object
+            if let reason = delta?["stop_reason"] as? String,
+               !["end_turn", "stop_sequence"].contains(reason) { throw invalidEvent }
+            done = type == "message_stop"
+            guard type == "content_block_delta", delta?["type"] as? String == "text_delta" else { return "" }
+            return delta?["text"] as? String ?? ""
+        case .gemini:
+            guard let candidate = (event["candidates"] as? [Object])?.first else { throw invalidEvent }
+            if let reason = candidate["finishReason"] as? String {
+                guard reason == "STOP" else { throw invalidEvent }
+                done = true
+            }
+            let parts = (candidate["content"] as? Object)?["parts"] as? [Object] ?? []
+            return parts.compactMap { $0["thought"] as? Bool == true ? nil : $0["text"] as? String }.joined()
+        default:
+            throw invalidEvent
+        }
+    }
+
+    func canRetry() -> Bool { text.isEmpty && dataLines.isEmpty }
 
     func completedText() throws -> String {
         try Task.checkCancellation()
         guard done, !text.isEmpty else {
-            throw AIProviderError.invalidResponse("Ollama stream ended without a complete answer.")
+            throw AIProviderError.invalidResponse("AI stream ended without a complete answer.")
         }
         return text
     }
@@ -267,7 +326,7 @@ public actor AIClient {
         }
 
         let safeUserPrompt = config.maskSensitiveBeforeSend ? SensitiveDataMasker.maskText(userPrompt) : userPrompt
-        let streamingTransport = config.kind == .ollama && localEndpoint && onTextChunk != nil
+        let streamingTransport = (!config.kind.isLocal || (config.kind == .ollama && localEndpoint)) && onTextChunk != nil
             ? transport as? HTTPLineStreamingTransport : nil
         let request = try buildRequest(
             config: config,
@@ -276,26 +335,6 @@ public actor AIClient {
             userPrompt: safeUserPrompt,
             stream: streamingTransport != nil
         )
-
-        if let streamingTransport, let onTextChunk {
-            let response = OllamaStreamResponse()
-            do {
-                try await streamingTransport.streamLines(request) { status in
-                    guard (200..<300).contains(status) else {
-                        throw AIProviderError.httpError(status, "")
-                    }
-                } receive: { line in
-                    try await response.receive(line, onTextChunk: onTextChunk)
-                }
-            } catch let error as URLError where error.code == .cancelled {
-                throw CancellationError()
-            }
-            let text = try await response.completedText()
-            let usage = AIUsageEstimate.estimate(kind: config.kind, promptText: systemPrompt + safeUserPrompt,
-                                                 completionText: text)
-            return AICompletionResult(provider: config.kind, model: config.model, text: text, usage: usage,
-                                      maskedBeforeSend: config.maskSensitiveBeforeSend)
-        }
 
         let retries = max(0, min(config.maxRetries, 3))
         var attempt = 0
@@ -309,6 +348,38 @@ public actor AIClient {
 
             let response: HTTPExecutionResponse
             do {
+                if let streamingTransport, let onTextChunk {
+                    let stream = AIStreamResponse(kind: config.kind)
+                    do {
+                        try await streamingTransport.streamLines(request) { status, retryAfter in
+                            guard (200..<300).contains(status) else {
+                                throw StreamStatusError(code: status, retryAfter: retryAfter)
+                            }
+                        } receive: { line in
+                            try await stream.receive(line, onTextChunk: onTextChunk)
+                        }
+                    } catch let failure as StreamStatusError {
+                        if !config.kind.isLocal, attempt < retries,
+                           let delay = Self.retryDelay(status: failure.code, retryAfter: failure.retryAfter) {
+                            try await Task.sleep(for: delay)
+                            attempt += 1
+                            continue
+                        }
+                        throw AIProviderError.httpError(failure.code, "")
+                    } catch let error as URLError where error.code != .cancelled {
+                        // Once output begins, even a connection error must never replay the prompt.
+                        let canRetry = await stream.canRetry()
+                        if config.kind.isLocal || !canRetry {
+                            throw AIProviderError.invalidResponse("AI stream interrupted.")
+                        }
+                        throw error
+                    }
+                    let text = try await stream.completedText()
+                    let usage = AIUsageEstimate.estimate(kind: config.kind, promptText: systemPrompt + safeUserPrompt,
+                                                         completionText: text)
+                    return AICompletionResult(provider: config.kind, model: config.model, text: text, usage: usage,
+                                              maskedBeforeSend: config.maskSensitiveBeforeSend)
+                }
                 response = try await transport.send(request)
             } catch let error as URLError where error.code == .cancelled {
                 throw CancellationError()
@@ -362,12 +433,20 @@ public actor AIClient {
         ], explicitCloudApprovalID: approvalID)
     }
 
+    private struct StreamStatusError: Error {
+        let code: Int
+        let retryAfter: String?
+    }
+
     private static func retryDelay(for response: HTTPExecutionResponse) -> Duration? {
-        guard response.statusCode == 429 || response.statusCode == 503 else { return nil }
-        guard let header = response.headers.first(where: { $0.name.caseInsensitiveCompare("Retry-After") == .orderedSame }) else {
-            return .milliseconds(250)
-        }
-        guard let seconds = Int(header.value.trimmingCharacters(in: .whitespaces)),
+        let header = response.headers.first { $0.name.caseInsensitiveCompare("Retry-After") == .orderedSame }
+        return retryDelay(status: response.statusCode, retryAfter: header?.value)
+    }
+
+    private static func retryDelay(status: Int, retryAfter: String?) -> Duration? {
+        guard status == 429 || status == 503 else { return nil }
+        guard let header = retryAfter else { return .milliseconds(250) }
+        guard let seconds = Int(header.trimmingCharacters(in: .whitespaces)),
               (0...30).contains(seconds) else { return nil }
         return .seconds(seconds)
     }
@@ -442,6 +521,7 @@ public actor AIClient {
                     ["role": "system", "content": systemPrompt],
                     ["role": "user", "content": userPrompt]
                 ],
+                "stream": stream,
                 "temperature": 0.2
             ]
             let body = try JSONSerialization.data(withJSONObject: payload)
@@ -455,6 +535,7 @@ public actor AIClient {
             ]
             let payload: [String: Any] = [
                 "model": config.model,
+                "stream": stream,
                 "max_tokens": 2048,
                 "system": systemPrompt,
                 "messages": [["role": "user", "content": userPrompt]]
@@ -469,7 +550,8 @@ public actor AIClient {
                 "contents": [["parts": [["text": userPrompt]]]]
             ]
             let body = try JSONSerialization.data(withJSONObject: payload)
-            let url = "\(base)/v1beta/models/\(config.model):generateContent?key=\(apiKey ?? "")"
+            let action = stream ? "streamGenerateContent?alt=sse&" : "generateContent?"
+            let url = "\(base)/v1beta/models/\(config.model):\(action)key=\(apiKey ?? "")"
             return HTTPExecutionRequest(method: "POST", urlString: url, headers: headers, body: body)
 
         case .ollama:
