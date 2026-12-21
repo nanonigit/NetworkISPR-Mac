@@ -94,7 +94,7 @@ struct NetworkISPRMCPMain {
                       arguments[1].hasPrefix("/") else {
                     throw FlowDatabaseError.openFailed("Unknown command or invalid arguments. Use --help.")
                 }
-                let count = try await storage.copyPlaintextToEncrypted(
+                let count = try await storage.copyToEncrypted(
                     at: URL(fileURLWithPath: arguments[1]), securityPolicy: securityPolicy
                 )
                 stderrWrite("[NetworkISPRMCP] Copied \(count) flows to the encrypted database.\n")

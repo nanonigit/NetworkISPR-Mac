@@ -790,7 +790,7 @@ final class AppModel {
         isChoosingFile = true
         defer { isChoosingFile = false }
         guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return nil }
-        return try await storage.copyPlaintextToEncrypted(at: url, securityPolicy: securityPolicy)
+        return try await storage.copyToEncrypted(at: url, securityPolicy: securityPolicy)
     }
 
     func copyCurlCommand(for flow: HTTPFlow) async {

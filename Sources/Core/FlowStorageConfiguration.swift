@@ -116,13 +116,14 @@ public struct FlowStorageConfiguration: Sendable {
                                 createIfMissing: createIfMissing, securityPolicy: securityPolicy)
     }
 
-    public func copyPlaintextToEncrypted(at destination: URL, securityPolicy: SecurityPolicyEngine) async throws -> Int {
+    public func copyToEncrypted(at destination: URL, securityPolicy: SecurityPolicyEngine) async throws -> Int {
         guard let keyStore else {
             throw FlowDatabaseError.payloadProtection("Set NETWORKISPR_FLOW_KEYCHAIN_GROUP to the signed access group.")
         }
         try Self.checkDestination(destination)
-        return try await FlowDatabase.copyPlaintextToManagedDatabase(
-            from: databaseURL, to: destination, keyStore: keyStore, securityPolicy: securityPolicy
+        return try await FlowDatabase.copyToManagedDatabase(
+            from: databaseURL, to: destination, keyStore: keyStore,
+            requireEncryptedSource: usesSavedSelection, securityPolicy: securityPolicy
         )
     }
 }

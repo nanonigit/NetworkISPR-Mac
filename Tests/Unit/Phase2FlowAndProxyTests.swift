@@ -138,7 +138,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         try await db.upsertBatch([HTTPFlow(id: "sample", method: "POST", scheme: "https", host: "test.local",
                                            port: 443, path: "/", requestBody: data)])
         XCTAssertEqual(keys.keyCount, 0)
-        let count = try await source.copyPlaintextToEncrypted(at: destination, securityPolicy: policy)
+        let count = try await source.copyToEncrypted(at: destination, securityPolicy: policy)
         XCTAssertEqual(count, 1)
         XCTAssertNil(try Data(contentsOf: destination).range(of: data))
         let settings = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: nil, personalStore: keys)
@@ -148,9 +148,26 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         let reopened = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: selected, personalStore: keys)
         let rows = try await reopened.open(securityPolicy: policy).fetchFlows()
         XCTAssertEqual(rows.first?.requestBody, data)
+        let second = root.appendingPathComponent("second.sqlite")
+        let copied = try await reopened.copyToEncrypted(at: second, securityPolicy: policy)
+        XCTAssertEqual(copied, 1)
+        XCTAssertEqual(keys.keyCount, 2)
+        let selectionAfterCopy = await policy.snapshot().encryptedFlowDatabasePath
+        XCTAssertEqual(selectionAfterCopy, selected)
+        let secondConfig = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: second.path,
+                                                        personalStore: keys)
+        let restored = try await secondConfig.open(securityPolicy: policy).fetchFlows()
+        XCTAssertEqual(restored, rows)
+        XCTAssertNil(try Data(contentsOf: second).range(of: data))
         let lost = TestFlowPayloadKeyStore()
         let missing = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: selected, personalStore: lost)
         XCTAssertThrowsError(try missing.open(securityPolicy: policy))
+        let rejected = root.appendingPathComponent("rejected.sqlite")
+        do {
+            _ = try await missing.copyToEncrypted(at: rejected, securityPolicy: policy)
+            XCTFail("A missing key must not produce a replacement database")
+        } catch FlowDatabaseError.payloadProtection {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: rejected.path))
         XCTAssertEqual(lost.keyCount, 0)
         let shared = try FlowStorageConfiguration(environment: ["NETWORKISPR_FLOW_KEYCHAIN_GROUP": "fixture.group"],
                                                   selectedEncryptedPath: selected, personalStore: keys)
@@ -202,6 +219,77 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(explicit.databaseURL.path, explicitPath)
     }
 
+    func testConfiguredCopyProtectsLegacyManagedNotesWithSingleApprovals() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("saved.sqlite")
+        let destination = root.appendingPathComponent("new.sqlite")
+        let keys = TestFlowPayloadKeyStore()
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        let db = try FlowDatabase(fileURL: source, keyStore: keys, securityPolicy: policy)
+        try await db.upsert(HTTPFlow(id: "legacy", method: "GET", scheme: "https", host: "test.local",
+                                     port: 443, path: "/"))
+        var connection: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(source.path, &connection, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        defer { sqlite3_close(connection) }
+        XCTAssertEqual(sqlite3_exec(connection, """
+            DROP TRIGGER require_protected_metadata_INSERT;
+            DROP TRIGGER require_protected_metadata_UPDATE;
+            UPDATE http_flows SET note = 'legacy-note-721', tags_json = '[]', tls_state_json = '{"plaintext":{}}';
+            PRAGMA user_version = 3;
+            """, nil, nil, nil), SQLITE_OK)
+        let storage = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: source.path,
+                                                   personalStore: keys)
+        for operation in [SecurityOperation.exportTrafficData, .configureFlowStorage] {
+            try await policy.setDisposition(.ask, for: operation, in: .secure)
+            _ = try await policy.grantApproval(for: operation, scope: "encrypted flow database copy",
+                                               expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        }
+        let count = try await storage.copyToEncrypted(at: destination, securityPolicy: policy)
+        XCTAssertEqual(count, 1)
+        let state = await policy.snapshot()
+        XCTAssertTrue(state.approvals.isEmpty)
+        XCTAssertNil(try Data(contentsOf: destination).range(of: Data("legacy-note-721".utf8)))
+        let copy = try FlowDatabase(fileURL: destination, keyStore: keys, securityPolicy: policy)
+        let row = try await copy.fetchFlow(id: "legacy")
+        let original = try await db.fetchFlow(id: "legacy")
+        var version: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(connection, "PRAGMA user_version", -1, &version, nil), SQLITE_OK)
+        defer { sqlite3_finalize(version) }
+        XCTAssertEqual(sqlite3_step(version), SQLITE_ROW)
+        XCTAssertEqual(sqlite3_column_int(version, 0), 3)
+        XCTAssertEqual(row?.note, "legacy-note-721")
+        XCTAssertEqual(row, original)
+    }
+
+    func testEncryptedCopyRejectsEmptyAndPlaintextSavedSelections() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.sqlite")
+        let destination = root.appendingPathComponent("copy.sqlite")
+        let keys = TestFlowPayloadKeyStore()
+        let policy = try await policyAllowing(.configureFlowStorage)
+        try await policy.setDisposition(.allow, for: .exportTrafficData, in: .secure)
+        let storage = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: source.path,
+                                                   personalStore: keys)
+        try Data().write(to: source)
+        let override = try FlowStorageConfiguration(environment: ["NETWORKISPR_FLOW_DB": source.path],
+                                                     selectedEncryptedPath: nil, personalStore: keys)
+        do {
+            _ = try await override.copyToEncrypted(at: destination, securityPolicy: policy)
+            XCTFail("An empty source must not be initialized")
+        } catch FlowDatabaseError.openFailed {}
+        XCTAssertTrue(try Data(contentsOf: source).isEmpty)
+        _ = try FlowDatabase(fileURL: source, securityPolicy: policy)
+        do {
+            _ = try await storage.copyToEncrypted(at: destination, securityPolicy: policy)
+            XCTFail("A saved encrypted selection cannot fall back to plaintext")
+        } catch FlowDatabaseError.payloadProtection {}
+        XCTAssertEqual(keys.keyCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
     func testConfiguredEncryptedCopyChecksPolicyBeforeOpeningSource() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let sourceURL = root.appendingPathComponent("source.sqlite")
@@ -212,7 +300,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         ])
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: ProxyPolicyTestAuthorizer())
         do {
-            _ = try await configuration.copyPlaintextToEncrypted(at: destination, securityPolicy: policy)
+            _ = try await configuration.copyToEncrypted(at: destination, securityPolicy: policy)
             XCTFail("Copy must check permission before opening the source.")
         } catch let error as SecurityPolicyError {
             XCTAssertEqual(error, .approvalRequired(operation: .exportTrafficData, scope: "encrypted flow database copy"))
@@ -223,7 +311,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         for rule in [SecurityDisposition.deny, .ask] {
             try await policy.setDisposition(rule, for: .configureFlowStorage, in: .secure)
             do {
-                _ = try await configuration.copyPlaintextToEncrypted(at: destination, securityPolicy: policy)
+                _ = try await configuration.copyToEncrypted(at: destination, securityPolicy: policy)
                 XCTFail("Storage policy must prevent access to source and destination")
             } catch let error as SecurityPolicyError {
                 XCTAssertEqual(error, rule == .deny ? .operationDenied(operation: .configureFlowStorage, scope: scope)
@@ -235,7 +323,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         }
         try await policy.setDisposition(.allow, for: .configureFlowStorage, in: .secure)
         do {
-            _ = try await configuration.copyPlaintextToEncrypted(at: destination, securityPolicy: policy)
+            _ = try await configuration.copyToEncrypted(at: destination, securityPolicy: policy)
             XCTFail("Copy must not create a missing source.")
         } catch FlowDatabaseError.openFailed {}
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
@@ -498,6 +586,15 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(sqlite3_exec(connection, fixtureSQL, nil, nil, nil), SQLITE_OK)
         let policy = try await policyAllowing(.exportTrafficData)
         try await policy.setDisposition(.allow, for: .configureFlowStorage, in: .secure)
+        let legacyReader = try FlowDatabase(fileURL: url, payloadKey: key, keyStore: nil,
+                                            createIfMissing: false, copySourceOnly: true, securityPolicy: policy)
+        let directCopy = directory.appendingPathComponent("direct-copy.sqlite")
+        let directKeys = TestFlowPayloadKeyStore()
+        let directCount = try await legacyReader.copyToProtectedDatabase(at: directCopy, keyStore: directKeys)
+        XCTAssertEqual(directCount, 1)
+        let directDB = try FlowDatabase(fileURL: directCopy, keyStore: directKeys, securityPolicy: policy)
+        let directRow = try await directDB.fetchFlow(id: legacy.id)
+        XCTAssertEqual(directRow?.path, legacy.path)
         let upgraded = try FlowDatabase(fileURL: url, payloadKey: key, securityPolicy: policy)
         let old = try await upgraded.fetchFlow(id: legacy.id)
         XCTAssertEqual(old?.path, legacy.path)

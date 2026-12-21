@@ -147,6 +147,7 @@ public actor FlowDatabase {
         keyStore: (any FlowPayloadKeyStoring)?,
         requireManagedProtection: Bool = false,
         createIfMissing: Bool = true,
+        copySourceOnly: Bool = false,
         securityPolicy: SecurityPolicyEngine = SecurityPolicyEngine(fileURL: SecurityPolicyEngine.defaultFileURL)
     ) throws {
         self.fileURL = fileURL
@@ -181,7 +182,7 @@ public actor FlowDatabase {
         }
 
         var handle: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW
+        let flags = (copySourceOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE) | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW
             | (createIfMissing ? SQLITE_OPEN_CREATE : 0)
         let code = sqlite3_open_v2(path, &handle, flags, nil)
         guard code == SQLITE_OK, let opened = handle else {
@@ -200,6 +201,19 @@ public actor FlowDatabase {
             try Self.protectSQLiteFiles(at: path)
             // Bound how much reusable WAL space SQLite retains after a reset.
             try Self.exec(db: opened, sql: "PRAGMA journal_size_limit = \(storageLimit / 4);")
+        }
+        if copySourceOnly {
+            // Reject empty or unrelated files before changing journal mode or creating keys.
+            var probe: OpaquePointer?
+            guard sqlite3_prepare_v2(opened, "SELECT id FROM http_flows LIMIT 0", -1, &probe, nil) == SQLITE_OK else {
+                throw FlowDatabaseError.openFailed("The existing file has no readable flow table.")
+            }
+            sqlite3_finalize(probe)
+            self.payloadKey = try Self.configurePayloadProtection(
+                db: opened, explicitKey: payloadKey, keyStore: keyStore, requireManagedProtection: requireManagedProtection
+            )
+            self.connection = connection
+            return
         }
         self.payloadKey = try Self.configureAndMigrate(
             db: opened, isFileBacked: fileURL != nil, payloadKey: payloadKey, keyStore: keyStore,
@@ -225,12 +239,15 @@ public actor FlowDatabase {
         ])
     }
 
-    static func copyPlaintextToManagedDatabase(
-        from sourceURL: URL, to destination: URL, keyStore: any FlowPayloadKeyStoring, securityPolicy: SecurityPolicyEngine
+    static func copyToManagedDatabase(
+        from sourceURL: URL, to destination: URL, keyStore: any FlowPayloadKeyStoring,
+        requireEncryptedSource: Bool, securityPolicy: SecurityPolicyEngine
     ) async throws -> Int {
         try await Self.authorizeEncryptedCopy(using: securityPolicy)
         try Task.checkCancellation()
-        let source = try FlowDatabase(fileURL: sourceURL, createIfMissing: false, securityPolicy: securityPolicy)
+        let source = try FlowDatabase(fileURL: sourceURL, keyStore: keyStore,
+                                      requireManagedProtection: requireEncryptedSource,
+                                      createIfMissing: false, copySourceOnly: true, securityPolicy: securityPolicy)
         return try await source.copyAuthorizedSnapshot(to: destination, keyStore: keyStore)
     }
 
@@ -304,11 +321,19 @@ public actor FlowDatabase {
             throw FlowDatabaseError.openFailed("Could not open a read snapshot of the source database.")
         }
         defer { sqlite3_close(reader) }
+        // Version 1 stored the full target in path. Read it without upgrading the source.
+        var version: OpaquePointer?
+        guard sqlite3_prepare_v2(reader, "PRAGMA user_version", -1, &version, nil) == SQLITE_OK else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(reader))
+        }
+        defer { sqlite3_finalize(version) }
+        guard sqlite3_step(version) == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(reader)) }
+        let legacyTarget = sqlite3_column_int(version, 0) == 1
         let sql = """
         SELECT id, started_at, duration_ms, method, scheme, host, port, path, http_version,
                client_address, server_address, request_headers_json, request_body,
                status_code, reason_phrase, response_headers_json, response_body,
-               tls_state_json, tags_json, note, protected_request_target
+               tls_state_json, tags_json, note, \(legacyTarget ? "NULL" : "protected_request_target")
         FROM http_flows ORDER BY id;
         """
         var statement: OpaquePointer?
