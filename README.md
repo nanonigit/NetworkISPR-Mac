@@ -37,6 +37,7 @@ The three use cases are IoT black-box investigation, AI-assisted development/sec
 - Security Settings → Overview shows the app policy, signature check and macOS helper status. On a signed build, confirm registration while capture is stopped. Ask uses `NetworkISPR helper registration`. If macOS requires approval, open Login Items and refresh the status.
 - **Traffic Rules policy gate (B8 slice)**: Rule saves from the app and proxy service pass through the shared `trafficAnalysis` policy with a fixed audit scope; Ask/Deny leaves the prior file intact. Rule files use a 0700 directory and 0600 file. The fault-simulation emergency disable is evaluated under `automaticStopAndRecovery`, separately from the analysis setting; it preserves unreadable rule data and stops a running proxy if the disable cannot be persisted safely.
 - Device behavior baselines use the same `trafficAnalysis` policy before save or deletion, preserve prior/corrupt data on Ask/Deny or decode failure, and use the same 0700/0600 storage protection.
+- New device baselines flag long gaps between HTTP flows as insufficient evidence. Idle time and missed observations cannot be distinguished from timestamps alone.
 
 For audit settings and history deletion, failed administrator authentication preserves one-time approval. NetworkISPR checks the policy again after authentication and stops if the rule changed to Deny.
 

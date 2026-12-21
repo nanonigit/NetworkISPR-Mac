@@ -486,6 +486,7 @@ public actor MCPServer {
                     "device_id": profile.deviceIdentifier,
                     "profile_id": profile.id,
                     "is_insufficient_baseline": profile.isInsufficientData,
+                    "insufficiency_reason": profile.insufficiencyReason ?? "",
                     "evaluated_flow_count": report.evaluatedFlowCount,
                     "evaluation_truncated": report.evaluationTruncated,
                     "candidate_count": items.count,

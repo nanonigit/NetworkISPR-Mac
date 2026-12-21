@@ -221,6 +221,12 @@ public enum DeviceBaselineEngine {
         if span < minObservedSpanSeconds {
             reasons.append("観測時間不足（\(Int(span))秒/\(Int(minObservedSpanSeconds))秒）")
         }
+        // A long silence can be idle time or incomplete observation, never proof of packet loss.
+        let times = deviceFlows.map(\.startedAt).sorted()
+        let longestGap = zip(times, times.dropFirst()).map { $1.timeIntervalSince($0) }.max() ?? 0
+        if deviceFlows.count >= minSampleFlows, longestGap >= minObservedSpanSeconds, longestGap > span / 2 {
+            reasons.append("通信記録の空白が観測幅の半分超（最大約\(longestGap.formatted(.number.grouping(.never).precision(.fractionLength(0))))秒）。待機中か観測が途切れたかを確認してください")
+        }
         if learningTruncated {
             reasons.append("学習期間内の通信が件数上限を超えています")
         }

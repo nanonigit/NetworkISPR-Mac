@@ -482,6 +482,25 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertEqual(sent, 0)
     }
 
+    func testBaselineObservationGapUsesOnlySelectedDeviceAndWindow() {
+        func flow(_ second: Int, device: String = "sensor") -> HTTPFlow {
+            HTTPFlow(id: "\(device)-\(second)", startedAt: Date(timeIntervalSince1970: Double(second)),
+                     method: "GET", scheme: "https", host: "iot.test", port: 443,
+                     path: "/", clientAddress: device)
+        }
+        let samples = [1800, 610, 600, 1790, 620].map { flow($0) }
+        let profile = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "sensor",
+            flows: samples + [flow(1200, device: "other")], targetLearningSeconds: 1200)
+        XCTAssertTrue(profile.isInsufficientData)
+        XCTAssertTrue(profile.insufficiencyReason?.contains("1170") == true)
+
+        let regular = [0, 600, 900, 1200, 1500, 1800].map { flow($0) }
+        let healthy = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "sensor",
+            flows: regular, targetLearningSeconds: 1200)
+        XCTAssertFalse(healthy.isInsufficientData)
+        XCTAssertEqual(healthy.sampleFlowCount, 5)
+    }
+
     func testDeviceBaselineFlagsInsufficientDataPersistsAndDetectsAnomalies() throws {
         let baseTime = Date(timeIntervalSince1970: 1_750_000_000)
 
