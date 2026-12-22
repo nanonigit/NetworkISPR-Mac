@@ -49,7 +49,7 @@ struct TrafficRulesView: View {
             HStack {
                 Picker("ルール種別", selection: $selectedSection) {
                     ForEach(RulesSection.allCases) { section in
-                        Text(section.rawValue).tag(section)
+                        Text(model.localization.text(section.rawValue)).tag(section)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -361,52 +361,52 @@ struct TrafficRulesView: View {
 
     private var faultAndQUICSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            GroupBox("プロキシ層 障害シミュレーション（対象限定・一発全解除付き — G18）") {
+            GroupBox(model.localization.text("Proxy fault simulation")) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Toggle("障害シミュレーションを有効にする", isOn: $model.trafficRules.faultSimulation.enabled)
+                        Toggle(model.localization.text("Enable fault simulation"), isOn: $model.trafficRules.faultSimulation.enabled)
                             .onChange(of: model.trafficRules.faultSimulation.enabled) { model.saveTrafficRules() }
                         Spacer()
                         Button(role: .destructive) {
                             model.disableAllFaultSimulations()
                         } label: {
-                            Label("障害シミュレーション即時全解除 (Off)", systemImage: "xmark.octagon.fill")
+                            Label(model.localization.text("Disable all faults now"), systemImage: "xmark.octagon.fill")
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(!model.trafficRules.faultSimulation.enabled)
                     }
                     HStack {
-                        Picker("障害モード", selection: $model.trafficRules.faultSimulation.mode) {
+                        Picker(model.localization.text("Fault mode"), selection: $model.trafficRules.faultSimulation.mode) {
                             ForEach(ProxyFaultMode.allCases) { mode in
-                                Text(mode.rawValue).tag(mode)
+                                Text(model.localization.text(mode.rawValue)).tag(mode)
                             }
                         }
                         .frame(width: 220)
-                        LabeledContent("発生確率 (%)") {
+                        LabeledContent(model.localization.text("Probability (%)")) {
                             TextField("%", value: $model.trafficRules.faultSimulation.probabilityPercent, format: .number)
                                 .textFieldStyle(.roundedBorder).frame(width: 64)
                         }
                     }
                     HStack {
-                        TextField("対象Host含む（限定推奨）", text: $model.trafficRules.faultSimulation.matcher.hostContains)
-                        TextField("対象Path含む（任意）", text: $model.trafficRules.faultSimulation.matcher.pathContains)
+                        TextField(model.localization.text("Host contains (recommended)"), text: $model.trafficRules.faultSimulation.matcher.hostContains)
+                        TextField(model.localization.text("Path contains (optional)"), text: $model.trafficRules.faultSimulation.matcher.pathContains)
                     }
                     if model.trafficRules.faultSimulation.mode == .jitterDelay {
                         HStack {
-                            LabeledContent("最小遅延 (ms)") {
+                            LabeledContent(model.localization.text("Minimum delay (ms)")) {
                                 TextField("ms", value: $model.trafficRules.faultSimulation.minDelayMs, format: .number)
                                     .textFieldStyle(.roundedBorder).frame(width: 72)
                             }
-                            LabeledContent("最大遅延 (ms)") {
+                            LabeledContent(model.localization.text("Maximum delay (ms)")) {
                                 TextField("ms", value: $model.trafficRules.faultSimulation.maxDelayMs, format: .number)
                                     .textFieldStyle(.roundedBorder).frame(width: 72)
                             }
                         }
                     }
                     HStack {
-                        Button("設定を保存・プロキシへ即時反映") { model.saveTrafficRules() }
+                        Button(model.localization.text("Save and apply to proxy")) { model.saveTrafficRules() }
                             .buttonStyle(.borderedProminent)
-                        Text("特権ヘルパー（BLK-01）非依存のプロキシ層シミュレーションです。")
+                        Text(model.localization.text("Proxy simulation runs without the privileged helper."))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(8)

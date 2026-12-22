@@ -2,6 +2,15 @@ import XCTest
 @testable import NetworkISPRCore
 
 final class LocalizationTests: XCTestCase {
+    func testFaultControlsUseBothLanguagesWithoutChangingWireModes() {
+        let ja = Localization(language: .japanese)
+        let en = Localization(language: .english)
+        for key in ProxyFaultMode.allCases.map({ $0.rawValue }) + ["Fault & QUIC", "Disable all faults now", "Save and apply to proxy"] {
+            XCTAssertNotEqual(ja.text(key), en.text(key), key)
+        }
+        XCTAssertEqual(en.text(ProxyFaultMode.resetConnection.rawValue), "Terminate flow")
+    }
+
     func testQUICCapabilitiesExplainUnsupportedOperationsInBothLanguages() {
         let ja = Localization(language: .japanese)
         let en = Localization(language: .english)
