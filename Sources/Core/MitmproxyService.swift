@@ -243,6 +243,7 @@ public enum MitmproxyEventParser {
 
 public enum MitmproxyAddonScript {
     public static let source = #"""
+import asyncio
 import base64
 import json
 import os
@@ -314,7 +315,7 @@ class NetworkISPRBridge:
         if delay > 0:
             time.sleep(min(delay, 10.0))
 
-    def request(self, flow: http.HTTPFlow) -> None:
+    async def request(self, flow: http.HTTPFlow) -> None:
         rules = self._load_rules()
         # 0. Scoped Proxy-Layer Fault Simulation (instant Off when enabled == False)
         fault = rules.get("faultSimulation") or {}
@@ -326,7 +327,13 @@ class NetworkISPRBridge:
                     if mode == "Latency Jitter":
                         lo = max(0, int(fault.get("minDelayMs") or 0))
                         hi = max(lo, int(fault.get("maxDelayMs") or lo))
-                        time.sleep(min(random.randint(lo, hi) / 1000.0, 15.0))
+                        # Yield to other flows and release pending delays when the rule changes.
+                        deadline = time.monotonic() + min(random.randint(lo, hi) / 1000.0, 15.0)
+                        while (remaining := deadline - time.monotonic()) > 0:
+                            await asyncio.sleep(min(remaining, 0.05))
+                            rules = self._load_rules()
+                            if rules.get("faultSimulation") != fault:
+                                break
                     elif mode == "Drop (502)":
                         flow.response = http.Response.make(
                             502,

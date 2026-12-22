@@ -58,6 +58,105 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: hits, encoding: .utf8), "/redirect\n/allowed\n")
     }
 
+    func testScopedProxyFaultsAndRecoveryOnLoopback() async throws {
+        guard let executable = ProcessInfo.processInfo.environment["NETWORKISPR_SMOKE_MITMDUMP"] else {
+            throw XCTSkip("Set NETWORKISPR_SMOKE_MITMDUMP to run the opt-in loopback test.")
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let hits = directory.appendingPathComponent("hits")
+        let origin = Process()
+        let output = Pipe()
+        origin.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        origin.arguments = ["-I", "-u", "-c", Self.webSocketFixture + Self.originSource, "--faults", hits.path]
+        origin.standardOutput = output
+        try origin.run()
+        defer {
+            if origin.isRunning { origin.terminate() }
+            origin.waitUntilExit()
+        }
+        let ports = try JSONDecoder().decode(Ports.self, from: output.fileHandleForReading.availableData)
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: Administrator())
+        try await policy.setActiveProfile(.testing)
+        try await policy.setDisposition(.allow, for: .manageCertificates, in: .testing)
+        let database = try FlowDatabase(fileURL: nil, securityPolicy: policy)
+        let proxy = MitmproxyService(database: database, securityPolicy: policy)
+        let config = MitmproxyConfig(listenPort: ports.proxy, configDirectory: directory.appendingPathComponent("proxy"),
+                                     binaryPathOverride: executable)
+        let host = "127.0.0.1"
+        func get(_ path: String) throws -> (status: Int32, output: String) {
+            try run("/usr/bin/curl", ["--disable", "--silent", "--show-error", "--max-time", "3",
+                                      "--proxy", "http://\(host):\(ports.proxy)", "--noproxy", "",
+                                      "--write-out", "|%{http_code}", "http://\(host):\(ports.http)" + path])
+        }
+        let normal = "NetworkISPR loopback fixture|200"
+        var rules = TrafficRuleSet(faultSimulation: .init(enabled: true, mode: .drop502,
+            matcher: .init(hostContains: host, pathContains: "/affected", methods: ["GET"], scheme: "http"),
+            minDelayMs: 300, maxDelayMs: 300))
+        _ = try await policy.grantApproval(for: .networkConfiguration,
+            scope: "proxy regular \(host):\(ports.proxy)", expiresAt: Date().addingTimeInterval(60), oneShot: true)
+        try await proxy.start(config: config)
+        do {
+            var ready = false
+            for _ in 0..<50 {
+                if try get("/ready").output == normal { ready = true; break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            guard ready else { throw URLError(.cannotConnectToHost) }
+            try await proxy.syncRules(rules)
+            XCTAssertEqual(try get("/affected/drop").output, "NetworkISPR Fault Simulation: Simulated Drop (502)|502")
+            XCTAssertEqual(try get("/outside").output, normal)
+            rules.faultSimulation.mode = .jitterDelay
+            try await proxy.syncRules(rules)
+            let start = ContinuousClock.now
+            XCTAssertEqual(try get("/affected/delay").output, normal)
+            XCTAssertGreaterThanOrEqual(start.duration(to: .now), .milliseconds(300))
+            rules.faultSimulation.mode = .resetConnection
+            try await proxy.syncRules(rules)
+            let killed = try get("/affected/kill")
+            XCTAssertTrue([52, 56].contains(killed.status), killed.output)
+            let store = TrafficRuleStore(fileURL: config.configDirectory.appendingPathComponent("rules.json"),
+                                         securityPolicy: policy)
+            _ = try await store.disableAllFaults()
+            XCTAssertEqual(try get("/affected/recovered").output, normal)
+
+            // A pending delay must neither stall another path nor outlive emergency Off.
+            rules.faultSimulation.mode = .jitterDelay
+            rules.faultSimulation.minDelayMs = 2000
+            rules.faultSimulation.maxDelayMs = 2000
+            try await proxy.syncRules(rules)
+            let pending = Process()
+            pending.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+            pending.arguments = ["--disable", "--silent", "--fail", "--max-time", "4",
+                                 "--proxy", "http://\(host):\(ports.proxy)", "--noproxy", "",
+                                 "http://\(host):\(ports.http)/affected/pending"]
+            pending.standardOutput = FileHandle.nullDevice
+            let began = ContinuousClock.now
+            try pending.run()
+            defer {
+                if pending.isRunning { pending.terminate() }
+                pending.waitUntilExit()
+            }
+            try await Task.sleep(for: .milliseconds(250))
+            XCTAssertTrue(pending.isRunning)
+            XCTAssertEqual(try get("/parallel").output, normal)
+            XCTAssertTrue(pending.isRunning)
+            _ = try await store.disableAllFaults()
+            pending.waitUntilExit()
+            XCTAssertEqual(pending.terminationStatus, 0)
+            XCTAssertLessThan(began.duration(to: .now), .milliseconds(1500))
+            let paths = try String(contentsOf: hits, encoding: .utf8).split(separator: "\n").filter { $0 != "/ready" }
+            XCTAssertEqual(paths, ["/outside", "/affected/delay", "/affected/recovered",
+                                   "/parallel", "/affected/pending"])
+        } catch {
+            await proxy.stop()
+            throw error
+        }
+        await proxy.stop()
+    }
+
     func testLocalHTTPHTTPSAndWebSocketFlowsSurviveProxyStop() async throws {
         guard let executable = ProcessInfo.processInfo.environment["NETWORKISPR_SMOKE_MITMDUMP"] else {
             throw XCTSkip("Set NETWORKISPR_SMOKE_MITMDUMP to run the opt-in loopback test.")
@@ -130,6 +229,8 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         let policyURL = directory.appendingPathComponent("policy.json")
         let administrator = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: Administrator())
         try await administrator.setActiveProfile(.testing)
+        _ = try await administrator.grantApproval(for: .networkConfiguration,
+            scope: "proxy regular 127.0.0.1:\(ports.proxy)", expiresAt: Date().addingTimeInterval(180), oneShot: false)
         try await administrator.setDisposition(.allow, for: .manageCertificates, in: .testing)
         let policy = SecurityPolicyEngine(fileURL: policyURL)
         let database = try FlowDatabase(fileURL: directory.appendingPathComponent("flows.sqlite"), securityPolicy: policy)
@@ -378,7 +479,7 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         protocol_version = "HTTP/1.1"
 
         def do_GET(self):
-            if sys.argv[1] == "--isolation":
+            if sys.argv[1] in ("--isolation", "--faults"):
                 with open(sys.argv[2], "a") as log:
                     print(self.path, file=log)
                 if self.path == "/redirect":
@@ -414,6 +515,12 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             pass
 
     http = http_server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    if sys.argv[1] == "--faults":
+        with socket.socket() as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            print(json.dumps(dict(http=http.server_port, https=0, proxy=reserved.getsockname()[1])), flush=True)
+        http.serve_forever()
+        sys.exit()
     if sys.argv[1] == "--isolation":
         print(http.server_port, flush=True)
         http.serve_forever()
