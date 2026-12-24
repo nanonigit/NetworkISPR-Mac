@@ -76,6 +76,39 @@ private actor ScriptedAITransport: HTTPTransport {
 }
 
 final class Phase5AIAndBaselineTests: XCTestCase {
+    func testG20ComparisonAndLocalOnlyExplanation() async throws {
+        let start = Date(timeIntervalSince1970: 1_750_000_000)
+        func sample(_ id: String, _ offset: Int, _ device: String, _ host: String) -> HTTPFlow {
+            HTTPFlow(id: id, startedAt: start.addingTimeInterval(Double(offset)), method: "GET",
+                     scheme: "https", host: host, port: 443, path: "/", clientAddress: device)
+        }
+        let original = (0...6).map { sample("normal-\($0)", $0 * 300, "A", "normal.test") }
+        let other = sample("other", 1810, "B", "other.test")
+        let benign = sample("update", 1810, "A", "update.test")
+        let old = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "A", flows: original)
+        let unrelated = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "B", flows: [other])
+        let new = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "A", flows: original + [other, benign])
+        let diff = try XCTUnwrap(BaselineChange(current: new, profiles: [new, unrelated, old]))
+        XCTAssertEqual(diff.previous.id, old.id)
+        XCTAssertEqual(diff.addedHosts, ["update.test"])
+        XCTAssertNil(BaselineChange(current: new, profiles: [new, unrelated]))
+        let report = DeviceBaselineEngine.detectAnomalies(flows: original + [other, benign], against: old)
+        XCTAssertEqual(report.candidates.map(\.flowID), ["update"])
+        let candidate = try XCTUnwrap(report.candidates.first)
+        let transport = MockAITransport(responseBody: Data())
+        let client = AIClient(transport: transport, secretStore: InMemorySecretStore(),
+                              securityPolicy: SecurityPolicyEngine(fileURL: nil))
+        for kind in [AIProviderKind.ollama, .openAI] {
+            do {
+                _ = try await client.explainLocally(candidate, config: .init(kind: kind,
+                    baseURL: "https://outside.invalid", explicitSendApproved: true), language: .english)
+                XCTFail("Remote endpoint accepted")
+            } catch AIProviderError.invalidResponse {}
+        }
+        let count = await transport.count()
+        XCTAssertEqual(count, 0)
+    }
+
     func testExplicitRelearningPreservesEarlierProfilesAcrossReopening() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

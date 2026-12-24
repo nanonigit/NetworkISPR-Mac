@@ -46,7 +46,7 @@ struct AIBaselineView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     switch tab {
-                    case .baseline: baselineSection
+                    case .baseline: baselineSection.task { await model.refreshFlows() }
                     case .aiAssistant:
                         aiAssistantSection.onDisappear { aiTask?.cancel() }
                     }
@@ -62,6 +62,11 @@ struct AIBaselineView: View {
             GroupBox("機器ごとの正常通信プロファイルを学習") {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
+                        Menu(model.localization.text("Observed clients")) {
+                            ForEach(Array(Set(model.flows.compactMap(\.clientAddress))).sorted(), id: \.self) { address in
+                                Button(address) { deviceIdentifier = address }
+                            }
+                        }.fixedSize()
                         TextField("機器識別子（IPまたはALL）", text: $deviceIdentifier)
                         LabeledContent("目標学習時間 (分)") {
                             TextField("分", value: $targetMinutes, format: .number).frame(width: 64)
@@ -82,8 +87,10 @@ struct AIBaselineView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.baselineLearning)
+                        .disabled(model.baselineLearning || deviceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+                    Text(model.localization.text("Addresses are observations, not device identities. ALL combines devices."))
+                        .font(.caption).foregroundStyle(.secondary)
                     Text("監視中の通信は自動で正常プロファイルへ取り込みません。再学習は明示的に実行してください。")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(8)
@@ -109,6 +116,7 @@ struct AIBaselineView: View {
                                     }
                                     Text("サンプル: \(profile.sampleFlowCount)件 / ホスト: \(profile.knownHosts.count)件 / 観測幅: \(Int(profile.observedSpanSeconds))秒")
                                         .font(.caption).foregroundStyle(.secondary)
+                                    BaselineVersionView(profile: profile, profiles: model.baselineProfiles, localization: model.localization)
                                     if let reason = profile.insufficiencyReason {
                                         Text(reason).font(.caption2).foregroundStyle(.orange)
                                     }
@@ -119,6 +127,7 @@ struct AIBaselineView: View {
                                 }
                                 .buttonStyle(.borderedProminent)
                                 Button(role: .destructive) {
+                                    if evaluationReport?.profile.id == profile.id { evaluationReport = nil }
                                     model.baselineProfiles.removeAll { $0.id == profile.id }
                                     model.saveBaselineProfiles()
                                 } label: { Image(systemName: "trash") }
@@ -134,6 +143,8 @@ struct AIBaselineView: View {
             if let report = evaluationReport {
                 GroupBox("異常候補の検出結果（\(report.candidates.count)件 / 評価 \(report.evaluatedFlowCount)フロー）") {
                     VStack(alignment: .leading, spacing: 8) {
+                        Text("\(report.profile.deviceIdentifier) • \(report.profile.id)").font(.caption.monospaced())
+                        Text(model.localization.text("Candidates are changes to review, not confirmed incidents."))
                         if let warn = report.insufficientBaselineWarning {
                             Text(warn).font(.caption).foregroundStyle(.orange)
                         }
@@ -148,9 +159,12 @@ struct AIBaselineView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack {
                                         Text(c.severity.rawValue.uppercased()).font(.caption2.bold()).foregroundStyle(.orange)
-                                        Text("Flow ID: \(c.flowID)").font(.caption.monospaced())
+                                        Button("Flow ID: \(c.flowID)") { Task { await model.inspectEvidence(c) } }
+                                            .buttonStyle(.link).font(.caption.monospaced())
                                     }
                                     Text("観測事実: \(c.observedFact)").font(.caption)
+                                    Text(c.baselineReference).font(.caption)
+                                    CandidateExplanation(model: model, candidate: c)
                                     Text("推測候補: \(c.hypothesisNote)").font(.caption2).foregroundStyle(.secondary)
                                 }
                                 .padding(8)
@@ -319,5 +333,68 @@ struct AIBaselineView: View {
                 }
             }
         }
+    }
+}
+
+private struct BaselineVersionView: View {
+    let profile: DeviceBaselineProfile
+    let profiles: [DeviceBaselineProfile]
+    let localization: Localization
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("\(profile.id.prefix(8)) • \(profile.conditionsNote)")
+            if let start = profile.trainingStartedAt, let end = profile.trainingEndedAt {
+                Text("\(start.formatted()) → \(end.formatted())")
+            }
+            if let change = BaselineChange(current: profile, profiles: profiles) {
+                let old = change.previous
+                DisclosureGroup("\(localization.text("Compare versions")) • \(old.id.prefix(8)) → \(profile.id.prefix(8))") {
+                    VStack(alignment: .leading) {
+                        Text("Host + \(change.addedHosts.joined(separator: ", "))")
+                        Text("Host − \(change.removedHosts.joined(separator: ", "))")
+                        Text("Protocol + \(change.addedProtocols.joined(separator: ", "))")
+                        Text("Protocol − \(change.removedProtocols.joined(separator: ", "))")
+                        Text("HTTP \(old.knownMethods.joined(separator: ", ")) → \(profile.knownMethods.joined(separator: ", "))")
+                        Text("Flows/min \(old.flowsPerMinute.formatted()) → \(profile.flowsPerMinute.formatted())")
+                        Text("B/flow \(old.averageBytesPerFlow.formatted()) → \(profile.averageBytesPerFlow.formatted())")
+                        Text("Max B \(old.maxObservedBytes) → \(profile.maxObservedBytes)")
+                    }.textSelection(.enabled)
+                }
+            }
+        }.font(.caption)
+    }
+}
+
+private struct CandidateExplanation: View {
+    let model: AppModel
+    let candidate: AnomalyCandidate
+    @State private var answer = ""
+    @State private var failure = ""
+    @State private var task: Task<Void, Never>?
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Button(model.localization.text("Explain with local AI")) {
+                answer = ""
+                failure = ""
+                task = Task {
+                    defer { task = nil }
+                    do {
+                        let text = try await model.explainCandidate(candidate)
+                        try Task.checkCancellation()
+                        answer = text
+                    } catch {
+                        if !Task.isCancelled { failure = error.localizedDescription }
+                    }
+                }
+            }.disabled(task != nil)
+            if task != nil { ProgressView().controlSize(.small) }
+            if !failure.isEmpty { Text(failure).foregroundStyle(.orange) }
+            if !answer.isEmpty {
+                Text("\(model.localization.text("AI interpretation")) • Flow ID: \(candidate.flowID)").bold()
+                Text(answer).textSelection(.enabled)
+            }
+        }.font(.caption).onDisappear { task?.cancel() }
     }
 }

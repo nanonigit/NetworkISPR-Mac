@@ -491,6 +491,24 @@ public actor AIClient {
         return []
     }
 
+    public func explainLocally(_ candidate: AnomalyCandidate, config: AIProviderConfig,
+                               language: InterfaceLanguage) async throws -> String {
+        guard policyTarget(config).2 else {
+            throw AIProviderError.invalidResponse(Localization(language: language).text("Select a local model on this Mac."))
+        }
+        var local = config
+        local.explicitSendApproved = false
+        local.maxRetries = 0
+        let context = language == .japanese
+            ? "観測と基準の差を日本語で短く説明し、正常な原因の可能性を一つ示してください。攻撃と断定しないでください。"
+            : "Briefly explain the difference in English and give one possible benign cause. Do not conclude an attack."
+        let answer = try await complete(
+            systemPrompt: AITrafficReportGenerator.promptInjectionSafeSystemPrompt + "\n" + context,
+            userPrompt: "Flow ID: \(candidate.flowID)\n\(candidate.observedFact)\n\(candidate.baselineReference)",
+            config: local)
+        return answer.text
+    }
+
     private func policyTarget(_ config: AIProviderConfig) -> (SecurityOperation, String, Bool) {
         let components = URLComponents(string: config.baseURL)
         let host = components?.host?.lowercased() ?? config.baseURL.lowercased()

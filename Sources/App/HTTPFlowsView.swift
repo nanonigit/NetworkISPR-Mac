@@ -32,12 +32,12 @@ struct HTTPFlowsView: View {
 
     private var selectedFlow: HTTPFlow? {
         guard let id = selectedFlowID else { return nil }
-        return model.flows.first { $0.id == id }
+        return model.flows.first { $0.id == id } ?? (model.baselineEvidence?.id == id ? model.baselineEvidence : nil)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            proxyControlBar
+            proxyControlBar.onDisappear { model.baselineEvidence = nil }
             Divider()
             filterBar
             Divider()

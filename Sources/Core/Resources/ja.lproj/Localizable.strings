@@ -585,3 +585,11 @@
 "Load saved findings" = "保存済みの診断結果を読み込む";
 "Saved execution receipts" = "保存済みの実行記録";
 "This request has a binary body." = "バイナリ本文は読み込めません。";
+"Observed clients" = "観測した端末";
+"Addresses are observations, not device identities. ALL combines devices." = "IPアドレスだけでは機器を特定できません。ALLは複数端末をまとめて扱います。";
+"Compare versions" = "新旧比較";
+"Candidates are changes to review, not confirmed incidents." = "異常候補は要確認の変化です。攻撃とは限りません。";
+"Select a local model on this Mac." = "このMac上のローカルモデルを選択してください。";
+"The evidence flow is no longer available." = "根拠フローを参照できません。";
+"Explain with local AI" = "ローカルAIで説明";
+"AI interpretation" = "AIによる解釈";

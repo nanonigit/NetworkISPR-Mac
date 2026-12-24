@@ -807,3 +807,10 @@ Lazywebの対応状況一覧検索（origami 10193）を参照し、既存の項
 - test-isolated.shでPhase4SecurityToolsTests 10件合格。追加のDB確認5件も合格（1件重複）。保存先分離2件を含む重複除外16件。暗号化DBの再読込・平文タイトル非残存・元フロー削除連動、アクセス拒否、全消去、SQLite保持の確認を含む。通常版のファイル群の指紋一致。
 - LazywebはOpsRamp（32849）とExpressVPNを検索。製品系列の根拠はNetworkPNTR-MacのDashboardView、DesignSystem、各パネルおよびevidence/wave-m-qa-20261223の日本語ライト2列・英語ダーク1列の保存画像。依頼添付は指示書のみ。PNTRの既存作業差分には触れず、画面実装・負荷試験は別承認待ち。
 - 設置済みHelperは開始時にプロセス未検出。終了時のlaunchd照会は登録あり、not running、runs=0。再起動・再登録・実XPC呼出しは行わず、稼働合格は判定していない。
+
+### 2026-12-24 G20 分離版（合成履歴）
+- 関連単体4件、保存関連2件、検証版ビルド成功。外部URLのOllamaとクラウド設定は送信承認付きでも説明要求の送信0件。
+- Mac日本語画面で192.0.2.7を選択、30分7件 ED6B1D60。別の.8は1件・観測幅0秒で不足表示。再起動で2件復元。後続追加前は評価0、追加後は.8を除く6件で4候補。later-0 は正常更新を模した新規update.test、later-1 はHTTP/2、later-2 は送受信合計110→80,010 B、later-5 は0.233→1.20件/分。候補は攻撃の確定ではない。
+- AI停止時も根拠を保持。専用ループバックOllama qwen3:4bでlater-0の解釈を別表示（HTTP 200、38.47秒、正常な更新の可能性、英語長文）。IDリンクから同じIDとURLを確認。
+- 再学習 E8AEC5A9 は直近11件・1,600秒。画面でホストとプロトコルの追加、0.233→0.4125件/分、平均110→7,373.64 Bを確認。旧版と別機器は保存JSONの値が完全一致。旧版で同じ4候補、新版は後続0件につき判定材料なし。通常版データの前後SHA-256集計一致。
+- 読取専用確認。system/com.nanonigit.NetworkISPRMac.Helper（登録70DED697…）とHelper/Helper.PolicyのMachServices、配置先、plistが一致。署名検証成功、helper CDHash e3050af1f9481e8924ee90b8af95469850886c39。12/20はXPC利用後に稼働。再起動後はruns=0、never exited、not running。常時起動指定なし。直近2日分の対象launchdログに該当なし。待機と整合するが現在の疎通は未試験。

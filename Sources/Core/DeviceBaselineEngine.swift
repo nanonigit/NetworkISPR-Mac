@@ -124,6 +124,29 @@ extension DeviceTrafficSample {
     }
 }
 
+/// Compare immutable snapshots in the same client scope, newest first.
+public struct BaselineChange: Sendable, Equatable {
+    public let previous: DeviceBaselineProfile
+    public let current: DeviceBaselineProfile
+    public let addedHosts: [String]
+    public let removedHosts: [String]
+    public let addedProtocols: [String]
+    public let removedProtocols: [String]
+
+    public init?(current: DeviceBaselineProfile, profiles: [DeviceBaselineProfile]) {
+        guard let index = profiles.firstIndex(where: { $0.id == current.id }),
+              let older = profiles.dropFirst(index + 1).first(where: {
+                  $0.deviceIdentifier == current.deviceIdentifier && $0.id != current.id
+              }) else { return nil }
+        previous = older
+        self.current = current
+        addedHosts = Set(current.knownHosts).subtracting(older.knownHosts).sorted()
+        removedHosts = Set(older.knownHosts).subtracting(current.knownHosts).sorted()
+        addedProtocols = Set(current.knownProtocols).subtracting(older.knownProtocols).sorted()
+        removedProtocols = Set(older.knownProtocols).subtracting(current.knownProtocols).sorted()
+    }
+}
+
 public enum DeviceBaselineEngine {
     private static let storedFlowLimit = 500
     static let evaluationScope = "device baseline evaluation"

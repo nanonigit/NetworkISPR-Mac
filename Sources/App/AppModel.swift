@@ -357,6 +357,26 @@ final class AppModel {
         return nil
     }
 
+    var baselineEvidence: HTTPFlow?
+
+    func inspectEvidence(_ candidate: AnomalyCandidate) async {
+        do {
+            let (db, _) = try await ensureFlowServices()
+            guard let flow = try await db.fetchFlow(id: candidate.flowID),
+                  candidate.deviceIdentifier == "ALL" || (flow.clientAddress ?? "unknown") == candidate.deviceIdentifier else {
+                errorMessage = localization.text("The evidence flow is no longer available.")
+                return
+            }
+            inspectedFlowID = flow.id
+            baselineEvidence = flow
+            destination = .flows
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func explainCandidate(_ candidate: AnomalyCandidate) async throws -> String {
+        try await aiClient.explainLocally(candidate, config: aiConfig, language: localization.resolvedLanguage)
+    }
+
     func evaluateStoredBaseline(_ profile: DeviceBaselineProfile) async -> BaselineEvaluationReport? {
         do {
             let (database, _) = try await ensureFlowServices()

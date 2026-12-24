@@ -585,3 +585,11 @@
 "Load saved findings" = "Load saved findings";
 "Saved execution receipts" = "Saved execution receipts";
 "This request has a binary body." = "This request has a binary body.";
+"Observed clients" = "Observed clients";
+"Addresses are observations, not device identities. ALL combines devices." = "Addresses are observations, not device identities. ALL combines devices.";
+"Compare versions" = "Compare versions";
+"Candidates are changes to review, not confirmed incidents." = "Candidates are changes to review, not confirmed incidents.";
+"Select a local model on this Mac." = "Select a local model on this Mac.";
+"The evidence flow is no longer available." = "The evidence flow is no longer available.";
+"Explain with local AI" = "Explain with local AI";
+"AI interpretation" = "AI interpretation";
