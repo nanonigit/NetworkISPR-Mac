@@ -579,3 +579,9 @@
 "Resume unchanged" = "Resume unchanged";
 "Abort flow" = "Abort flow";
 "Check headers, status and UTF-8 body (256 KiB maximum preview)." = "Check headers, status and UTF-8 body (256 KiB maximum preview).";
+"Load saved request" = "Load saved request";
+"Load left flow" = "Load left flow";
+"Load right flow" = "Load right flow";
+"Load saved findings" = "Load saved findings";
+"Saved execution receipts" = "Saved execution receipts";
+"This request has a binary body." = "This request has a binary body.";

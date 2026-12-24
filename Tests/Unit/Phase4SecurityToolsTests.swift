@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 @testable import NetworkISPRCore
 
 private actor MockHTTPTransport: HTTPTransport {
@@ -31,6 +32,57 @@ private struct SecurityToolsPolicyTestAuthorizer: SecurityPolicyAdminAuthorizing
 }
 
 final class Phase4SecurityToolsTests: XCTestCase {
+    func testProtectedFindingsReopenAndFollowSourceDeletion() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("flows.sqlite")
+        let key = SymmetricKey(size: .bits256)
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityToolsPolicyTestAuthorizer())
+        try await policy.setDisposition(.allow, for: .deleteTrafficData, in: .secure)
+        let flow = HTTPFlow(method: "GET", scheme: "http", host: "localhost", port: 8080, path: "/demo",
+                            requestHeaders: [.init(name: "Cookie", value: "synthetic")])
+        do {
+            let db = try FlowDatabase(fileURL: url, payloadKey: key, securityPolicy: policy)
+            try await db.upsert(flow)
+            _ = try await db.analyzeStoredFlows(ids: [flow.id], restore: false)
+        }
+        let reopened = try FlowDatabase(fileURL: url, payloadKey: key, securityPolicy: policy)
+        let restored = try await reopened.analyzeStoredFlows(ids: [flow.id], restore: true)
+        let title = try XCTUnwrap(restored.first?.title)
+        for file in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+            XCTAssertNil(try Data(contentsOf: file).range(of: Data(title.utf8)))
+        }
+        try await reopened.deleteFlow(id: flow.id)
+        let deleted = try await reopened.analyzeStoredFlows(ids: [flow.id], restore: true)
+        XCTAssertTrue(deleted.isEmpty)
+    }
+
+    func testStoredToolResultsFollowFlowsAndPolicy() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: SecurityToolsPolicyTestAuthorizer())
+        try await policy.setDisposition(.allow, for: .deleteTrafficData, in: .secure)
+        let db = try FlowDatabase(fileURL: nil, securityPolicy: policy)
+        let flow = HTTPFlow(method: "GET", scheme: "http", host: "localhost", port: 8080, path: "/demo",
+                            requestHeaders: [.init(name: "Cookie", value: "synthetic")])
+        try await db.upsert(flow)
+        let findings = try await db.analyzeStoredFlows(ids: [flow.id], restore: false)
+        XCTAssertFalse(findings.isEmpty)
+        let saved = try await db.analyzeStoredFlows(ids: [flow.id], restore: true)
+        XCTAssertEqual(Set(saved.map(\.id)), Set(findings.map(\.id)))
+        try await db.recordReplay(.init(request: .from(flow: flow), response: nil, errorMessage: "fixture"))
+        let receipts = try await db.replayReceipts()
+        XCTAssertEqual(receipts.map(\.method), ["GET"])
+        try await db.deleteAllFlows()
+        let empty = try await db.analyzeStoredFlows(ids: [flow.id], restore: true)
+        let cleared = try await db.replayReceipts()
+        XCTAssertTrue(empty.isEmpty && cleared.isEmpty)
+        try await policy.setDisposition(.deny, for: .trafficAnalysis, in: .secure)
+        do {
+            _ = try await db.analyzeStoredFlows(ids: [flow.id], restore: true)
+            XCTFail("Read bypassed policy")
+        } catch is SecurityPolicyError {}
+    }
+
     func testDecoderRoundTripsAndJWTInspect() throws {
         let original = "hello world & <test>=1"
         let urlEnc = try TransformCodec.apply(.urlEncode, to: original)

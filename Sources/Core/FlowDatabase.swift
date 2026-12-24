@@ -690,6 +690,92 @@ public actor FlowDatabase {
         return try readFlowRow(stmt: stmt, db: db)
     }
 
+    // Only a compact execution receipt survives a restart. Never archive replay bodies or credentials.
+    public func recordReplay(_ entry: RepeaterHistoryEntry) throws {
+        guard let db else { throw FlowDatabaseError.openFailed("Database is closed.") }
+        try applyWriteCapacity(to: db)
+        let receipt = ReplayReceipt(id: entry.id, timestamp: entry.timestamp, method: entry.request.method,
+                                    status: entry.response?.statusCode)
+        try Self.exec(db: db, sql: "BEGIN IMMEDIATE")
+        do {
+            try storeToolResult(id: entry.id, flow: nil, value: receipt)
+            try Self.exec(db: db, sql: """
+                DELETE FROM tool_results WHERE flow IS NULL AND rowid NOT IN
+                (SELECT rowid FROM tool_results WHERE flow IS NULL ORDER BY rowid DESC LIMIT 200);
+                COMMIT;
+                """)
+        } catch {
+            try? Self.exec(db: db, sql: "ROLLBACK")
+            throw error
+        }
+    }
+
+    public func replayReceipts() throws -> [ReplayReceipt] {
+        try toolResults(replays: true)
+    }
+
+    public func analyzeStoredFlows(ids: [String], restore: Bool) async throws -> [PassiveFinding] {
+        try await PassiveScanner.authorize(using: securityPolicy)
+        guard let db else { throw FlowDatabaseError.openFailed("Database is closed.") }
+        if restore {
+            let results: [[PassiveFinding]] = try toolResults(replays: false, ids: Set(ids))
+            return results.flatMap { $0 }.sorted { $0.severity > $1.severity }
+        }
+        try applyWriteCapacity(to: db)
+        try Self.exec(db: db, sql: "BEGIN IMMEDIATE")
+        do {
+            let flows = try Set(ids).compactMap { try fetchFlow(id: $0) }
+            let findings = PassiveScanner.scan(flows)
+            let grouped = Dictionary(grouping: findings, by: \.flowID)
+            for flow in flows {
+                try storeToolResult(id: "scan-" + flow.id, flow: flow.id, value: grouped[flow.id] ?? [])
+            }
+            try Self.exec(db: db, sql: "COMMIT")
+            return findings
+        } catch {
+            try? Self.exec(db: db, sql: "ROLLBACK")
+            throw error
+        }
+    }
+
+    private func storeToolResult<T: Encodable>(id: String, flow: String?, value: T) throws {
+        var statement: OpaquePointer?
+        let sql = "INSERT OR REPLACE INTO tool_results(id, flow, payload) VALUES(?,?,?)"
+        guard let db, sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw FlowDatabaseError.prepareFailed(sql)
+        }
+        defer { sqlite3_finalize(statement) }
+        bindText(statement, 1, id)
+        bindOptionalText(statement, 2, flow)
+        try bindProtectedText(statement, 3, encodeJSON(value), domain: ["tool", id])
+        try Self.finishWrite(statement, db: db)
+    }
+
+    private func toolResults<T: Decodable>(replays: Bool, ids: Set<String> = []) throws -> [T] {
+        guard let db else { throw FlowDatabaseError.openFailed("Database is closed.") }
+        var statement: OpaquePointer?
+        let sql = replays
+            ? "SELECT id,payload FROM tool_results WHERE flow IS NULL ORDER BY rowid DESC LIMIT 200"
+            : "SELECT id,payload FROM tool_results WHERE flow = ?"
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(statement) }
+        var output: [T] = []
+        for id in replays ? [""] : Array(ids) {
+            sqlite3_reset(statement)
+            if !replays { bindText(statement, 1, id) }
+            var code = sqlite3_step(statement)
+            while code == SQLITE_ROW {
+                let payload = try readProtectedText(statement, 1, domain: ["tool", columnText(statement, 0)])
+                output.append(try decodeJSON(payload))
+                code = sqlite3_step(statement)
+            }
+            guard code == SQLITE_DONE else { throw FlowDatabaseError.stepFailed(Self.lastError(db)) }
+        }
+        return output
+    }
+
     public func deleteFlow(id: String) async throws {
         try await securityPolicy.require(.deleteTrafficData, scope: "single HTTP flow")
         guard let db else { return }
@@ -707,7 +793,13 @@ public actor FlowDatabase {
     public func deleteAllFlows() async throws {
         try await securityPolicy.require(.deleteTrafficData, scope: "all HTTP flows")
         guard let db else { return }
-        try Self.exec(db: db, sql: "DELETE FROM http_flows;")
+        try Self.exec(db: db, sql: "BEGIN IMMEDIATE")
+        do {
+            try Self.exec(db: db, sql: "DELETE FROM http_flows; DELETE FROM tool_results; COMMIT;")
+        } catch {
+            try? Self.exec(db: db, sql: "ROLLBACK")
+            throw error
+        }
         if fileURL != nil {
             try? Self.exec(db: db, sql: "PRAGMA wal_checkpoint(TRUNCATE);")
             try? Self.exec(db: db, sql: "VACUUM;")
@@ -1193,6 +1285,15 @@ public actor FlowDatabase {
             }
             try exec(db: db, sql: "PRAGMA user_version = \(currentSchemaVersion);")
         }
+        try exec(db: db, sql: """
+            CREATE TABLE IF NOT EXISTS tool_results (
+                id TEXT PRIMARY KEY,
+                flow TEXT UNIQUE REFERENCES http_flows(id) ON DELETE CASCADE,
+                payload BLOB NOT NULL
+            );
+            CREATE TRIGGER IF NOT EXISTS invalidate_scan AFTER UPDATE ON http_flows
+            BEGIN DELETE FROM tool_results WHERE flow = OLD.id; END;
+            """)
     }
 
     private func readFlowRow(stmt: OpaquePointer, db: OpaquePointer) throws -> HTTPFlow {

@@ -3,7 +3,10 @@ import NetworkISPRCore
 
 struct HTTPFlowsView: View {
     @Bindable var model: AppModel
-    @State private var selectedFlowID: String?
+    private var selectedFlowID: String? {
+        get { model.inspectedFlowID }
+        nonmutating set { model.inspectedFlowID = newValue }
+    }
     @State private var detailTab: FlowDetailTab = .overview
     @State private var viewMode: FlowViewMode = .sequence
     @State private var showCASheet = false
@@ -234,7 +237,7 @@ struct HTTPFlowsView: View {
                     }
                 }
             } else {
-                Table(model.flows, selection: $selectedFlowID) {
+                Table(model.flows, selection: $model.inspectedFlowID) {
                     TableColumn("Method") { flow in
                         Text(flow.method)
                             .font(.system(.body, design: .monospaced).bold())

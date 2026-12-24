@@ -579,3 +579,9 @@
 "Resume unchanged" = "変更せず再開";
 "Abort flow" = "通信を終了";
 "Check headers, status and UTF-8 body (256 KiB maximum preview)." = "ヘッダー、ステータス、UTF-8本文を確認してください（表示上限256 KiB）。";
+"Load saved request" = "保存済みリクエストを読み込む";
+"Load left flow" = "左にフローを読み込む";
+"Load right flow" = "右にフローを読み込む";
+"Load saved findings" = "保存済みの診断結果を読み込む";
+"Saved execution receipts" = "保存済みの実行記録";
+"This request has a binary body." = "バイナリ本文は読み込めません。";

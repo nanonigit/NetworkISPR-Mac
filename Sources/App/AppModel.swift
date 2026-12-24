@@ -205,6 +205,16 @@ final class AppModel {
     }
 
     // MARK: - Phase 4 & 7: Repeater, Intruder & Active Scanner
+    var inspectedFlowID: String?
+    var replayReceipts: [ReplayReceipt] = []
+
+    func loadToolHistory() async {
+        await refreshFlows()
+        do {
+            if let flowDatabase { replayReceipts = try await flowDatabase.replayReceipts() }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
     var repeaterHistory: [RepeaterHistoryEntry] = []
     private let repeaterService: RepeaterService
     private let intruderService: IntruderService
@@ -213,6 +223,11 @@ final class AppModel {
     func sendRepeater(_ request: HTTPExecutionRequest) async -> RepeaterHistoryEntry {
         let entry = await repeaterService.send(request)
         repeaterHistory = await repeaterService.history()
+        do {
+            let (db, _) = try await ensureFlowServices()
+            try await db.recordReplay(entry)
+            replayReceipts = try await db.replayReceipts()
+        } catch { errorMessage = error.localizedDescription }
         return entry
     }
 
@@ -360,9 +375,9 @@ final class AppModel {
         return try await aiClient.listLocalModels(config: aiConfig)
     }
 
-    func runPassiveFlowAnalysis() async throws -> [PassiveFinding] {
-        try await PassiveScanner.authorize(using: securityPolicy)
-        return PassiveScanner.scan(flows)
+    func runPassiveFlowAnalysis(restore: Bool = false) async throws -> [PassiveFinding] {
+        let (db, _) = try await ensureFlowServices()
+        return try await db.analyzeStoredFlows(ids: flows.map(\.id), restore: restore)
     }
 
     func generateOfflineFlowReport(baselineReport: BaselineEvaluationReport?) async throws -> String {
@@ -738,6 +753,9 @@ final class AppModel {
         do {
             let (db, _) = try await ensureFlowServices()
             try await db.deleteAllFlows()
+            await repeaterService.clearHistory()
+            replayReceipts = []
+            repeaterHistory = []
             await refreshFlows()
         } catch {
             errorMessage = error.localizedDescription

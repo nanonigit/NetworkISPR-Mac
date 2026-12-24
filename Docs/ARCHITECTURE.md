@@ -91,3 +91,37 @@ Traffic Rulesの保存も`TrafficRuleStore`を通し、固定スコープ`traffi
 要求は既存の障害判定、Map Local優先（成立時はMap Remoteを省略）、Map Remote、Rewrite（優先順位の数値が小さい順）、Breakpoint、帯域待機の順。応答はRewrite、Breakpoint、帯域待機、既存フロー記録の順。判定には各段階のホストとパスを使用する。自己転送と3ホップ以上の再マップを抑止する。
 
 停止したメッセージごとにIDを発行し、既存の標準出力でアプリに通知する。再開・編集・中止は子プロセス専用の標準入力へ返し、停止内容の受け渡しに一時ファイルは使わない。待機中はイベントループを解放し、設定解除または期限到達時は編集を破棄して停止時点の内容で再開する。ルール保存はTrafficRuleStore、実行中の拒否判定は既存の共通ポリシーを使う。
+
+### G08 保存済み通信と検証結果
+
+SecurityToolsViewはHTTP Flowsと同じ検索条件の最大500件を使用。RepeaterはHTTPExecutionRequest.fromで読込み、宛先と長さなど転送用ヘッダーを再利用せず、明示送信で既存の認可を通す。セッション内に詳細、再起動用には直近200件の時刻・メソッド・結果コードのみを保持。Comparerは要求と応答のテキストを既存の行差分に渡す。Site MapのsampleFlowIDと診断のflowIDはAppModelの選択IDを介してHTTP Flowsを開く。
+
+FlowDatabaseのtool_resultsは既存DBのペイロード保護を使用。診断は共通trafficAnalysis認可後、指定IDの保存済みレコードから計算し、一括保存。各フローの更新・削除で旧結果を無効化し、全消去時に実行記録も削除する。診断結果の再読込は再解析しない。
+
+### ダッシュボード統合設計（設計確定、実装は別承認）
+
+参照元はNetworkPNTR-MacのSources/NetworkPNTRMacとWave Mの保存画像。既存のNavigationSplitViewとAppModel.destinationを残す。SwiftUIのネイティブ配色、SF Symbolsと文字を併用し、成功は緑、警告・推定は橙、異常・緊急停止は赤、選択・処理中はアクセント色、未接続・未確認は異なる記号と灰色を使う。上から状態と最終更新、警告、操作・絞り込み、接続図、KPI、グラフ、解析状況、端末、エンジン、AI、最近のイベント。KPIは最小170pt、パネルは340ptを出発点に2列から1列へ折り返す。文字拡大時も操作を隠さない。
+
+| 分類 | 適用方針 |
+| --- | --- |
+| そのまま利用 | RootViewのサイドバー、モード選択、Gateway Only/Capture/Interceptの開始・停止、ProxyLifecycleButton、既存の認可経路 |
+| 変更して利用 | DashboardViewのtopology、StatusRowと共有観測、警告、手動更新。操作ボタンと読み取り更新を分離し、停止対象を明記 |
+| PNTRから再利用 | DashboardSummaryCardの値・補足・アイコン、DesignSystemのAppCard、AppStatusBadge、AppPageHeader、AppFilterBarの表示部分。AppEmergencyStopBannerは外観のみ。DashboardChartsSectionViewの選択処理、DashboardActivityPanel、DashboardSystemPanel、DashboardTokensView、進捗バーは構成を参照 |
+| 新規実装 | ISPR用の集計値、状態と根拠、フィルター、詳細画面への選択条件引渡し。Swift Chartsの円・棒・折れ線と凡例 |
+| バックエンド待ち | 未計測の方向別速度、確定した端末帰属、全サービスの応答・資源使用量、操作適用イベント、課金・予算台帳。データ取得までは未取得とする |
+
+PNTRのDashboardStoreは認証済みバックエンドに依存する。NetworkPNTRCoreの型・文言・停止解除処理を持ち込まない。ARTEX、ScopeSentry、PostgreSQLも不要。共通ライブラリは作らず、表示要素をISPRのローカライズと状態に合わせる。
+
+| 領域 | 取得元、集計と遷移 |
+| --- | --- |
+| 上部 | NetworkSnapshot、CaptureStatus、ProxyStatus、保存済みTrafficRuleSet、障害設定、Security Policyの選択プロファイル、対象別の緊急停止と最終更新。重大な警告は単一バナー。停止状態が取れないときは解除済みと推定しない |
+| 経路 | Internet ↔ iPhone USB ↔ Mac ↔ Wi-Fi AP/DHCP/NAT ↔ 検証端末。上流、USB、IPv4方式、ブリッジ、共有観測と対象指定をSetup/Interfacesへ。AP検出、DHCP取得、NAT経由、実疎通の証拠を独立表示。観測・推定・実測・利用者確認を区別 |
+| KPI | 接続数と対象数→端末、取得パケット数・方向別バイト数と速度→Packets、HTTPフロー数→HTTP Flows、異常候補数→AI & Baseline、有効ルール数→Traffic Rules、クラウド費用→利用明細。FlowDatabaseStatsの全件数と画面検索件数を区別 |
+| グラフ | 期間・単位・母数・更新時刻を表示。送受信量、速度、異常候補は時系列。端末別バイト、ホスト順位、HTTPステータスは棒。パケットはTCP/UDP等を排他的に分類しDNS/QUIC候補は別内訳。HTTPはFlow ID単位でWebSocket、HTTP/2、その他HTTPS、その他HTTPの順で一度だけ分類。操作・障害は適用記録のみを数え、有効ルール数で代用しない |
+| 解析状況 | パケット、HTTP、HTTPS、HTTP/2、WebSocket、QUICヘッダー、TLS復号、PCAP保存、Flow保存、異常分析について対応可否・稼働/停止・検証有無を別軸にする。根拠のない比率を表示しない |
+| 端末 | 名前、IP、取得できたMAC、接続、解析対象、件数・バイト・Flow数・異常候補・最終通信。セッションと時間内で帰属を確認できた通信だけを集計。詳細は該当端末のPackets、Flows、Baselineへ |
+| サービス | Capture Engine、mitmproxy、ヘルパー、XPC、SQLite、MCP Server/Client、ローカル/クラウドAIを個別表示。許可状態と稼働状態を分離。応答時刻、メモリ、処理数、モデル、エラーは既存観測がある場合のみ。設定または実行環境へ |
+| AI | AIProviderConfigは設定情報。ローカルとクラウドを分け、プロバイダー・モデル別呼出数、入力・キャッシュ入力・出力・推論トークン、日/月額、上限と残額、送信許可は計測済みのみ。内数を重複加算せず、不明額から残額を算出しない |
+| 最近のイベント | 接続・切断、取得・プロキシ開始停止、ルール・障害適用、異常、AI、MCP、設定変更、承認・拒否、緊急停止・復旧、エラーを既存履歴から時刻順に。監査とログの同一イベントはIDで重複排除し元記録へ |
+
+端末、期間、プロトコル、方向、セッション、更新間隔は対応データのみ選択可能にする。カード、グラフ、凡例、順位、イベントは対応する詳細に選択条件を渡す。未実装の遷移先を操作可能に見せない。可視時だけ集計し、非同期の期間別・差分集計、上限付き時間バケット、同一更新の統合を使用。DB全件取得、画面表示に伴う外部プローブやモデル起動を避ける。速度は同一セッションの単調時計の差分で算出し、初回やカウンターリセットは未取得に戻す。

@@ -81,12 +81,49 @@ struct SecurityToolsView: View {
                 }
             }
         }
+        .task { await model.loadToolHistory() }
+    }
+
+    private func flowMenu(_ key: String, select: @escaping (HTTPFlow) -> Void) -> some View {
+        Menu(model.localization.text(key)) {
+            ForEach(model.flows) { flow in
+                Button("\(flow.method) \(flow.urlString) • \(flow.id.prefix(8))") { select(flow) }
+            }
+        }.disabled(model.flows.isEmpty)
+    }
+
+    private func openFlow(_ id: String) {
+        model.inspectedFlowID = id
+        model.destination = .flows
+    }
+
+    private func comparison(_ flow: HTTPFlow) -> String {
+        func render(_ headers: [HTTPHeader], _ data: Data) -> String {
+            let text = String(data: data, encoding: .utf8) ?? data.base64EncodedString()
+            return (headers.map { "\($0.name): \($0.value)" } + ["", text]).joined(separator: "\n")
+        }
+        return "\(flow.method) \(flow.urlString)\n" + render(flow.requestHeaders, flow.requestBody)
+            + "\nHTTP \(flow.statusCode.map(String.init) ?? "—")\n" + render(flow.responseHeaders, flow.responseBody)
     }
 
     // MARK: - Repeater
     private var repeaterTab: some View {
         HSplitView {
             VStack(alignment: .leading, spacing: 10) {
+                flowMenu("Load saved request") { flow in
+                    let request = HTTPExecutionRequest.from(flow: flow)
+                    guard let body = String(data: request.body, encoding: .utf8) else {
+                        model.errorMessage = model.localization.text("This request has a binary body.")
+                        return
+                    }
+                    repLatest = nil
+                    repURL = request.urlString
+                    repMethod = request.method
+                    repHeadersText = request.headers.filter {
+                        !["host", "connection", "proxy-connection", "content-length", "transfer-encoding"].contains($0.name.lowercased())
+                    }.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
+                    repBodyText = body
+                }
                 HStack {
                     Picker("Method", selection: $repMethod) {
                         ForEach(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"], id: \.self) { m in
@@ -153,6 +190,11 @@ struct SecurityToolsView: View {
                     }.buttonStyle(.plain)
                 }
                 .frame(minHeight: 100, maxHeight: 160)
+                Menu(model.localization.text("Saved execution receipts")) {
+                    ForEach(model.replayReceipts) { receipt in
+                        Text("\(receipt.timestamp.formatted()) • \(receipt.method) • \(receipt.status.map(String.init) ?? "ERR")")
+                    }
+                }.disabled(model.replayReceipts.isEmpty)
             }
             .padding(14)
             .frame(minWidth: 340)
@@ -227,6 +269,7 @@ struct SecurityToolsView: View {
                         decOutput = try TransformCodec.apply(decTransform, to: decInput)
                         decError = nil
                     } catch {
+                        decOutput = ""
                         decError = error.localizedDescription
                     }
                 }
@@ -267,10 +310,12 @@ struct SecurityToolsView: View {
             }
             HSplitView {
                 VStack(alignment: .leading) {
+                    flowMenu("Load left flow") { cmpLeft = comparison($0) }
                     Text("Left (基準)").font(.caption.bold())
                     TextEditor(text: $cmpLeft).font(.caption.monospaced()).border(.quaternary)
                 }
                 VStack(alignment: .leading) {
+                    flowMenu("Load right flow") { cmpRight = comparison($0) }
                     Text("Right (比較対象)").font(.caption.bold())
                     TextEditor(text: $cmpRight).font(.caption.monospaced()).border(.quaternary)
                 }
@@ -310,7 +355,8 @@ struct SecurityToolsView: View {
                                 Text(ep.methods.joined(separator: ","))
                                     .font(.caption.monospaced().bold())
                                     .frame(width: 90, alignment: .leading)
-                                Text(ep.normalizedPath).font(.body.monospaced())
+                                Button(ep.normalizedPath) { openFlow(ep.sampleFlowID) }
+                                    .buttonStyle(.link).font(.body.monospaced())
                                 Spacer()
                                 Text(ep.statusCodes.map(String.init).joined(separator: ","))
                                     .font(.caption.monospaced())
@@ -343,6 +389,12 @@ struct SecurityToolsView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 Spacer()
+                Button(model.localization.text("Load saved findings")) {
+                    Task {
+                        do { findings = try await model.runPassiveFlowAnalysis(restore: true) }
+                        catch { model.errorMessage = error.localizedDescription }
+                    }
+                }
                 Text("検出数: \(findings.count)").font(.caption).foregroundStyle(.secondary)
             }
             if findings.isEmpty {
@@ -358,7 +410,7 @@ struct SecurityToolsView: View {
                                 .foregroundStyle(severityColor(f.severity))
                             Text(f.title).font(.headline)
                             Spacer()
-                            Text("Flow: \(f.flowID)").font(.caption2.monospaced()).foregroundStyle(.secondary)
+                            Button("Flow: \(f.flowID)") { openFlow(f.flowID) }.buttonStyle(.link).font(.caption2.monospaced())
                         }
                         Text(f.detail).font(.caption)
                         Text(f.evidence).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)

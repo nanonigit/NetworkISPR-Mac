@@ -87,6 +87,13 @@ private extension SecurityPolicyEngine {
     }
 }
 
+public struct ReplayReceipt: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let timestamp: Date
+    public let method: String
+    public let status: Int?
+}
+
 public struct RepeaterHistoryEntry: Identifiable, Sendable, Equatable {
     public let id: String
     public let timestamp: Date

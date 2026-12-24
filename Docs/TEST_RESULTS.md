@@ -795,3 +795,15 @@ Lazywebの対応状況一覧検索（origami 10193）を参照し、既存の項
 - 実画面でRewriteの本文置換と201、Map LocalのJSONへの同時適用、Map Remoteで別ポートのHTTPサーバー到達と応答置換を確認。Slow 3Gで対象812 ms、対象外4.5 ms（各1回、性能保証値ではない）。Sequenceでパス別の6件、Structureで同一ホスト6件を確認後、Stop Proxyと試験用サーバー終了。
 - 重複を除きPhase3TrafficRulesTests 11件、VerificationStorageTests 2件、実通信3件（testTrafficOperationsOnLoopback、testScopedProxyFaultsAndRecoveryOnLoopback、testLocalHTTPHTTPSAndWebSocketFlowsSurviveProxyStop）が各合格。試験子プロセス終了後のwaitUntilExit停止は、クライアントの期限付き確認と後処理の二重待機除去で対処。最終のG07試験は約3.79秒、失敗0。設定変更のないG18とHTTPS/WSSの回帰結果は個別に再利用。
 - 実通信で要求ヘッダーと本文の編集、応答の編集、待機中の別パス完了、ルール解除、1秒後の自動再開、JSON条件一致・不一致と正規表現、URLパスとクエリの優先順、Local優先、Remoteのホップ付与・自己転送回避、1 KiBを1 KiB/sにした待機を確認。最大ホップは既存単体試験。実端末やパケット層の速度制御は対象外。
+
+### 2026-12-24 G08 分離版の受入
+
+- Verification専用ホーム、合成Testing設定、Mac内の127.0.0.1のみ。検証用プロキシで /demo/alpha と /demo/beta を取得し、SQLiteの2件を確認してプロキシを停止。以後は保存済みフローを使用。
+- Repeaterでbetaを選び /demo/edited に編集して再送。サーバー側3件目のGET、画面のHTTP 200、fixture /demo/edited、履歴1件を確認。再起動後にGET・200の時刻付き実行記録を参照。再送本文は再起動用に保存しない。
+- Decoderで「a &<」のURL、Base64、Hex、HTMLの往復を確認。SHA-256はshasumと一致。合成JWTのヘッダー・本文と署名未検証表示、不正JWTおよび不正URLのエラー表示、失敗時の旧出力消去を確認。
+- Comparerで2件を選択し、URL・長さ・本文の変更を追加3行、削除3行として識別。Site Mapは1ホスト2パス各1件で、alphaからHTTP Flowsの同じIDに遷移。
+- Passive Scannerは合成Cookieヘッダーを含む保存済みHTTPから根拠2件を表示。元サーバー到達数は診断前後とも3件。サーバー停止・検証版再起動後に保存結果2件を復元し、Flow IDリンクから元フロー参照。外部への通信を網羅的に監視したものではない。
+- Intruderは設定画面と既存の模擬試験による対象外拒否・件数上限・停止・ポリシー拒否を確認。実サーバーでの実行・結果履歴・RPS実測・緊急停止は未受入。G08全体は未検証のまま。
+- test-isolated.shでPhase4SecurityToolsTests 10件合格。追加のDB確認5件も合格（1件重複）。保存先分離2件を含む重複除外16件。暗号化DBの再読込・平文タイトル非残存・元フロー削除連動、アクセス拒否、全消去、SQLite保持の確認を含む。通常版のファイル群の指紋一致。
+- LazywebはOpsRamp（32849）とExpressVPNを検索。製品系列の根拠はNetworkPNTR-MacのDashboardView、DesignSystem、各パネルおよびevidence/wave-m-qa-20261223の日本語ライト2列・英語ダーク1列の保存画像。依頼添付は指示書のみ。PNTRの既存作業差分には触れず、画面実装・負荷試験は別承認待ち。
+- 設置済みHelperは開始時にプロセス未検出。終了時のlaunchd照会は登録あり、not running、runs=0。再起動・再登録・実XPC呼出しは行わず、稼働合格は判定していない。
