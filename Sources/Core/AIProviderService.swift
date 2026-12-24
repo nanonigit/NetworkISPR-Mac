@@ -237,7 +237,7 @@ private actor AIStreamResponse {
             guard field.isEmpty, !dataLines.isEmpty else { return true }
             let payload = dataLines.joined(separator: "\n")
             dataLines.removeAll(keepingCapacity: true)
-            chunk = try cloudText(payload)
+            chunk = try eventText(payload)
         }
         if !chunk.isEmpty {
             text.append(chunk)
@@ -250,9 +250,9 @@ private actor AIStreamResponse {
         .invalidResponse("Invalid or incomplete AI stream event.")
     }
 
-    private func cloudText(_ payload: String) throws -> String {
+    private func eventText(_ payload: String) throws -> String {
         typealias Object = [String: Any]
-        if (kind == .openAI || kind == .openAICompatible),
+        if (kind == .openAI || kind == .openAICompatible || kind.isLocal),
            payload.trimmingCharacters(in: .whitespaces) == "[DONE]" {
             done = true
             return ""
@@ -260,9 +260,10 @@ private actor AIStreamResponse {
         guard let event = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? Object,
               event["error"] == nil else { throw invalidEvent }
         switch kind {
-        case .openAI, .openAICompatible:
+        case .openAI, .openAICompatible, .lmStudio, .mlx, .llamaCpp:
             guard let choices = event["choices"] as? [Object] else { throw invalidEvent }
             guard let choice = choices.first else { return "" }
+            if kind.isLocal, choice["finish_reason"] as? String == "length" { throw AIProviderError.outputLimitReached }
             if let reason = choice["finish_reason"] as? String, reason != "stop" { throw invalidEvent }
             return (choice["delta"] as? Object)?["content"] as? String ?? ""
         case .anthropic:
@@ -335,7 +336,7 @@ public actor AIClient {
         }
 
         let safeUserPrompt = config.maskSensitiveBeforeSend ? SensitiveDataMasker.maskText(userPrompt) : userPrompt
-        let streamingTransport = (!config.kind.isLocal || (config.kind == .ollama && localEndpoint)) && onTextChunk != nil
+        let streamingTransport = (!config.kind.isLocal || localEndpoint) && onTextChunk != nil
             ? transport as? HTTPLineStreamingTransport : nil
         let request = try buildRequest(
             config: config,
@@ -479,9 +480,11 @@ public actor AIClient {
             return []
         }
         let res = try await transport.send(HTTPExecutionRequest(method: "GET", urlString: urlString))
-        guard (200..<300).contains(res.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: res.body) as? [String: Any] else {
-            return []
+        guard (200..<300).contains(res.statusCode) else {
+            throw AIProviderError.httpError(res.statusCode, "")
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: res.body) as? [String: Any] else {
+            throw AIProviderError.invalidResponse("Invalid local model list.")
         }
         if let models = json["models"] as? [[String: Any]] {
             return models.compactMap { $0["name"] as? String }.sorted()
@@ -489,7 +492,7 @@ public actor AIClient {
         if let data = json["data"] as? [[String: Any]] {
             return data.compactMap { $0["id"] as? String }.sorted()
         }
-        return []
+        throw AIProviderError.invalidResponse("Missing local model list.")
     }
 
     public func explainLocally(_ candidate: AnomalyCandidate, config: AIProviderConfig,

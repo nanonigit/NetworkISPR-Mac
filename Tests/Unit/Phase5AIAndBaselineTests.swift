@@ -610,6 +610,48 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertEqual(calls, 1)
     }
 
+    func testG11InvalidModelListIsNotSuccess() async throws {
+        let client = AIClient(transport: MockAITransport(responseBody: Data("{}".utf8)),
+                              secretStore: InMemorySecretStore(), securityPolicy: SecurityPolicyEngine(fileURL: nil))
+        for kind in [AIProviderKind.lmStudio, .mlx, .llamaCpp, .ollama] {
+            do {
+                _ = try await client.listLocalModels(config: .init(kind: kind))
+                XCTFail("Invalid response accepted as an empty list")
+            } catch AIProviderError.invalidResponse {}
+        }
+    }
+
+    @MainActor
+    func testG11LocalCompatibleStreams() async throws {
+        let first = #"data: {"choices":[{"delta":{"content":"F-1"}}]}"#
+        let end = #"data: {"choices":[{"delta":{"content":" 503"},"finish_reason":"stop"}]}"#
+        let limit = #"data: {"choices":[{"delta":{},"finish_reason":"length"}]}"#
+        for kind in [AIProviderKind.lmStudio, .mlx, .llamaCpp] {
+            for tail in [[end, "", "data: [DONE]", ""], [limit, ""], [], ["data: {bad", ""]] {
+                let transport = StreamingAITransport([first, ""] + tail)
+                let client = AIClient(transport: transport, secretStore: InMemorySecretStore(),
+                                      securityPolicy: SecurityPolicyEngine(fileURL: nil))
+                var chunks = [String]()
+                do {
+                    let result = try await client.complete(systemPrompt: "", userPrompt: "summary", config: .init(kind: kind)) {
+                        chunks.append($0)
+                    }
+                    XCTAssertEqual(tail.first, end)
+                    XCTAssertEqual(chunks, ["F-1", " 503"])
+                    XCTAssertEqual(result.text, chunks.joined())
+                } catch AIProviderError.outputLimitReached {
+                    XCTAssertEqual(tail.first, limit)
+                } catch AIProviderError.invalidResponse {
+                    XCTAssertTrue(tail.isEmpty || tail.first == "data: {bad")
+                }
+                XCTAssertEqual(chunks.first, "F-1")
+                let calls = await transport.requests
+                XCTAssertEqual(calls.count, 1)
+            }
+        }
+    }
+
+    @MainActor
     func testInstalledLocalCompatibleModel() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let kind = AIProviderKind(rawValue: env["NETWORKISPR_LOCAL_KIND"] ?? ""),
@@ -623,8 +665,11 @@ final class Phase5AIAndBaselineTests: XCTestCase {
                                       model: model, maxRetries: 0, localOutputTokenLimit: 128)
         let models = try await client.listLocalModels(config: config)
         XCTAssertTrue(models.contains(model))
+        var visible: [String] = []
         let answer = try await client.complete(systemPrompt: "Return only the supplied flow ID.",
-            userPrompt: "Synthetic request GET /status. Flow ID: F-726.", config: config)
+            userPrompt: "Synthetic request GET /status. Flow ID: F-726.", config: config) { visible.append($0) }
+        XCTAssertEqual(visible.joined(), answer.text)
+        XCTAssertGreaterThan(visible.count, 1)
         XCTAssertTrue(answer.text.contains("F-726"))
         let flows = [200, 503].enumerated().map { index, status in
             HTTPFlow(id: "F-\(800 + index)", method: "GET", scheme: "https",
@@ -642,9 +687,18 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertTrue(analysis.text.contains("503"))
         XCTAssertFalse(analysis.text.contains("DECOY"))
         XCTAssertFalse(analysis.text.contains("F-800"))
+        let task = Task {
+            try await client.complete(systemPrompt: "", userPrompt: "Count from one to fifty.", config: config) { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled stream completed")
+        } catch is CancellationError {}
         config.localOutputTokenLimit = 2
         do {
-            _ = try await client.complete(systemPrompt: "", userPrompt: "Count from one to fifty.", config: config)
+            _ = try await client.complete(systemPrompt: "", userPrompt: "Count from one to fifty.", config: config) { _ in }
             XCTFail("Truncated response accepted")
         } catch AIProviderError.outputLimitReached {}
     }

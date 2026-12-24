@@ -191,6 +191,7 @@ struct AIBaselineView: View {
                             }
                         }
                         .onChange(of: model.aiConfig.kind) { _, newKind in
+                            localModels = []
                             model.aiConfig.baseURL = newKind.defaultBaseURL
                             model.aiConfig.model = newKind.defaultModel
                         }
@@ -198,6 +199,7 @@ struct AIBaselineView: View {
                     }
                     HStack {
                         TextField("Base URL", text: $model.aiConfig.baseURL).textFieldStyle(.roundedBorder)
+                            .onChange(of: model.aiConfig.baseURL) { _, _ in localModels = [] }
                         if model.aiConfig.kind.isLocal {
                             Button("ローカルモデル検出") {
                                 Task { await detectLocalModels() }
@@ -298,12 +300,17 @@ struct AIBaselineView: View {
     }
 
     private func detectLocalModels() async {
+        let request = model.aiConfig
+        localModels = []
         do {
-            localModels = try await model.listLocalAIModels()
-            if let first = localModels.first {
+            let found = try await model.listLocalAIModels()
+            guard model.aiConfig == request else { return }
+            localModels = found
+            if let first = found.first, !found.contains(request.model) {
                 model.aiConfig.model = first
             }
         } catch {
+            guard model.aiConfig == request else { return }
             model.errorMessage = error.localizedDescription
         }
     }

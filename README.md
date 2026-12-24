@@ -32,6 +32,7 @@ The three use cases are IoT black-box investigation, AI-assisted development/sec
   G20 compares consecutive profiles for the same client. Follow a Flow ID to inspect evidence or request a local-only explanation. Synthetic Mac trials passed. Field accuracy remains unverified.
 - G12 • Select a saved device baseline and an interval after training. Generate Japanese or English Markdown and follow candidate Flow IDs. Optional local AI sees only IDs and change types. Save replaces the latest local plaintext JSON snapshot, subject to export policy.
 - Encrypted flow copies preserve replay receipts and saved findings. Masked HAR and cURL exports also cover session headers and quoted credentials. PCAP and separate report files remain outside database encryption.
+- The app and MCP use the encrypted flow database selected for the next launch. Streaming was verified with Ollama and llama.cpp. Live LM Studio and MLX checks are pending.
 - The development build streams AI report drafts from OpenAI, OpenAI-compatible endpoints, Anthropic and Gemini. Loopback HTTP tests verified incremental delivery with synthetic responses and cancellation on the OpenAI path. Live provider checks are pending.
 - Local AI reports are rejected when the provider signals an output length limit. The optional client token limit is unset by default.
 - AI analysis separates the question from observations and includes up to 20 Flow IDs with available HTTP statuses and a count of omitted flows. The sample excludes paths and bodies.
