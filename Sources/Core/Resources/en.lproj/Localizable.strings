@@ -571,3 +571,11 @@
 "Latency Jitter" = "Latency Jitter";
 "Drop (502)" = "Return HTTP 502";
 "RST / Kill Flow" = "Terminate flow";
+"Rule priority" = "Rule priority";
+"New path with query" = "New path with query";
+"Resume after timeout" = "Resume after timeout";
+"Add breakpoint" = "Add breakpoint";
+"Resume edited" = "Resume edited";
+"Resume unchanged" = "Resume unchanged";
+"Abort flow" = "Abort flow";
+"Check headers, status and UTF-8 body (256 KiB maximum preview)." = "Check headers, status and UTF-8 body (256 KiB maximum preview).";

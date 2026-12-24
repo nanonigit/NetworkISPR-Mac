@@ -571,3 +571,11 @@
 "Latency Jitter" = "遅延のゆらぎ";
 "Drop (502)" = "HTTP 502を返す";
 "RST / Kill Flow" = "フローを終了";
+"Rule priority" = "ルール優先順位";
+"New path with query" = "新しいパス（クエリ含む）";
+"Resume after timeout" = "自動再開までの時間";
+"Add breakpoint" = "Breakpoint条件を追加";
+"Resume edited" = "編集して再開";
+"Resume unchanged" = "変更せず再開";
+"Abort flow" = "通信を終了";
+"Check headers, status and UTF-8 body (256 KiB maximum preview)." = "ヘッダー、ステータス、UTF-8本文を確認してください（表示上限256 KiB）。";

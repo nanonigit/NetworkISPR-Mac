@@ -23,6 +23,8 @@ Phase0〜7を完成させ、MacBook Air M2/16GB・macOS14以降で使える個�
 - **Phase 1（Gateway/Capture 基盤）**: 読取専用の回線検出、4段階の設定案内、USB候補の明示選択、選択したUSB回線に結果を紐づけるIPv4 HTTPS試験（ダッシュボードの「ゲートウェイのみ」からも実行可）、classic PCAP読込・保存・ローテーション（32MiB / 256MiB上限）、特権ヘルパー実行ファイル・XPC/署名検証、日本語/英語/OS言語の即時切替。
 - **Phase 2（SQLite + mitmproxy + HAR/CA）**: スレッドセーフなSQLiteフロー保存（WAL・検索・保持期限・容量上限）、既定機密マスク付きHAR 1.2入出力、専用CA証明書の検査/書き出し、`mitmdump` ブリッジ＆**HTTP Flows**画面（`mitmproxy 12.3.1` でのローカルHTTP・Rewrite・CA自動生成を実疎通確認済み）。
 - **Phase 3（トラフィック操作）**: **Sequence / Structure** 階層ツリー切替、優先順位付き **Rewrite**、**Map Local**、**Map Remote**（自己ループ・最大ホップ防止付き）、**Breakpoints**、**Throttling** プリセット（**Traffic Rules**画面）。
+  - 「通信操作ルール」→「Breakpoints」で要求・応答・両方を選びます。ヘッダー、UTF-8本文（受信時256 KiBまで）、応答ステータスを編集して再開でき、無変更の再開と中止にも対応します。ルール解除時と時間切れ（初期値60秒）は編集中の変更を破棄して再開します。
+  - Map LocalをMap Remoteより優先し、Rewriteを優先順位の数値が小さい順に適用してから停止します。帯域制御はHostとPathで限定でき、両方空欄なら全通信が対象です。本文のサイズと設定速度からメッセージ単位で待ち時間を計算します。
 - **Phase 4（セキュリティ検証ツール）**: **Repeater**（履歴付き）、**Intruder**（承認Host限定・件数/RPS上限・緊急停止）、**Decoder**（URL/Base64/Hex/HTML/SHA-256/JWT）、**Comparer**（行差分）、**Site Map**、**Passive Scanner**（根拠Flow ID付き）。
 - **Phase 5 & G20（AI・機器ベースライン）**: Cloud 4系統（OpenAI/Anthropic/Gemini/互換）＋Local 4系統（Ollama/LM Studio/MLX/llama.cpp）、Keychain APIキー保存、Cloud送信承認ゲート・機密マスク（マスク付きのAI送信ではパッシブ診断の生の証拠を含めず、根拠IDを保持）、機器別正常通信ベースライン学習（学習不足の明示・無断更新禁止）＆異常候補検出、根拠ID付き日英レポート（**AI & Baseline**画面）。 再学習しても以前の基準を保持します。機器ごとの正常通信は指定時間（既定30分）の直近データから学習し、その後の通信だけを比較します。頻度の増加は根拠となる通信ID付きの候補として報告します。アプリとMCPはDBで対象機器を絞ってから500件の上限を適用し、全件を学習・評価できない場合は明示します。保存済み通信の比較前に共通の通信解析ポリシーを確認し、本文を開かずにメタデータとバイト数を使います。
 - 開発版ではOpenAI、OpenAI互換、Anthropic、Geminiの回答を生成中から表示します。Mac内のHTTP試験で4系統の逐次受信とOpenAI形式の中断を確認しました。実サービス接続は未検証です。

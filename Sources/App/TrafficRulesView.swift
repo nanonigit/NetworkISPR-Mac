@@ -1,9 +1,21 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import NetworkISPRCore
 
 struct TrafficRulesView: View {
     @Bindable var model: AppModel
     @State private var selectedSection: RulesSection = .rewrite
+
+    @State private var pending: [PausedMessage] = []
+    @State private var timeoutSeconds = 60
+    @State private var remoteScheme = "https"
+    @State private var remotePath = ""
+    @State private var rewritePathTarget = ""
+    @State private var regex = false
+    @State private var jsonKey = ""
+    @State private var jsonValue = ""
+    @State private var priority = 100
+    @State private var statusOverride = ""
 
     // Rewrite form
     @State private var rewriteName = ""
@@ -109,25 +121,47 @@ struct TrafficRulesView: View {
                         TextField("設定ヘッダー値", text: $rewriteHeaderValue)
                     }
                     HStack {
+                        TextField(model.localization.text("New path with query"), text: $rewritePathTarget)
+                        TextField("Status", text: $statusOverride).frame(width: 80)
+                        LabeledContent(model.localization.text("Rule priority")) {
+                            TextField("", value: $priority, format: .number).frame(width: 70)
+                        }
+                    }
+                    HStack {
+                        TextField("JSON key", text: $jsonKey)
+                        TextField("JSON value", text: $jsonValue)
+                        Toggle("Regex", isOn: $regex)
+                    }
+                    HStack {
                         TextField("ボディ置換前 (任意)", text: $rewriteBodyFind)
                         TextField("ボディ置換後", text: $rewriteBodyReplace)
                         Button("追加") {
                             let headers = rewriteHeaderName.isEmpty ? [] : [HTTPHeader(name: rewriteHeaderName, value: rewriteHeaderValue)]
-                            let rule = RewriteRule(
+                            var rule = RewriteRule(
                                 name: rewriteName.isEmpty ? "Rewrite \(model.trafficRules.rewriteRules.count + 1)" : rewriteName,
-                                phase: rewritePhase,
+                                priority: priority, phase: rewritePhase,
                                 matcher: TrafficRuleMatcher(hostContains: rewriteHost, pathContains: rewritePath),
                                 setHeaders: headers,
                                 bodyFind: rewriteBodyFind.isEmpty ? nil : rewriteBodyFind,
                                 bodyReplace: rewriteBodyFind.isEmpty ? nil : rewriteBodyReplace
                             )
+                            rule.bodyRegex = regex
+                            rule.pathReplacement = rewritePathTarget.isEmpty ? nil : rewritePathTarget
+                            rule.jsonKey = jsonKey.isEmpty ? nil : jsonKey
+                            rule.jsonValue = jsonKey.isEmpty ? nil : jsonValue
+                            rule.statusCodeOverride = Int(statusOverride)
                             model.trafficRules.rewriteRules.append(rule)
+                            regex = false; jsonKey = ""; jsonValue = ""; priority = 100
+                            statusOverride = ""; rewritePathTarget = ""
                             model.saveTrafficRules()
                             rewriteName = ""; rewriteHost = ""; rewritePath = ""
                             rewriteHeaderName = ""; rewriteHeaderValue = ""
                             rewriteBodyFind = ""; rewriteBodyReplace = ""
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled((!statusOverride.isEmpty && !(100...599).contains(Int(statusOverride) ?? 0))
+                                  || (!rewritePathTarget.isEmpty && !rewritePathTarget.hasPrefix("/"))
+                                  || (regex && (try? NSRegularExpression(pattern: rewriteBodyFind)) == nil))
                     }
                 }
                 .padding(8)
@@ -176,7 +210,9 @@ struct TrafficRulesView: View {
                                 name: mapLocalName.isEmpty ? "MapLocal \(model.trafficRules.mapLocalRules.count + 1)" : mapLocalName,
                                 matcher: TrafficRuleMatcher(hostContains: mapLocalHost, pathContains: mapLocalPath),
                                 localFilePath: mapLocalFile,
-                                statusCode: mapLocalStatus
+                                statusCode: mapLocalStatus,
+                                contentType: UTType(filenameExtension: URL(fileURLWithPath: mapLocalFile).pathExtension)?
+                                    .preferredMIMEType ?? "application/octet-stream"
                             )
                             model.trafficRules.mapLocalRules.append(rule)
                             model.saveTrafficRules()
@@ -221,18 +257,24 @@ struct TrafficRulesView: View {
                 HStack {
                     TextField("ルール名", text: $mapRemoteName)
                     TextField("元Host含む", text: $mapRemoteHost)
+                    TextField("Path", text: $remotePath)
+                    Picker("Scheme", selection: $remoteScheme) {
+                        Text("https").tag("https")
+                        Text("http").tag("http")
+                    }.labelsHidden().frame(width: 90)
                     TextField("転送先Host", text: $mapRemoteDestHost)
                     TextField("Port", value: $mapRemoteDestPort, format: .number).frame(width: 72)
                     Button("追加") {
                         let rule = MapRemoteRule(
                             name: mapRemoteName.isEmpty ? "MapRemote \(model.trafficRules.mapRemoteRules.count + 1)" : mapRemoteName,
-                            matcher: TrafficRuleMatcher(hostContains: mapRemoteHost),
+                            matcher: TrafficRuleMatcher(hostContains: mapRemoteHost, pathContains: remotePath),
+                            destinationScheme: remoteScheme,
                             destinationHost: mapRemoteDestHost,
                             destinationPort: mapRemoteDestPort
                         )
                         model.trafficRules.mapRemoteRules.append(rule)
                         model.saveTrafficRules()
-                        mapRemoteName = ""; mapRemoteHost = ""; mapRemoteDestHost = ""
+                        mapRemoteName = ""; mapRemoteHost = ""; mapRemoteDestHost = ""; remotePath = ""
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(mapRemoteDestHost.isEmpty)
@@ -268,7 +310,12 @@ struct TrafficRulesView: View {
 
     private var breakpointsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            GroupBox("Breakpoint条件を追加") {
+            ForEach(pending) { message in
+                BreakpointEditor(model: model, message: message)
+            }
+            Stepper("\(model.localization.text("Resume after timeout")): \(timeoutSeconds) s",
+                    value: $timeoutSeconds, in: 1...Int.max)
+            GroupBox(model.localization.text("Add breakpoint")) {
                 HStack {
                     TextField("ルール名", text: $bpName)
                     TextField("Host含む", text: $bpHost)
@@ -279,11 +326,12 @@ struct TrafficRulesView: View {
                         Text("Both").tag(RulePhase.both)
                     }.frame(width: 140)
                     Button("追加") {
-                        let rule = BreakpointRule(
+                        var rule = BreakpointRule(
                             name: bpName.isEmpty ? "Breakpoint \(model.trafficRules.breakpointRules.count + 1)" : bpName,
                             phase: bpPhase,
                             matcher: TrafficRuleMatcher(hostContains: bpHost, pathContains: bpPath)
                         )
+                        rule.timeoutSeconds = timeoutSeconds
                         model.trafficRules.breakpointRules.append(rule)
                         model.saveTrafficRules()
                         bpName = ""; bpHost = ""; bpPath = ""
@@ -317,15 +365,35 @@ struct TrafficRulesView: View {
                 }
             }
         }
+        .task {
+            while !Task.isCancelled {
+                pending = await model.pendingBreakpoints()
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { break }
+            }
+        }
+    }
+
+    private func throttleFilter(_ key: WritableKeyPath<TrafficRuleMatcher, String>) -> Binding<String> {
+        Binding(get: { model.trafficRules.throttle.matcher?[keyPath: key] ?? "" }, set: { value in
+            var matcher = model.trafficRules.throttle.matcher ?? TrafficRuleMatcher()
+            matcher[keyPath: key] = value
+            model.trafficRules.throttle.matcher = matcher
+        })
     }
 
     private var throttleSection: some View {
         GroupBox("帯域・遅延シミュレーション（Throttling）") {
             VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    TextField("Host", text: throttleFilter(\.hostContains))
+                    TextField("Path", text: throttleFilter(\.pathContains))
+                }
                 Picker("プリセット", selection: Binding(
                     get: { model.trafficRules.throttle.preset },
                     set: { preset in
-                        model.trafficRules.throttle = ThrottleProfile.forPreset(preset)
+                        var profile = ThrottleProfile.forPreset(preset)
+                        profile.matcher = model.trafficRules.throttle.matcher
+                        model.trafficRules.throttle = profile
                         model.saveTrafficRules()
                     }
                 )) {
@@ -430,6 +498,61 @@ struct TrafficRulesView: View {
                     }
                 }.padding(6)
             }
+        }
+    }
+}
+
+private struct BreakpointEditor: View {
+    let model: AppModel
+    let message: PausedMessage
+    @State private var headers: String
+    @State private var bodyText: String
+    @State private var status: String
+
+    init(model: AppModel, message: PausedMessage) {
+        self.model = model
+        self.message = message
+        _headers = State(initialValue: message.headers.map { "\($0.name): \($0.value)" }.joined(separator: "\n"))
+        _bodyText = State(initialValue: message.body.flatMap { String(data: $0, encoding: .utf8) } ?? "")
+        _status = State(initialValue: message.status.map(String.init) ?? "")
+    }
+
+    private var edits: BreakpointAction? {
+        guard let original = message.body, String(data: original, encoding: .utf8) != nil else { return nil }
+        var parsed: [HTTPHeader] = []
+        for line in headers.split(whereSeparator: \.isNewline) {
+            guard let colon = line.firstIndex(of: ":"), colon != line.startIndex else { return nil }
+            parsed.append(HTTPHeader(name: String(line[..<colon]),
+                                     value: line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)))
+        }
+        if message.status != nil && !(100...599).contains(Int(status) ?? 0) { return nil }
+        return .resumeEdited(headers: parsed, body: Data(bodyText.utf8), statusCode: Int(status))
+    }
+
+    private func send(_ action: BreakpointAction) {
+        Task { await model.resolveBreakpoint(message.id, action: action) }
+    }
+
+    var body: some View {
+        GroupBox("\(message.phase.rawValue) • \(message.target)") {
+            VStack(alignment: .leading) {
+                if message.status != nil {
+                    TextField("Status", text: $status).frame(width: 100)
+                }
+                Text("Headers")
+                TextEditor(text: $headers).frame(height: 92)
+                Text("Body (UTF-8)")
+                TextEditor(text: $bodyText).frame(height: 92)
+                if edits == nil {
+                    Text(model.localization.text("Check headers, status and UTF-8 body (256 KiB maximum preview)."))
+                }
+                HStack {
+                    Button(model.localization.text("Resume edited")) { if let edits { send(edits) } }
+                        .disabled(edits == nil)
+                    Button(model.localization.text("Resume unchanged")) { send(.resumeOriginal) }
+                    Button(model.localization.text("Abort flow"), role: .destructive) { send(.abort) }
+                }
+            }.font(.system(.body, design: .monospaced))
         }
     }
 }

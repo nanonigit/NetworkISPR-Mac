@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- |
 | B1 | Phase 1 (済分整理) | Discovery / PCAP / Helper IPC / JP-EN基盤 | 単体テストGREEN・アプリ起動・PCAP読込保存（実署名/実APは `BLK-01/02` へ分離） | 基盤完了（実機待ち分離済） |
 | B2 | Phase 2 + G14基盤 | **SQLite永続化 + mitmproxy統合**（HTTP/HTTPS・HTTP/2・WebSocket、CA管理、Flow保存・HAR入出力） | ローカルテストサーバー/許可クライアント経由のHTTP/HTTPS/WS取得・Flow保存・HAR出力・復号制約表示 | コア・UI・単体テスト＋`mitmdump`ローカルHTTP/Rewrite/CA生成実疎通済み（HTTPS/WS実端末は `BLK-04`） |
-| B3 | Phase 3 | **トラフィック操作一式**（Structure/Sequence、Breakpoints、Rewrite、Map Local/Remote、Throttling） | 条件適用・中断/編集・ループ防止・遅延の基本動作テストGREEN | コア・UI・単体テスト＋`mitmdump`実Rewrite疎通済み |
+| B3 | Phase 3 | **トラフィック操作一式**（Structure/Sequence、Breakpoints、Rewrite、Map Local/Remote、Throttling） | 条件適用・中断/編集・ループ防止・遅延の基本動作テストGREEN | G07は分離版UI・実mitmdumpで受入済み（TEST_RESULTS） |
 | B4 | Phase 4 | **検証ツール一式**（Repeater、Decoder、Comparer、Site Map、Intruder、Passive Scanner） | 履歴・変換・比較・レート上限/緊急停止・根拠付きPassive検出の基本テストGREEN | コア・UI・単体テスト実装済み |
 | B5 | Phase 5 + G20 | **AIプロバイダ + 正常通信学習/異常候補 + レポート**（Cloud 4系統 + Local 4系統、Keychain/送信承認/マスキング、機器別ベースラインと差分、根拠ID付き日英レポート） | モック/実接続の基本疎通、送信承認ゲート、基準作成と差分検出、根拠ID付き出力 | コア・UI・単体テスト実装済み |
 | B6 | Phase 6 | **MCP Server/Client + AI Agent**（stdio/外部連携、注入対策の出力分離［要約とマスク済み生ボディ分離］、Read-Only/Active境界＋人間承認、セッション×Flow ID監査ログ） | stdio相互接続、出力分離・権限拒否・承認フロー・監査ログ記録のテストGREEN | コア・UI・単体テスト実装済み |
@@ -29,7 +29,7 @@
 | 0 | 公式仕様調査、USB/AP/NAT/pf/特権・署名・libpcap/mitmproxyの技術検証 | 実現方式と制約、実機で確認済み／未確認の証拠が揃う | 調査開始 |
 | 1 | SwiftUI、Setup Wizard、動的Discovery、Gateway/Capture、PCAP、安全停止 | 実機の疎通・取得・保存・停止後共有と障害復旧 | 基盤を実装中・実機ゲート未達 |
 | 2 | mitmproxy、透過HTTP/HTTPS、CA、WebSocket、Flow/HAR | 許可端末の実通信解析・保存・復号不能時の表示 | 未着手 |
-| 3 | Structure/Sequence、Breakpoints、Rewrite、Map、Throttle | 条件適用・中断・編集・優先順位・ループ防止・帯域/遅延試験 | 未着手 |
+| 3 | Structure/Sequence、Breakpoints、Rewrite、Map、Throttle | 条件適用・中断・編集・優先順位・ループ防止・帯域/遅延試験 | G07のローカル受入合格 |
 | 4 | Repeater、Decoder、Comparer、Site Map、Intruder、Passive Scanner | 履歴・変換・比較・レート制限・停止・検出根拠 | 未着手 |
 | 5 | Cloud/Local AI、Assistant、Traffic Analysis、機器別の正常通信学習・異常候補検出、Reports | 各Provider接続、送信承認、基準プロファイルと差分、根拠付き出力・誤検知/見逃し評価 | 未着手 |
 | 6 | MCP Server/Client、Tool Permissions、Audit、Agent | クライアント相互接続、外部ツール分離、操作承認、注入対策 | 未着手 |

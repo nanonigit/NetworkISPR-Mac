@@ -241,6 +241,23 @@ public enum MitmproxyEventParser {
     }
 }
 
+public struct PausedMessage: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let phase: RulePhase
+    public let target: String
+    public let headers: [HTTPHeader]
+    public let body: Data?
+    public let status: Int?
+}
+
+private struct BreakpointReply: Encodable {
+    let id: String
+    let action: String
+    var headers: [HTTPHeader]?
+    var body: Data?
+    var status: Int?
+}
+
 public enum MitmproxyAddonScript {
     public static let source = #"""
 import asyncio
@@ -248,6 +265,8 @@ import base64
 import json
 import os
 import random
+import re
+import uuid
 import sys
 import time
 from mitmproxy import http, tls
@@ -276,6 +295,104 @@ class NetworkISPRBridge:
         self._rules_path = os.path.join(os.path.dirname(__file__), "rules.json")
         self._rules_mtime = 0.0
         self._rules = {}
+        self._pending = {}
+        self._buffer = bytearray()
+        self._reading = False
+
+    def _read_actions(self):
+        chunk = os.read(0, 65536)
+        if not chunk:
+            asyncio.get_running_loop().remove_reader(0)
+            for future in self._pending.values():
+                if not future.done():
+                    future.set_result({"action": "abort"})
+            return
+        self._buffer.extend(chunk)
+        while b"\n" in self._buffer:
+            line, _, self._buffer = self._buffer.partition(b"\n")
+            command = json.loads(line)
+            future = self._pending.get(command["id"])
+            if future and not future.done():
+                future.set_result(command)
+
+    async def _pause(self, flow, phase):
+        def matching():
+            return next((r for r in self._load_rules().get("breakpointRules", [])
+                         if r.get("enabled") and r.get("phase") in (phase, "both")
+                         and self._matches(r["matcher"], flow)), None)
+        rule = matching()
+        if not rule:
+            return True
+        loop = asyncio.get_running_loop()
+        if not self._reading:
+            loop.add_reader(0, self._read_actions)
+            self._reading = True
+        msg = getattr(flow, phase)
+        key = str(uuid.uuid4())
+        future = self._pending[key] = loop.create_future()
+        try:
+            body = msg.get_content(strict=False) or b""
+            _emit({"type": "breakpoint", "id": key, "phase": phase,
+                   "target": flow.request.method + " " + flow.request.pretty_url,
+                   "headers": _headers(msg.headers), "status": getattr(msg, "status_code", None),
+                   "body": _b64(body) if len(body) <= MAX_BODY_BYTES else None})
+            deadline = loop.time() + max(1, rule.get("timeoutSeconds") or 60)
+            while not future.done():
+                if matching() != rule or loop.time() >= deadline:
+                    return True
+                await asyncio.wait([future], timeout=0.05)
+            command = future.result()
+            if command["action"] == "abort":
+                flow.kill()
+                return False
+            if command["action"] == "edit" and matching() == rule:
+                msg.headers = http.Headers([(h["name"].encode("ascii"), h["value"].encode("utf8"))
+                                            for h in command["headers"]])
+                msg.content = base64.b64decode(command["body"])
+                if phase == "response" and command.get("status"):
+                    msg.status_code = command["status"]
+            return True
+        except (ValueError, TypeError):
+            flow.kill()
+            return False
+        finally:
+            self._pending.pop(key, None)
+            _emit({"type": "breakpoint_end", "id": key})
+
+    def _rewrite(self, rules, flow, phase):
+        msg = getattr(flow, phase)
+        for rule in sorted(rules.get("rewriteRules", []), key=lambda r: r.get("priority", 100)):
+            if not rule.get("enabled") or rule.get("phase") not in (phase, "both"):
+                continue
+            if not self._matches(rule.get("matcher", {}), flow):
+                continue
+            try:
+                if rule.get("jsonKey"):
+                    obj = json.loads(msg.content)
+                    key = rule["jsonKey"]
+                    if not isinstance(obj, dict) or key not in obj:
+                        continue
+                    value = obj[key] if isinstance(obj[key], str) else json.dumps(obj[key])
+                    if value != rule.get("jsonValue"):
+                        continue
+                find = rule.get("bodyFind")
+                if find and rule.get("bodyReplace") is not None and msg.raw_content:
+                    text = msg.content.decode("utf8")
+                    replacement = rule["bodyReplace"]
+                    edited = (re.sub(find, lambda _: replacement, text) if rule.get("bodyRegex")
+                              else text.replace(find, replacement))
+                    if edited != text:
+                        msg.content = edited.encode("utf8")
+            except (ValueError, TypeError, re.error):
+                continue
+            for name in rule.get("removeHeaderNames", []):
+                msg.headers.pop(name, None)
+            for h in rule.get("setHeaders", []):
+                msg.headers[h["name"]] = h["value"]
+            if phase == "response" and rule.get("statusCodeOverride"):
+                msg.status_code = int(rule["statusCodeOverride"])
+            if phase == "request" and (rule.get("pathReplacement") or "").startswith("/"):
+                msg.path = rule["pathReplacement"]
 
     def _load_rules(self) -> dict:
         try:
@@ -304,16 +421,20 @@ class NetworkISPRBridge:
             return False
         return True
 
-    def _apply_throttle(self, rules: dict, byte_count: int, is_request: bool) -> None:
+    async def _apply_throttle(self, flow, rules: dict, byte_count: int, is_request: bool) -> None:
         th = rules.get("throttle") or {}
-        if not th.get("enabled"):
+        if not th.get("enabled") or not self._matches(th.get("matcher") or {}, flow):
             return
         delay = float(th.get("latencyMs") or 0) / 1000.0
         kbps = int(th.get("upstreamKBps") or 0) if is_request else int(th.get("downstreamKBps") or 0)
         if kbps > 0 and byte_count > 0:
             delay += float(byte_count) / (float(kbps) * 1024.0)
         if delay > 0:
-            time.sleep(min(delay, 10.0))
+            deadline = time.monotonic() + delay
+            while (remaining := deadline - time.monotonic()) > 0:
+                await asyncio.sleep(min(remaining, 0.05))
+                if self._load_rules().get("throttle") != th:
+                    break
 
     async def request(self, flow: http.HTTPFlow) -> None:
         rules = self._load_rules()
@@ -359,14 +480,17 @@ class NetworkISPRBridge:
                         body,
                         {"Content-Type": r.get("contentType") or "application/json"},
                     )
-                    return
+                    break
 
         # 2. Map Remote (with loop prevention)
         for r in sorted(rules.get("mapRemoteRules") or [], key=lambda x: x.get("priority", 60)):
-            if not r.get("enabled"):
+            if flow.response is not None or not r.get("enabled"):
                 continue
             if self._matches(r.get("matcher") or {}, flow):
-                hops = int(flow.request.headers.get(MAP_HOP_HEADER, "0") or "0")
+                try:
+                    hops = max(0, int(flow.request.headers.get(MAP_HOP_HEADER, "0")))
+                except ValueError:
+                    hops = MAX_MAP_HOPS
                 dest_scheme = (r.get("destinationScheme") or "https").lower()
                 dest_host = r.get("destinationHost") or flow.request.host
                 dest_port = int(r.get("destinationPort") or 443)
@@ -386,48 +510,16 @@ class NetworkISPRBridge:
                     flow.request.headers[MAP_HOP_HEADER] = str(hops + 1)
                 break
 
-        # 3. Request Rewrite
-        for r in sorted(rules.get("rewriteRules") or [], key=lambda x: x.get("priority", 100)):
-            if not r.get("enabled") or r.get("phase") not in ("request", "both"):
-                continue
-            if self._matches(r.get("matcher") or {}, flow):
-                for name in (r.get("removeHeaderNames") or []):
-                    flow.request.headers.pop(name, None)
-                for h in (r.get("setHeaders") or []):
-                    flow.request.headers[h["name"]] = h["value"]
-                find_s = r.get("bodyFind")
-                repl_s = r.get("bodyReplace")
-                if find_s and repl_s is not None and flow.request.raw_content:
-                    try:
-                        txt = flow.request.raw_content.decode("utf-8")
-                        flow.request.set_text(txt.replace(find_s, repl_s))
-                    except Exception:
-                        pass
+        self._rewrite(rules, flow, "request")
+        if await self._pause(flow, "request"):
+            await self._apply_throttle(flow, self._load_rules(), len(flow.request.raw_content or b""), True)
 
-        self._apply_throttle(rules, len(flow.request.raw_content or b""), is_request=True)
-
-    def response(self, flow: http.HTTPFlow) -> None:
-        rules = self._load_rules()
+    async def response(self, flow: http.HTTPFlow) -> None:
         if flow.response:
-            for r in sorted(rules.get("rewriteRules") or [], key=lambda x: x.get("priority", 100)):
-                if not r.get("enabled") or r.get("phase") not in ("response", "both"):
-                    continue
-                if self._matches(r.get("matcher") or {}, flow):
-                    for name in (r.get("removeHeaderNames") or []):
-                        flow.response.headers.pop(name, None)
-                    for h in (r.get("setHeaders") or []):
-                        flow.response.headers[h["name"]] = h["value"]
-                    if r.get("statusCodeOverride"):
-                        flow.response.status_code = int(r["statusCodeOverride"])
-                    find_s = r.get("bodyFind")
-                    repl_s = r.get("bodyReplace")
-                    if find_s and repl_s is not None and flow.response.raw_content:
-                        try:
-                            txt = flow.response.raw_content.decode("utf-8")
-                            flow.response.set_text(txt.replace(find_s, repl_s))
-                        except Exception:
-                            pass
-            self._apply_throttle(rules, len(flow.response.raw_content or b""), is_request=False)
+            self._rewrite(self._load_rules(), flow, "response")
+            if not await self._pause(flow, "response"):
+                return
+            await self._apply_throttle(flow, self._load_rules(), len(flow.response.raw_content or b""), False)
 
         req = flow.request
         res = flow.response
@@ -504,6 +596,43 @@ public actor MitmproxyService {
     private let database: FlowDatabase
     private let securityPolicy: SecurityPolicyEngine
     private var process: Process?
+    private var commands: FileHandle?
+    public private(set) var pausedMessages: [PausedMessage] = []
+
+    public func resolve(_ id: String, action: BreakpointAction) async throws {
+        guard await securityPolicy.runningDenial(for: [.trafficAnalysis]) == nil,
+              let message = pausedMessages.first(where: { $0.id == id }), let commands else {
+            throw URLError(.cancelled)
+        }
+        let reply: BreakpointReply
+        switch action {
+        case .resumeOriginal: reply = BreakpointReply(id: id, action: "continue")
+        case .abort: reply = BreakpointReply(id: id, action: "abort")
+        case let .resumeEdited(headers, body, status):
+            guard message.body != nil, status.map({ (100...599).contains($0) }) ?? true,
+                  headers.allSatisfy({ !$0.name.isEmpty && !$0.name.contains(":") &&
+                      !$0.name.contains(where: { $0.isWhitespace || $0.isNewline }) &&
+                      !$0.value.contains(where: { $0.isNewline }) }) else { throw URLError(.badURL) }
+            reply = BreakpointReply(id: id, action: "edit", headers: headers, body: body, status: status)
+        }
+        try commands.write(contentsOf: JSONEncoder().encode(reply) + Data([10]))
+        pausedMessages.removeAll { $0.id == id }
+    }
+
+    private func receive(_ line: String, session: UUID) async {
+        guard runningRequest == session else { return }
+        if line.hasPrefix("{\"type\": \"breakpoint") {
+            let data = Data(line.utf8)
+            if let paused = try? JSONDecoder().decode(PausedMessage.self, from: data) {
+                pausedMessages.append(paused)
+            } else if let event = try? JSONDecoder().decode([String: String].self, from: data) {
+                pausedMessages.removeAll { $0.id == event["id"] }
+            }
+        } else {
+            await ingestLine(line)
+        }
+    }
+
     private var runningRequest: UUID?
     private var startRequest: UUID?
     private var isStopping = false
@@ -601,6 +730,8 @@ public actor MitmproxyService {
         proc.arguments = args
 
         let stdoutPipe = Pipe()
+        let input = Pipe()
+        proc.standardInput = input
         proc.standardOutput = stdoutPipe
         proc.standardError = FileHandle.nullDevice
         proc.terminationHandler = { [weak self] child in
@@ -615,6 +746,7 @@ public actor MitmproxyService {
             throw MitmproxyError.launchFailed(error.localizedDescription)
         }
 
+        commands = input.fileHandleForWriting
         self.process = proc
         self.runningRequest = request
         self.currentConfig = config
@@ -639,12 +771,12 @@ public actor MitmproxyService {
                     let lineData = buffer.subdata(in: buffer.startIndex..<newlineIndex)
                     buffer.removeSubrange(buffer.startIndex...newlineIndex)
                     if let line = String(data: lineData, encoding: .utf8) {
-                        await self?.ingestLine(line)
+                        await self?.receive(line, session: request)
                     }
                 }
             }
             if !buffer.isEmpty, let line = String(data: buffer, encoding: .utf8) {
-                await self?.ingestLine(line)
+                await self?.receive(line, session: request)
             }
         }
     }
@@ -691,6 +823,8 @@ public actor MitmproxyService {
     private func recordUnexpectedExit(request: UUID, status: Int32) {
         guard runningRequest == request, !isStopping else { return }
         runningRequest = nil
+        pausedMessages.removeAll()
+        commands = nil
         process = nil
         policyMonitorTask?.cancel()
         policyMonitorTask = nil
@@ -700,6 +834,8 @@ public actor MitmproxyService {
     public func stop() async {
         startRequest = nil
         runningRequest = nil
+        pausedMessages.removeAll()
+        commands = nil
         guard !isStopping else { return }
         isStopping = true
         defer { isStopping = false }

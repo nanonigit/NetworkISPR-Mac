@@ -28,6 +28,7 @@
 | TD-09 | G05, G06 | PCAP（B1）↔ HTTP Flows（B2）の 5-tuple＋UTC時刻による相互リンク | 完了 | `TrafficCorrelator`＋HTTP Flows概要タブから該当Packetへのワンクリックジャンプを実装・テスト済み |
 | TD-10 | G05, G16 | PCAP 256MiB上限の「停止／リングバッファ上書き」モード切替 | 完了 | `PCAPStorageLimitMode`（`stopAtLimit` / `ringBufferOverwrite`）を `CaptureEngine`・Dashboard UIへ実装・テスト済み |
 | TD-11 | G10, G11, G12 | ローカルLLMの長時間応答・推論上限・解析レポートの計測 | 中 | 実Ollamaでシステム指示付きの日英レポートを逐次受信。英語は最初の文字が約1.1〜2.1秒、完了が約63〜92秒。日本語は約2.5秒と約237秒。実Ollamaで上限到達と生成中のキャンセルを確認。単独llama.cppで標準Qwen3は128トークン上限、512では45秒タイムアウト。長時間処理の停止、思考オフ指定時にも説明が続く場合の評価が残る |
+| TD-12 | G07 | 大容量・バイナリ本文の編集、ストリーム単位の帯域制御 | 低 | 現行は受信時256 KiB以内のUTF-8本文を編集可能。その他は無変更で再開または中止。速度はバッファ済み本文のサイズに応じた待機で再現。 |
 
 ## 3. Security Exit Criteria（B8を閉じる前に必須）
 

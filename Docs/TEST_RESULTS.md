@@ -787,3 +787,11 @@ Lazywebの対応状況一覧検索（origami 10193）を参照し、既存の項
 - GOAL G18の対応範囲表・対応プロトコル実験・未対応と暗号化制約の明示に照合。REQUIREMENTS、ARCHITECTUREに直接注入の独立した必須条件はなく、MASTER_PROMPT §8.5の層の区別とIMPLEMENTATION_PLAN B7に従う。実QUIC v1/v2（8753350）とプロキシ（770b032）は上記証拠を再利用。実パケット損失・RST送出・強制フォールバックは合格対象に含めない（TD-05、TD-07）。
 - Verification専用ホーム、プロキシ起動なし。Mac実画面でキーボード入力した g18.invalid、/synthetic、100% を保存。Latency Jitter有効時のrules.jsonと照合し、即時全解除でenabled=false、None、0%、対象空、解除ボタン無効を確認。自動操作で表示値だけを代入した試行は保存値と一致せず証拠から除外。
 - Lazyweb検索（CommandBar 250494）は直接該当せず既存配置を維持。日英切替に操作欄を接続。再ビルド後に日英それぞれで起動し、解除状態・4選択肢・保存操作の表記、HTTP/3復号不可、UDP損失とUDP/443遮断非対応を確認。保存用のモード値は変更なし。LocalizationTests新規1件と分離確認2件合格。通常版データのSHA-256集計一致。ヘルパーPID不変。
+
+### 2026-12-22 G07 通信操作の受入
+
+- 分離版の専用ホームと合成Testing設定、127.0.0.1の動的ポートのみ。通常版の保存ファイル群のSHA-256集計は前後一致。既存の8080利用プロセス、ヘルパー、OS設定は変更なし。画面検索（Lazyweb reader 137）は該当例がなく、既存の通信操作ルール画面に統合。
+- 英語設定のMac検証版でStart Proxy、Bothの条件を登録。要求本文を変更し、応答の編集画面に送信先のエコーが出た。応答本文と200を変更して再開し、curlで変更本文と202を受信。別要求はAbortでcurl 52、送信先ログへの追加なし。条件をオフにして通信復帰。
+- 実画面でRewriteの本文置換と201、Map LocalのJSONへの同時適用、Map Remoteで別ポートのHTTPサーバー到達と応答置換を確認。Slow 3Gで対象812 ms、対象外4.5 ms（各1回、性能保証値ではない）。Sequenceでパス別の6件、Structureで同一ホスト6件を確認後、Stop Proxyと試験用サーバー終了。
+- 重複を除きPhase3TrafficRulesTests 11件、VerificationStorageTests 2件、実通信3件（testTrafficOperationsOnLoopback、testScopedProxyFaultsAndRecoveryOnLoopback、testLocalHTTPHTTPSAndWebSocketFlowsSurviveProxyStop）が各合格。試験子プロセス終了後のwaitUntilExit停止は、クライアントの期限付き確認と後処理の二重待機除去で対処。最終のG07試験は約3.79秒、失敗0。設定変更のないG18とHTTPS/WSSの回帰結果は個別に再利用。
+- 実通信で要求ヘッダーと本文の編集、応答の編集、待機中の別パス完了、ルール解除、1秒後の自動再開、JSON条件一致・不一致と正規表現、URLパスとクエリの優先順、Local優先、Remoteのホップ付与・自己転送回避、1 KiBを1 KiB/sにした待機を確認。最大ホップは既存単体試験。実端末やパケット層の速度制御は対象外。

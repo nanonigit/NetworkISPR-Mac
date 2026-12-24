@@ -59,6 +59,14 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
     }
 
     func testScopedProxyFaultsAndRecoveryOnLoopback() async throws {
+        try await runLoopback(trafficOperations: false)
+    }
+
+    func testTrafficOperationsOnLoopback() async throws {
+        try await runLoopback(trafficOperations: true)
+    }
+
+    private func runLoopback(trafficOperations: Bool) async throws {
         guard let executable = ProcessInfo.processInfo.environment["NETWORKISPR_SMOKE_MITMDUMP"] else {
             throw XCTSkip("Set NETWORKISPR_SMOKE_MITMDUMP to run the opt-in loopback test.")
         }
@@ -75,7 +83,6 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
         try origin.run()
         defer {
             if origin.isRunning { origin.terminate() }
-            origin.waitUntilExit()
         }
         let ports = try JSONDecoder().decode(Ports.self, from: output.fileHandleForReading.availableData)
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: Administrator())
@@ -105,6 +112,11 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(100))
             }
             guard ready else { throw URLError(.cannotConnectToHost) }
+            if trafficOperations {
+                try await checkTrafficOperations(proxy, ports, directory, get)
+                await proxy.stop()
+                return
+            }
             try await proxy.syncRules(rules)
             XCTAssertEqual(try get("/affected/drop").output, "NetworkISPR Fault Simulation: Simulated Drop (502)|502")
             XCTAssertEqual(try get("/outside").output, normal)
@@ -137,14 +149,13 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             try pending.run()
             defer {
                 if pending.isRunning { pending.terminate() }
-                pending.waitUntilExit()
             }
             try await Task.sleep(for: .milliseconds(250))
             XCTAssertTrue(pending.isRunning)
             XCTAssertEqual(try get("/parallel").output, normal)
             XCTAssertTrue(pending.isRunning)
             _ = try await store.disableAllFaults()
-            pending.waitUntilExit()
+            try await waitForClient(pending)
             XCTAssertEqual(pending.terminationStatus, 0)
             XCTAssertLessThan(began.duration(to: .now), .milliseconds(1500))
             let paths = try String(contentsOf: hits, encoding: .utf8).split(separator: "\n").filter { $0 != "/ready" }
@@ -155,6 +166,117 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             throw error
         }
         await proxy.stop()
+    }
+
+    private func waitForClient(_ client: Process) async throws {
+        for _ in 0..<350 {
+            if !client.isRunning { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        if client.isRunning { client.terminate() }
+        throw URLError(.timedOut)
+    }
+
+    private func checkTrafficOperations(_ proxy: MitmproxyService, _ ports: Ports, _ dir: URL,
+                                        _ get: (String) throws -> (status: Int32, output: String)) async throws {
+        let match = TrafficRuleMatcher(hostContains: "127.0.0.1", pathContains: "/edit")
+        var rule = BreakpointRule(name: "pause", phase: .both, matcher: match)
+        var rules = TrafficRuleSet(rewriteRules: [
+            RewriteRule(name: "mark", matcher: match, setHeaders: [.init(name: "X-Test", value: "before")]),
+            RewriteRule(name: "answer", phase: .response, matcher: match, bodyFind: "test", bodyReplace: "verified")
+        ], breakpointRules: [rule])
+        try await proxy.syncRules(rules)
+        func launch(_ path: String) throws -> (Process, Pipe) {
+            let client = Process(), output = Pipe()
+            client.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+            client.arguments = ["--disable", "-s", "--max-time", "6", "--proxy", "http://127.0.0.1:\(ports.proxy)",
+                                "--noproxy", "", "-w", "|%{http_code}", "http://127.0.0.1:\(ports.http)" + path]
+            client.standardOutput = output
+            try client.run()
+            return (client, output)
+        }
+        func pause(_ phase: RulePhase) async throws -> PausedMessage {
+            for _ in 0..<100 {
+                if let item = await proxy.pausedMessages.first(where: { $0.phase == phase }) { return item }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            throw URLError(.timedOut)
+        }
+        let normal = "NetworkISPR loopback fixture|200"
+        let (client, output) = try launch("/edit")
+        let request = try await pause(.request)
+        XCTAssertTrue(request.headers.contains(.init(name: "X-Test", value: "before")))
+        XCTAssertEqual(try get("/outside").output, normal)
+        XCTAssertTrue(client.isRunning)
+        let headers = request.headers.filter { $0.name != "X-Test" } + [HTTPHeader(name: "X-Test", value: "after")]
+        try await proxy.resolve(request.id, action: .resumeEdited(headers: headers, body: Data("test".utf8), statusCode: nil))
+        let response = try await pause(.response)
+        XCTAssertEqual(response.body, Data("after:verified".utf8))
+        try await proxy.resolve(response.id, action: .resumeEdited(headers: response.headers, body: Data("edited".utf8), statusCode: 201))
+        try await waitForClient(client)
+        XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self), "edited|201")
+        let (aborted, _) = try launch("/edit/abort")
+        let stopped = try await pause(.request)
+        try await proxy.resolve(stopped.id, action: .abort)
+        try await waitForClient(aborted)
+        XCTAssertTrue([52, 56].contains(aborted.terminationStatus))
+        let (released, _) = try launch("/edit/release")
+        _ = try await pause(.request)
+        rules.breakpointRules = []
+        try await proxy.syncRules(rules)
+        try await waitForClient(released)
+        XCTAssertEqual(released.terminationStatus, 0)
+        rule.phase = .response
+        rule.timeoutSeconds = 1
+        rules.breakpointRules = [rule]
+        try await proxy.syncRules(rules)
+        let start = ContinuousClock.now
+        XCTAssertEqual(try get("/edit/timeout").output, normal)
+        XCTAssertGreaterThanOrEqual(start.duration(to: .now), .seconds(1))
+
+        let file = dir.appendingPathComponent("local.json")
+        try Data(#"{"kind":"local","n":123}"#.utf8).write(to: file)
+        var rewrite = RewriteRule(name: "regex", phase: .response, matcher: match,
+                                  bodyFind: "[0-9]+", bodyReplace: "42", statusCodeOverride: 202)
+        rewrite.bodyRegex = true
+        rewrite.jsonKey = "kind"
+        rewrite.jsonValue = "local"
+        rules = TrafficRuleSet(rewriteRules: [rewrite],
+                               mapLocalRules: [.init(name: "local", matcher: match, localFilePath: file.path)],
+                               mapRemoteRules: [.init(name: "remote", matcher: match, destinationScheme: "http",
+                                                      destinationHost: "127.0.0.1", destinationPort: Int(ports.http),
+                                                      destinationPathPrefix: "/remote")])
+        try await proxy.syncRules(rules)
+        XCTAssertEqual(try get("/edit").output, #"{"kind":"local","n":42}|202"#)
+        XCTAssertEqual(try get("/outside").output, normal)
+        rules.rewriteRules[0].jsonValue = "different"
+        try await proxy.syncRules(rules)
+        XCTAssertEqual(try get("/edit").output, #"{"kind":"local","n":123}|200"#)
+        rules.mapLocalRules = []
+        try await proxy.syncRules(rules)
+        XCTAssertEqual(try get("/edit").output, "/remote/edit:1|200")
+        rules.mapRemoteRules[0].destinationPathPrefix = nil
+        try await proxy.syncRules(rules)
+        XCTAssertEqual(try get("/edit/self").output, normal)
+        var first = RewriteRule(name: "first", priority: 1, matcher: match)
+        first.pathReplacement = "/step"
+        var second = RewriteRule(name: "second", priority: 2, matcher: .init(pathContains: "/step"))
+        second.pathReplacement = "/remote/final?q=1"
+        rules = TrafficRuleSet(rewriteRules: [second, first])
+        try await proxy.syncRules(rules)
+        XCTAssertEqual(try get("/edit").output, "/remote/final?q=1:|200")
+        rules = TrafficRuleSet(throttle: .init(enabled: true, preset: .custom, latencyMs: 50,
+                                               downstreamKBps: 1, upstreamKBps: 1))
+        rules.throttle.matcher = match
+        try await proxy.syncRules(rules)
+        let began = ContinuousClock.now
+        let (slow, _) = try launch("/edit/slow")
+        try await Task.sleep(for: .milliseconds(180))
+        XCTAssertEqual(try get("/outside").output, normal)
+        XCTAssertTrue(slow.isRunning)
+        try await waitForClient(slow)
+        XCTAssertEqual(slow.terminationStatus, 0)
+        XCTAssertGreaterThanOrEqual(began.duration(to: .now), .seconds(1))
     }
 
     func testLocalHTTPHTTPSAndWebSocketFlowsSurviveProxyStop() async throws {
@@ -492,6 +614,12 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
                 self.echo_websocket()
                 return
             body = b"NetworkISPR loopback fixture"
+            if self.path == "/edit":
+                body = self.headers.get("X-Test", "").encode() + b":" + self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            elif self.path.startswith("/remote/"):
+                body = (self.path + ":" + self.headers.get("X-NetworkISPR-Map-Hops", "")).encode()
+            elif self.path == "/edit/slow":
+                body = b"x" * 1024
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()

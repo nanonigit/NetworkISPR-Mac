@@ -54,6 +54,19 @@ public struct RewriteRule: Identifiable, Codable, Sendable, Equatable {
     public var bodyFind: String?
     public var bodyReplace: String?
     public var statusCodeOverride: Int?
+    public var pathReplacement: String?
+    public var bodyRegex: Bool?
+    public var jsonKey: String?
+    public var jsonValue: String?
+
+    func accepts(_ body: Data) -> Bool {
+        guard let key = jsonKey, !key.isEmpty else { return true }
+        guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let value = json[key] else { return false }
+        if let string = value as? String { return string == jsonValue }
+        guard let encoded = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]) else { return false }
+        return String(decoding: encoded, as: UTF8.self) == jsonValue
+    }
 
     public init(
         id: String = UUID().uuidString,
@@ -148,6 +161,7 @@ public struct MapRemoteRule: Identifiable, Codable, Sendable, Equatable {
 }
 
 public struct BreakpointRule: Identifiable, Codable, Sendable, Equatable {
+    public var timeoutSeconds: Int?
     public let id: String
     public var name: String
     public var enabled: Bool
@@ -186,6 +200,7 @@ public enum ThrottlePreset: String, Codable, CaseIterable, Identifiable, Sendabl
 
 public struct ThrottleProfile: Codable, Sendable, Equatable {
     public var enabled: Bool
+    public var matcher: TrafficRuleMatcher?
     public var preset: ThrottlePreset
     public var latencyMs: Int
     public var downstreamKBps: Int
@@ -383,11 +398,12 @@ public enum TrafficRuleEvaluator {
         let requestRewrites = rules.rewriteRules
             .filter { $0.enabled && ($0.phase == .request || $0.phase == .both) }
             .sorted { $0.priority < $1.priority }
-        for rule in requestRewrites where rule.matcher.matches(current) {
+        for rule in requestRewrites where rule.matcher.matches(current) && rule.accepts(current.requestBody) {
             matched.append(rule.id)
             let headers = applyHeaderEdits(current.requestHeaders, set: rule.setHeaders, remove: rule.removeHeaderNames)
-            let body = applyBodyEdit(current.requestBody, find: rule.bodyFind, replace: rule.bodyReplace)
-            current = updatingFlow(current, requestHeaders: headers, requestBody: body)
+            let body = applyBodyEdit(current.requestBody, find: rule.bodyFind, replace: rule.bodyReplace, regex: rule.bodyRegex == true)
+            let path = rule.pathReplacement.flatMap { $0.hasPrefix("/") ? $0 : nil }
+            current = updatingFlow(current, path: path, requestHeaders: headers, requestBody: body)
         }
 
         // 4. Breakpoint check
@@ -395,7 +411,7 @@ public enum TrafficRuleEvaluator {
             $0.enabled && ($0.phase == .request || $0.phase == .both) && $0.matcher.matches(current)
         }
 
-        let delay = rules.throttle.estimatedDelayMs(requestBytes: current.requestBody.count, responseBytes: 0)
+        let delay = rules.throttle.matcher?.matches(current) == false ? 0 : rules.throttle.estimatedDelayMs(requestBytes: current.requestBody.count, responseBytes: 0)
 
         return RequestEvaluationResult(
             flow: current,
@@ -416,10 +432,10 @@ public enum TrafficRuleEvaluator {
         let responseRewrites = rules.rewriteRules
             .filter { $0.enabled && ($0.phase == .response || $0.phase == .both) }
             .sorted { $0.priority < $1.priority }
-        for rule in responseRewrites where rule.matcher.matches(current) {
+        for rule in responseRewrites where rule.matcher.matches(current) && rule.accepts(current.responseBody) {
             matched.append(rule.id)
             let headers = applyHeaderEdits(current.responseHeaders, set: rule.setHeaders, remove: rule.removeHeaderNames)
-            let body = applyBodyEdit(current.responseBody, find: rule.bodyFind, replace: rule.bodyReplace)
+            let body = applyBodyEdit(current.responseBody, find: rule.bodyFind, replace: rule.bodyReplace, regex: rule.bodyRegex == true)
             let status = rule.statusCodeOverride ?? current.statusCode
             current = updatingFlow(current, statusCode: status, responseHeaders: headers, responseBody: body)
         }
@@ -427,7 +443,7 @@ public enum TrafficRuleEvaluator {
         let bp = rules.breakpointRules.first {
             $0.enabled && ($0.phase == .response || $0.phase == .both) && $0.matcher.matches(current)
         }
-        let delay = rules.throttle.estimatedDelayMs(requestBytes: 0, responseBytes: current.responseBody.count)
+        let delay = rules.throttle.matcher?.matches(current) == false ? 0 : rules.throttle.estimatedDelayMs(requestBytes: 0, responseBytes: current.responseBody.count)
 
         return ResponseEvaluationResult(
             flow: current,
@@ -467,15 +483,21 @@ public enum TrafficRuleEvaluator {
         return copy
     }
 
-    private static func applyBodyEdit(_ data: Data, find: String?, replace: String?) -> Data {
+    private static func applyBodyEdit(_ data: Data, find: String?, replace: String?, regex: Bool) -> Data {
         guard let find, !find.isEmpty, let replace, let text = String(data: data, encoding: .utf8) else {
             return data
+        }
+        if regex {
+            guard let pattern = try? NSRegularExpression(pattern: find) else { return data }
+            return Data(pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+                                                         withTemplate: NSRegularExpression.escapedTemplate(for: replace)).utf8)
         }
         return Data(text.replacingOccurrences(of: find, with: replace).utf8)
     }
 
     private static func updatingFlow(
         _ flow: HTTPFlow,
+        path: String? = nil,
         requestHeaders: [HTTPHeader]? = nil,
         requestBody: Data? = nil,
         statusCode: Int? = nil,
@@ -490,7 +512,7 @@ public enum TrafficRuleEvaluator {
             scheme: flow.scheme,
             host: flow.host,
             port: flow.port,
-            path: flow.path,
+            path: path ?? flow.path,
             httpVersion: flow.httpVersion,
             clientAddress: flow.clientAddress,
             serverAddress: flow.serverAddress,

@@ -663,6 +663,15 @@ final class AppModel {
         }
     }
 
+    func pendingBreakpoints() async -> [PausedMessage] {
+        await mitmproxyService?.pausedMessages ?? []
+    }
+
+    func resolveBreakpoint(_ id: String, action: BreakpointAction) async {
+        do { try await mitmproxyService?.resolve(id, action: action) }
+        catch { errorMessage = error.localizedDescription }
+    }
+
     func startProxy() async {
         guard proxyStartRequest == nil, !isStoppingProxy, !proxyStatus.isRunning else { return }
         let config = MitmproxyConfig(mode: proxyMode, listenHost: proxyListenHost, listenPort: proxyListenPort)
