@@ -1815,3 +1815,96 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         return policy
     }
 }
+
+extension Phase2FlowAndProxyTests {
+    func testG14ToolHistorySurvivesEncryptedCopyAndScopedDeletion() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let policy = try await policyAllowing(.exportTrafficData)
+        for op in [SecurityOperation.configureFlowStorage, .deleteTrafficData] {
+            try await policy.setDisposition(.allow, for: op, in: .secure)
+        }
+        let keys = TestFlowPayloadKeyStore()
+        let source = try FlowDatabase(fileURL: root.appendingPathComponent("source.sqlite"), securityPolicy: policy)
+        let flow = HTTPFlow(method: "GET", scheme: "http", host: "localhost", port: 8080, path: "/demo",
+                            requestHeaders: [.init(name: "Cookie", value: "synthetic-G14-secret")])
+        try await source.upsert(flow)
+        let facts = try await source.analyzeStoredFlows(ids: [flow.id], restore: false)
+        XCTAssertFalse(facts.isEmpty)
+        try await source.recordReplay(.init(id: "receipt", request: .from(flow: flow), response: nil, errorMessage: nil))
+        let target = root.appendingPathComponent("protected.sqlite")
+        _ = try await source.copyToProtectedDatabase(at: target, keyStore: keys)
+        let copy = try FlowDatabase(fileURL: target, keyStore: keys, securityPolicy: policy)
+        let restored = try await copy.analyzeStoredFlows(ids: [flow.id], restore: true)
+        XCTAssertEqual(Set(restored.map(\.id)), Set(facts.map(\.id)))
+        XCTAssertNil(try Data(contentsOf: target).range(of: Data("synthetic-G14-secret".utf8)))
+        try await copy.deleteFlow(id: flow.id)
+        let removed = try await copy.analyzeStoredFlows(ids: [flow.id], restore: true)
+        XCTAssertTrue(removed.isEmpty)
+        let retained = try await copy.replayReceipts()
+        XCTAssertEqual(retained.map(\.id), ["receipt"])
+        let original = try await source.fetchFlow(id: flow.id)
+        XCTAssertEqual(original?.requestHeaders, flow.requestHeaders)
+    }
+}
+
+extension Phase2FlowAndProxyTests {
+    func testG14MaskedExportsHideSessionAndQuotedCredentials() async throws {
+        let body = #"{"password":"alpha beta\"tail","session_id":"secret-session","apiKey":"secret-key","ok":"public"}"#
+        let flow = HTTPFlow(method: "POST", scheme: "https", host: "example.test", port: 443, path: "/",
+            requestHeaders: [.init(name: "X-Session-Token", value: "secret-header")], requestBody: Data(body.utf8))
+        let policy = try await policyAllowing(.exportTrafficData)
+        let data = try await HARCodec.exportHAR(flows: [flow], securityPolicy: policy, maskSensitive: true)
+        for output in [String(decoding: data, as: UTF8.self), flow.curlCommand(maskSensitive: true)] {
+            XCTAssertTrue(output.contains("public"))
+            for value in ["alpha", "beta", "tail", "secret-session", "secret-key", "secret-header"] {
+                XCTAssertFalse(output.contains(value), value)
+            }
+        }
+        XCTAssertTrue(flow.curlCommand(maskSensitive: false).contains("secret-session"))
+    }
+}
+
+extension Phase2FlowAndProxyTests {
+    func testG14DedicatedKeychainRecopyAndRecovery() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["NETWORKISPR_TEST_PERSONAL_KEYCHAIN"] == "1")
+        guard RuntimeStorage.isTestRunner, RuntimeStorage.root != RuntimeStorage.normalRoot else {
+            return XCTFail("Requires isolated test storage")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let first = StagedFlowPayloadKeyStore(backingStore: KeychainFlowPayloadKeyStore.personal)
+        let second = StagedFlowPayloadKeyStore(backingStore: KeychainFlowPayloadKeyStore.personal)
+        defer {
+            XCTAssertNoThrow(try first.rollback())
+            XCTAssertNoThrow(try second.rollback())
+            try? FileManager.default.removeItem(at: root)
+        }
+        let policy = try await policyAllowing(.configureFlowStorage)
+        try await policy.setDisposition(.allow, for: .exportTrafficData, in: .secure)
+        let db = try FlowDatabase(fileURL: root.appendingPathComponent("source.sqlite"), securityPolicy: policy)
+        let flow = HTTPFlow(method: "GET", scheme: "https", host: "example.test", port: 443, path: "/",
+                            requestHeaders: [.init(name: "Authorization", value: "Bearer test-only")])
+        try await db.upsert(flow)
+        try await db.recordReplay(.init(id: "receipt", request: .from(flow: flow), response: nil, errorMessage: nil))
+        let a = root.appendingPathComponent("a.sqlite"), b = root.appendingPathComponent("b.sqlite")
+        _ = try await db.copyToProtectedDatabase(at: a, keyStore: first)
+        let active = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: a.path, personalStore: second)
+        try await active.saveEncryptedDatabaseSelection(at: a, securityPolicy: policy)
+        _ = try await active.copyToEncrypted(at: b, securityPolicy: policy)
+        try first.rollback()
+        XCTAssertThrowsError(try active.open(securityPolicy: policy))
+        try await active.saveEncryptedDatabaseSelection(at: b, securityPolicy: policy)
+        let selected = await policy.snapshot().encryptedFlowDatabasePath
+        XCTAssertEqual(selected, b.path)
+        let restored = try FlowStorageConfiguration(environment: [:], selectedEncryptedPath: selected,
+                                                     personalStore: KeychainFlowPayloadKeyStore.personal)
+        let reopened = try restored.open(securityPolicy: policy)
+        let row = try await reopened.fetchFlow(id: flow.id)
+        let receipts = try await reopened.replayReceipts()
+        XCTAssertEqual(row?.requestHeaders, flow.requestHeaders)
+        XCTAssertEqual(receipts.map(\.id), ["receipt"])
+        try await restored.saveEncryptedDatabaseSelection(at: nil, securityPolicy: policy)
+        let cleared = await policy.snapshot().encryptedFlowDatabasePath
+        XCTAssertNil(cleared)
+    }
+}

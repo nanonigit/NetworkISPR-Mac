@@ -247,6 +247,7 @@ public enum SensitiveDataMasker {
         "set-cookie",
         "x-api-key",
         "x-auth-token",
+        "x-session-token", "x-session-id", "session-token", "session-id",
         "x-access-token",
         "x-csrf-token",
         "api-key"
@@ -295,9 +296,13 @@ public enum SensitiveDataMasker {
 
     public static func maskText(_ input: String) -> String {
         var result = input
+        let field = #"(?:api[_-]?key|token|secret|password|passwd|session(?:[_-]?(?:id|token))?|authorization|cookie)["']?\s*[=:]\s*"#
+        // Consume quoted values before the simple form-field fallback, including escaped quotes.
         let patterns = [
             #"(?i)(Bearer\s+)[A-Za-z0-9\-._~+/]+=*"#,
-            #"(?i)((?:api[_-]?key|token|secret|password)["']?\s*[=:]\s*["']?)[^\s&"',;}]+"#
+            #"(?i)(\#(field)")(?:\\.|[^"\\])*"#,
+            #"(?i)(\#(field)')(?:\\.|[^'\\])*"#,
+            #"(?i)(\#(field))[^\s&"',;}]+"#
         ]
         for pattern in patterns {
             if let regex = try? NSRegularExpression(pattern: pattern) {

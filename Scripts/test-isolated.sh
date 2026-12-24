@@ -7,9 +7,16 @@ if [[ -n "${CFFIXED_USER_HOME+x}${NETWORKISPR_FLOW_DB+x}${NETWORKISPR_FLOW_KEYCH
 fi
 normal="$HOME/Library/Application Support/NetworkISPR Mac"
 fingerprint() {
-    if [[ ! -e "$normal" ]]; then echo absent; return; fi
-    (cd "$normal" && find . -type f -exec shasum -a 256 {} + | LC_ALL=C sort | shasum -a 256)
+    local preferences="$HOME/Library/Preferences/com.nanonigit.NetworkISPRMac.plist"
+    (
+        if [[ -d "$normal" ]]; then
+            (cd "$normal" && find . -type f -exec shasum -a 256 {} + | LC_ALL=C sort) || exit 1
+        fi
+        if [[ -f "$preferences" ]]; then shasum -a 256 "$preferences" || exit 1; fi
+    ) | shasum -a 256
 }
+# The same read-only check brackets manual verification app sessions.
+if [[ "${1:-}" == --fingerprint ]]; then fingerprint; exit; fi
 before=$(fingerprint)
 verify_after() {
     local after

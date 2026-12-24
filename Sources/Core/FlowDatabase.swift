@@ -321,6 +321,7 @@ public actor FlowDatabase {
             throw FlowDatabaseError.openFailed("Could not open a read snapshot of the source database.")
         }
         defer { sqlite3_close(reader) }
+        try Self.exec(db: reader, sql: "BEGIN")
         // Version 1 stored the full target in path. Read it without upgrading the source.
         var version: OpaquePointer?
         guard sqlite3_prepare_v2(reader, "PRAGMA user_version", -1, &version, nil) == SQLITE_OK else {
@@ -348,6 +349,7 @@ public actor FlowDatabase {
             let result = sqlite3_step(statement)
             if result == SQLITE_DONE {
                 try await copy.upsertBatch(batch)
+                try await copyToolHistory(from: reader, to: copy)
                 return copied + batch.count
             }
             guard result == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(reader)) }
@@ -357,6 +359,36 @@ public actor FlowDatabase {
                 copied += batch.count
                 batch.removeAll(keepingCapacity: true)
             }
+        }
+    }
+
+    // Keep receipts and scanner evidence in the same read transaction as the flows.
+    private func copyToolHistory(from reader: OpaquePointer, to copy: FlowDatabase) async throws {
+        var check: OpaquePointer?
+        let exists = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tool_results'"
+        guard sqlite3_prepare_v2(reader, exists, -1, &check, nil) == SQLITE_OK else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(reader))
+        }
+        defer { sqlite3_finalize(check) }
+        switch sqlite3_step(check) {
+        case SQLITE_DONE: return // Older databases have no tool history.
+        case SQLITE_ROW: break
+        default: throw FlowDatabaseError.stepFailed(Self.lastError(reader))
+        }
+        var rows: OpaquePointer?
+        let sql = "SELECT id,flow,payload FROM tool_results ORDER BY rowid"
+        guard sqlite3_prepare_v2(reader, sql, -1, &rows, nil) == SQLITE_OK, let rows else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(reader))
+        }
+        defer { sqlite3_finalize(rows) }
+        while true {
+            try Task.checkCancellation()
+            let code = sqlite3_step(rows)
+            if code == SQLITE_DONE { return }
+            guard code == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(reader)) }
+            let id = columnText(rows, 0)
+            let payload = try readProtectedText(rows, 2, domain: ["tool", id])
+            try await copy.storeToolPayload(id: id, flow: columnOptionalText(rows, 1), payload: payload)
         }
     }
 
@@ -744,6 +776,10 @@ public actor FlowDatabase {
     }
 
     private func storeToolResult<T: Encodable>(id: String, flow: String?, value: T) throws {
+        try storeToolPayload(id: id, flow: flow, payload: encodeJSON(value))
+    }
+
+    private func storeToolPayload(id: String, flow: String?, payload: String) throws {
         var statement: OpaquePointer?
         let sql = "INSERT OR REPLACE INTO tool_results(id, flow, payload) VALUES(?,?,?)"
         guard let db, sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
@@ -752,7 +788,7 @@ public actor FlowDatabase {
         defer { sqlite3_finalize(statement) }
         bindText(statement, 1, id)
         bindOptionalText(statement, 2, flow)
-        try bindProtectedText(statement, 3, encodeJSON(value), domain: ["tool", id])
+        try bindProtectedText(statement, 3, payload, domain: ["tool", id])
         try Self.finishWrite(statement, db: db)
     }
 
