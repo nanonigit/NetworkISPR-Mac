@@ -593,3 +593,6 @@
 "The evidence flow is no longer available." = "根拠フローを参照できません。";
 "Explain with local AI" = "ローカルAIで説明";
 "AI interpretation" = "AIによる解釈";
+
+"処理中" = "処理中";
+"再検出中" = "再検出中";

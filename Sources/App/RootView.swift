@@ -59,7 +59,7 @@ struct RootView: View {
                             Text(LocalizedStringKey("ライトモード")).tag(AppAppearanceMode.light)
                             Text(LocalizedStringKey("ダークモード")).tag(AppAppearanceMode.dark)
                         }
-                    } label: { Label("外観", systemImage: model.appearanceMode == .dark ? "moon.fill" : "sun.max") }
+                    } label: { Text(model.localization.text("外観")) }
 
                     Menu {
                         Picker("言語", selection: $model.language) {
@@ -67,8 +67,11 @@ struct RootView: View {
                             Text("日本語").tag(InterfaceLanguage.japanese)
                             Text("English").tag(InterfaceLanguage.english)
                         }
-                    } label: { Label("言語", systemImage: "globe") }
-                    if model.isBusy || model.isRefreshing { ProgressView().controlSize(.small) }
+                    } label: { Text(model.localization.text("言語")) }
+                    if model.isBusy || model.isRefreshing {
+                        ProgressView().controlSize(.small)
+                            .accessibilityLabel(Text(model.localization.text(model.isBusy ? "処理中" : "再検出中")))
+                    }
                     Button { Task { await model.refresh() } } label: { Label("再検出", systemImage: "arrow.clockwise") }
                         .disabled(model.isRefreshing)
                     Button { model.choosePCAP() } label: { Label("PCAPを開く", systemImage: "folder") }

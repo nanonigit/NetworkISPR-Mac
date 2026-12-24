@@ -593,3 +593,6 @@
 "The evidence flow is no longer available." = "The evidence flow is no longer available.";
 "Explain with local AI" = "Explain with local AI";
 "AI interpretation" = "AI interpretation";
+
+"処理中" = "Processing";
+"再検出中" = "Refreshing";
