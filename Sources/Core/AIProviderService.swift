@@ -316,6 +316,7 @@ public actor AIClient {
         systemPrompt: String,
         userPrompt: String,
         config: AIProviderConfig,
+        reportField: String? = nil,
         onTextChunk: (@MainActor @Sendable (String) -> Void)? = nil
     ) async throws -> AICompletionResult {
         let (operation, scope, localEndpoint) = policyTarget(config)
@@ -341,7 +342,7 @@ public actor AIClient {
             apiKey: apiKey,
             systemPrompt: systemPrompt,
             userPrompt: safeUserPrompt,
-            stream: streamingTransport != nil
+            reportField: reportField, stream: streamingTransport != nil
         )
 
         let retries = max(0, min(config.maxRetries, 3))
@@ -532,7 +533,7 @@ public actor AIClient {
         apiKey: String?,
         systemPrompt: String,
         userPrompt: String,
-        stream: Bool
+        reportField: String?, stream: Bool
     ) throws -> HTTPExecutionRequest {
         let base = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let limit = config.kind.isLocal ? config.localOutputTokenLimit : nil
@@ -596,6 +597,10 @@ public actor AIClient {
                 "think": false,
                 "messages": messages
             ]
+            if let reportField {
+                payload["format"] = ["type": "object", "properties": [reportField: ["type": "string"]],
+                                     "required": [reportField]]
+            }
             if let limit { payload["options"] = ["num_predict": limit] }
             let body = try JSONSerialization.data(withJSONObject: payload)
             return HTTPExecutionRequest(method: "POST", urlString: "\(base)/api/chat", headers: headers, body: body)
@@ -636,5 +641,24 @@ public actor AIClient {
             }
         }
         throw AIProviderError.invalidResponse("Expected text field not found for \(kind.rawValue).")
+    }
+}
+
+extension AIClient {
+    func localReportExplanation(_ evidence: String, question: String, japanese: Bool, config: AIProviderConfig) async throws -> String {
+        guard policyTarget(config).2 else { throw AIProviderError.invalidResponse("Local AI only") }
+        var local = config
+        local.explicitSendApproved = false
+        local.maxRetries = 0
+        let key = japanese ? "hypothesis_in_Japanese" : "hypothesis_in_English"
+        let result = try await complete(systemPrompt: question,
+            userPrompt: evidence,
+            config: local, reportField: key)
+        guard local.kind == .ollama else { return result.text }
+        let values = try JSONDecoder().decode([String: String].self, from: Data(result.text.utf8))
+        guard let answer = values[key], !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AIProviderError.invalidResponse("Incomplete report")
+        }
+        return answer
     }
 }

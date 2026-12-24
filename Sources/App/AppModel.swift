@@ -1254,3 +1254,29 @@ final class AppModel {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 }
+
+extension AppModel {
+    private var evidenceURL: URL {
+        ProxyCAManager.defaultConfigDirectory().appendingPathComponent("Reports/latest.json")
+    }
+
+    func deviceReport(_ profile: DeviceBaselineProfile, after: Date, through: Date, japanese: Bool) async throws -> DeviceEvidenceReport {
+        let (db, _) = try await ensureFlowServices()
+        return try await DeviceEvidenceReport.read(database: db, profile: profile, profiles: baselineProfiles,
+            after: after, through: through, japanese: japanese, policy: securityPolicy)
+    }
+
+    func saveDeviceReport(_ report: DeviceEvidenceReport) async throws {
+        try await report.save(to: evidenceURL, policy: securityPolicy)
+    }
+
+    func loadDeviceReport() async throws -> DeviceEvidenceReport {
+        try await DeviceEvidenceReport.load(from: evidenceURL, policy: securityPolicy)
+    }
+
+    func explainReport(_ report: DeviceEvidenceReport, limit: Int) async throws -> DeviceEvidenceReport {
+        var config = aiConfig
+        if limit > 0 { config.localOutputTokenLimit = limit }
+        return try await report.explained(client: aiClient, configuration: config)
+    }
+}

@@ -814,3 +814,14 @@ Lazywebの対応状況一覧検索（origami 10193）を参照し、既存の項
 - AI停止時も根拠を保持。専用ループバックOllama qwen3:4bでlater-0の解釈を別表示（HTTP 200、38.47秒、正常な更新の可能性、英語長文）。IDリンクから同じIDとURLを確認。
 - 再学習 E8AEC5A9 は直近11件・1,600秒。画面でホストとプロトコルの追加、0.233→0.4125件/分、平均110→7,373.64 Bを確認。旧版と別機器は保存JSONの値が完全一致。旧版で同じ4候補、新版は後続0件につき判定材料なし。通常版データの前後SHA-256集計一致。
 - 読取専用確認。system/com.nanonigit.NetworkISPRMac.Helper（登録70DED697…）とHelper/Helper.PolicyのMachServices、配置先、plistが一致。署名検証成功、helper CDHash e3050af1f9481e8924ee90b8af95469850886c39。12/20はXPC利用後に稼働。再起動後はruns=0、never exited、not running。常時起動指定なし。直近2日分の対象launchdログに該当なし。待機と整合するが現在の疎通は未試験。
+
+### 2026-12-24 G12 検証ビルドの分離事故
+13:25、検証版の複数回のビルドの間に別のswift testが同じ出力先を使用。検証用フラグのない実行ファイルが混入したとみられる。--verify-storage が通常起動してダッシュボードを表示し、PID 34505を停止した。通常版の事前集計9c0e30d3…から130f0696…へ変化。flows.sqlite本体の更新日時は12/12だがWAL・SHMとSecurity/policy.jsonの更新を確認。末尾にnetworkSharingの判定があり、履歴512件上限のため最古の記録が押し出された可能性あり。既存データとの完全一致は証明できない。履歴の削除・巻き戻しはしていない。
+対策は検証版専用のビルド先と、通常バイナリで検証用識別子または確認引数を検出した際の初期化前終了。以降の確認は専用ホーム内で行う。
+
+修正後は専用ビルドと単体試験を並行実行。検証版アプリとMCPの保存先検査は専用ホームを返した。通常バイナリは隔離ホームで --verify-storage に対して終了78。事故確認以降の通常版集計値は終了時まで不変。
+Incident summary: a verification preflight launched the app with personal storage during concurrent SwiftPM builds. WAL, SHM and policy changed. Audit history at capacity may have rotated. No rollback. A dedicated build path and early refusal of verification arguments in normal binaries passed regression checks. Pre-incident integrity remains unverified.
+
+### G12 2026-12-24 合成データ受入
+関連6件、修正後の分離2件とG12再試験1件合格。指定下限を除外・上限含む、別機器除外、JSON往復、指示に似たホストの送信除外、AI拒否・打切りを確認。専用Mac画面で192.0.2.7のED6B1D60から学習後の期間を選び、6件・4候補（later-0/1/2/5）と新旧基準を使用。初回はタイムアウト、応答形式と指示を調整。Ollama qwen3:4b日本語3.81秒、英語15.4秒（各1回）。日本語は頻度増加を言い換えるに留まり、英語は正常な原因例を提示。AI本文のID列挙は保証されないため観測・候補にIDを固定。8トークン打切り、途中停止、接続失敗でも元レポート維持。
+日英で最新JSON保存、英語版を再読込し4リンク復元、later-0からupdate.test/v1/later-0へ遷移。保存6件のID・機器・ホストは検証DBと一致。Markdown生成と再構成を確認。クリップボードは操作していない。通常版の開始時点からの分離は不合格。

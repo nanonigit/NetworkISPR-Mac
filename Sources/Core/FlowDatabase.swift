@@ -611,7 +611,7 @@ public actor FlowDatabase {
 
     /// Reads only features used for behavior comparison, without opening payloads or frame previews.
     func fetchBaselineSamples(
-        deviceIdentifier: String, startedAfter: Date? = nil, limit: Int
+        deviceIdentifier: String, startedAfter: Date? = nil, through: Date? = nil, limit: Int
     ) throws -> [DeviceTrafficSample] {
         let db = connection.pointer
         let filtersDevice = !deviceIdentifier.isEmpty && deviceIdentifier != "ALL"
@@ -621,6 +621,7 @@ public actor FlowDatabase {
                 ? "(client_address = ? OR client_address IS NULL)" : "client_address = ?")
         }
         if startedAfter != nil { clauses.append("started_at > ?") }
+        if through != nil { clauses.append("started_at <= ?") }
         let whereClause = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
         let sql = """
         SELECT id, started_at, method, scheme, host, http_version, client_address,
@@ -643,6 +644,10 @@ public actor FlowDatabase {
         }
         if let startedAfter {
             sqlite3_bind_double(statement, index, startedAfter.timeIntervalSince1970)
+            index += 1
+        }
+        if let through {
+            sqlite3_bind_double(statement, index, through.timeIntervalSince1970)
             index += 1
         }
         sqlite3_bind_int(statement, index, Int32(max(1, min(limit, 5_000))))

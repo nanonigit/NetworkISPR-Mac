@@ -27,6 +27,7 @@ struct AIBaselineView: View {
     enum SectionTab: String, CaseIterable, Identifiable {
         case baseline = "機器ベースライン・異常候補 (G20)"
         case aiAssistant = "AI解析・レポート (G10-G12)"
+        case evidence = "G12 · 根拠レポート / Evidence"
         var id: String { rawValue }
     }
 
@@ -46,6 +47,7 @@ struct AIBaselineView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     switch tab {
+                    case .evidence: EvidencePanel(model: model)
                     case .baseline: baselineSection.task { await model.refreshFlows() }
                     case .aiAssistant:
                         aiAssistantSection.onDisappear { aiTask?.cancel() }
@@ -396,5 +398,102 @@ private struct CandidateExplanation: View {
                 Text(answer).textSelection(.enabled)
             }
         }.font(.caption).onDisappear { task?.cancel() }
+    }
+}
+
+private struct EvidencePanel: View {
+    let model: AppModel
+    @State private var profile: DeviceBaselineProfile?
+    @State private var start = Date()
+    @State private var end = Date()
+    @State private var japanese = true
+    @State private var report: DeviceEvidenceReport?
+    @State private var status = ""
+    @State private var limit = 0
+    @State private var work: Task<Void, Never>?
+
+    private func label(_ ja: String, _ en: String) -> String {
+        model.localization.resolvedLanguage == .japanese ? ja : en
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Menu(profile.map { "\($0.deviceIdentifier) · \($0.id.prefix(8))" } ?? label("機器と基準を選択", "Select device and baseline")) {
+                    ForEach(model.baselineProfiles) { item in
+                        Button("\(item.deviceIdentifier) · \(item.id.prefix(8))") {
+                            profile = item
+                            start = item.trainingEndedAt ?? item.createdAt
+                            end = Date()
+                            report = nil
+                        }
+                    }
+                }
+                Picker(label("出力言語", "Output language"), selection: $japanese) {
+                    Text("日本語").tag(true)
+                    Text("English").tag(false)
+                }.pickerStyle(.segmented)
+            }
+            HStack {
+                DatePicker(label("開始後", "After"), selection: $start)
+                DatePicker(label("終了まで", "Through"), selection: $end)
+                Button(label("解析・生成", "Generate")) {
+                    guard let profile else { return }
+                    run { report = try await model.deviceReport(profile, after: start, through: end, japanese: japanese) }
+                }.disabled(profile == nil || start >= end)
+                Button(label("再読込", "Reload")) {
+                    run {
+                        let saved = try await model.loadDeviceReport()
+                        profile = saved.evaluation.profile
+                        start = saved.after
+                        end = saved.through
+                        japanese = saved.japanese
+                        report = saved
+                    }
+                }
+            }
+            if let report, report.japanese == japanese, report.after == max(start, profile?.trainingEndedAt ?? profile?.createdAt ?? start), report.through == end {
+                HStack {
+                    Button(label("ローカルAI解析", "Local AI analysis")) {
+                        run { self.report = try await model.explainReport(report, limit: limit) }
+                    }.disabled(report.evaluation.candidates.isEmpty)
+                    TextField("Tokens", value: $limit, format: .number).frame(width: 65)
+                    Text(label("上限（0で既定）", "Limit (0 default)"))
+                    Button(label("最新1件を保存", "Save latest (replace)")) {
+                        run { try await model.saveDeviceReport(report); status = label("保存済み", "Saved") }
+                    }
+                    Button(label("Markdownをコピー", "Copy Markdown")) {
+                        Task { await model.copyTrafficReport(report.markdown) }
+                    }
+                }
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(report.evaluation.candidates) { c in
+                            Button("Flow ID: \(c.flowID)") { Task { await model.inspectEvidence(c) } }.buttonStyle(.link)
+                        }
+                    }
+                }
+                Text(report.markdown).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .disabled(work != nil)
+        .onAppear { japanese = model.localization.resolvedLanguage == .japanese }
+        .onDisappear { work?.cancel() }
+        .safeAreaInset(edge: .top) {
+            HStack {
+                if work != nil { Button(label("停止", "Stop")) { work?.cancel() } }
+                Text(status)
+            }
+        }
+    }
+
+    private func run(_ action: @escaping @MainActor () async throws -> Void) {
+        guard work == nil else { return }
+        status = ""
+        work = Task { @MainActor in
+            defer { work = nil }
+            do { try await action() }
+            catch { status = Task.isCancelled ? label("停止・未完了", "Stopped — incomplete") : error.localizedDescription }
+        }
     }
 }

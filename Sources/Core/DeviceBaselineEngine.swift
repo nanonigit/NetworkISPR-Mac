@@ -97,7 +97,7 @@ public struct AnomalyCandidate: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
-public struct BaselineEvaluationReport: Sendable, Equatable {
+public struct BaselineEvaluationReport: Codable, Sendable, Equatable {
     public let profile: DeviceBaselineProfile
     public let evaluatedFlowCount: Int
     public let candidates: [AnomalyCandidate]
@@ -105,7 +105,7 @@ public struct BaselineEvaluationReport: Sendable, Equatable {
     public let evaluationTruncated: Bool
 }
 
-struct DeviceTrafficSample: Sendable {
+struct DeviceTrafficSample: Codable, Sendable {
     let id: String
     let startedAt: Date
     let method: String
@@ -148,7 +148,7 @@ public struct BaselineChange: Sendable, Equatable {
 }
 
 public enum DeviceBaselineEngine {
-    private static let storedFlowLimit = 500
+    static let storedFlowLimit = 500
     static let evaluationScope = "device baseline evaluation"
 
     static func learnStoredFlows(
@@ -284,7 +284,7 @@ public enum DeviceBaselineEngine {
                         volumeSpikeMultiplier: volumeSpikeMultiplier, evaluationTruncated: evaluationTruncated)
     }
 
-    private static func evaluateSamples(
+    static func evaluateSamples(
         flows: [DeviceTrafficSample], against profile: DeviceBaselineProfile,
         volumeSpikeMultiplier: Double = 5.0, evaluationTruncated: Bool
     ) -> BaselineEvaluationReport {
