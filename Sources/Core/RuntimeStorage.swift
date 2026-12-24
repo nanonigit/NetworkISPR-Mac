@@ -56,7 +56,14 @@ public enum RuntimeStorage {
     }
 
     public static func preflight() {
-        #if NETWORKISPR_VERIFICATION
+        #if !NETWORKISPR_VERIFICATION
+        // A misplaced normal executable must never open personal storage during preflight.
+        if CommandLine.arguments.contains("--verify-storage") ||
+            Bundle.main.bundleIdentifier?.hasPrefix("com.nanonigit.NetworkISPRMac.Verification") == true {
+            FileHandle.standardError.write(Data("Verification build required.\n".utf8))
+            exit(78)
+        }
+        #else
         do {
             let ids = ["com.nanonigit.NetworkISPRMac.Verification", "com.nanonigit.NetworkISPRMac.Verification.MCP"]
             guard let id = Bundle.main.bundleIdentifier, ids.contains(id) else {

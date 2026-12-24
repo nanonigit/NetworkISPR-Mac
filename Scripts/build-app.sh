@@ -6,7 +6,7 @@ sign_options=()
 case "${1:-}" in
     "") build=(swift build); app_dir="$project_dir/build/NetworkISPR Mac.app" ;;
     --verification)
-        build=(swift build -Xswiftc -DNETWORKISPR_VERIFICATION)
+        build=(swift build --scratch-path "$project_dir/.build/verification" -Xswiftc -DNETWORKISPR_VERIFICATION)
         app_dir="$project_dir/build/Verification/NetworkISPR Verification.app" ;;
     --personal)
         build=(swift build -c debug)
