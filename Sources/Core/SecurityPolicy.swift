@@ -45,6 +45,34 @@ public enum SecurityOperation: String, Codable, CaseIterable, Identifiable, Send
     case automaticStopAndRecovery
 
     public var id: String { rawValue }
+
+    public var localizedTitleKey: String {
+        switch self {
+        case .authenticateAndAuthorize: return "Authentication and authorization"
+        case .selectNetworkInterface: return "Select network interface"
+        case .networkConfiguration: return "Change network configuration"
+        case .networkSharing: return "Start or maintain network sharing"
+        case .installPrivilegedHelper: return "Install privileged helper"
+        case .usePrivilegedHelper: return "Use registered privileged helper"
+        case .packetCapture: return "Capture packets"
+        case .trafficAnalysis: return "Analyze traffic"
+        case .tlsDecryption: return "Decrypt TLS traffic"
+        case .manageCertificates: return "Manage certificates"
+        case .configureFlowStorage: return "Configure encrypted flow storage"
+        case .exportTrafficData: return "Export traffic data"
+        case .deleteTrafficData: return "Delete traffic data"
+        case .manageAuditLog: return "Manage audit log"
+        case .generateTestEvidence: return "Generate test evidence"
+        case .networkIsolation: return "Network isolation"
+        case .cloudAITransmission: return "Send data to cloud AI"
+        case .localLLMUse: return "Use local language model"
+        case .mcpServerAccess: return "MCP server access"
+        case .externalMCPCall: return "Call external MCP tools"
+        case .activeScan: return "Active scanning"
+        case .approveOperation: return "Approve an operation"
+        case .automaticStopAndRecovery: return "Automatic stop and recovery"
+        }
+    }
 }
 
 struct SecurityPolicyRequirement: Sendable {

@@ -158,7 +158,7 @@ struct TrafficRulesView: View {
                             rewriteHeaderName = ""; rewriteHeaderValue = ""
                             rewriteBodyFind = ""; rewriteBodyReplace = ""
                         }
-                        .buttonStyle(.borderedProminent)
+                        .isprProminentButton()
                         .disabled((!statusOverride.isEmpty && !(100...599).contains(Int(statusOverride) ?? 0))
                                   || (!rewritePathTarget.isEmpty && !rewritePathTarget.hasPrefix("/"))
                                   || (regex && (try? NSRegularExpression(pattern: rewriteBodyFind)) == nil))
@@ -218,7 +218,7 @@ struct TrafficRulesView: View {
                             model.saveTrafficRules()
                             mapLocalName = ""; mapLocalHost = ""; mapLocalPath = ""; mapLocalFile = ""
                         }
-                        .buttonStyle(.borderedProminent)
+                        .isprProminentButton()
                         .disabled(mapLocalFile.isEmpty)
                     }
                 }
@@ -276,7 +276,7 @@ struct TrafficRulesView: View {
                         model.saveTrafficRules()
                         mapRemoteName = ""; mapRemoteHost = ""; mapRemoteDestHost = ""; remotePath = ""
                     }
-                    .buttonStyle(.borderedProminent)
+                    .isprProminentButton()
                     .disabled(mapRemoteDestHost.isEmpty)
                 }
                 .padding(8)
@@ -336,7 +336,7 @@ struct TrafficRulesView: View {
                         model.saveTrafficRules()
                         bpName = ""; bpHost = ""; bpPath = ""
                     }
-                    .buttonStyle(.borderedProminent)
+                    .isprProminentButton()
                 }
                 .padding(8)
             }
@@ -420,7 +420,7 @@ struct TrafficRulesView: View {
                             .textFieldStyle(.roundedBorder).frame(width: 90)
                     }
                     Button("適用") { model.saveTrafficRules() }
-                        .buttonStyle(.borderedProminent)
+                        .isprProminentButton()
                 }
             }
             .padding(10)
@@ -433,14 +433,19 @@ struct TrafficRulesView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Toggle(model.localization.text("Enable fault simulation"), isOn: $model.trafficRules.faultSimulation.enabled)
-                            .onChange(of: model.trafficRules.faultSimulation.enabled) { model.saveTrafficRules() }
+                            .onChange(of: model.trafficRules.faultSimulation.enabled) { _, enabled in
+                                if enabled {
+                                    model.trafficRules.faultSimulation.applyActiveDefaultsIfNeeded()
+                                }
+                                model.saveTrafficRules()
+                            }
                         Spacer()
                         Button(role: .destructive) {
                             model.disableAllFaultSimulations()
                         } label: {
                             Label(model.localization.text("Disable all faults now"), systemImage: "xmark.octagon.fill")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .isprProminentButton(destructive: true)
                         .disabled(!model.trafficRules.faultSimulation.enabled)
                     }
                     HStack {
@@ -473,7 +478,7 @@ struct TrafficRulesView: View {
                     }
                     HStack {
                         Button(model.localization.text("Save and apply to proxy")) { model.saveTrafficRules() }
-                            .buttonStyle(.borderedProminent)
+                            .isprProminentButton()
                         Text(model.localization.text("Proxy simulation runs without the privileged helper."))
                             .font(.caption).foregroundStyle(.secondary)
                     }

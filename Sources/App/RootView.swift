@@ -59,6 +59,8 @@ struct RootView: View {
                             Text(LocalizedStringKey("ライトモード")).tag(AppAppearanceMode.light)
                             Text(LocalizedStringKey("ダークモード")).tag(AppAppearanceMode.dark)
                         }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
                     } label: { Text(model.localization.text("外観")) }
 
                     Menu {
@@ -67,6 +69,8 @@ struct RootView: View {
                             Text("日本語").tag(InterfaceLanguage.japanese)
                             Text("English").tag(InterfaceLanguage.english)
                         }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
                     } label: { Text(model.localization.text("言語")) }
                     if model.isBusy || model.isRefreshing {
                         ProgressView().controlSize(.small)
@@ -85,8 +89,23 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(model.preferredColorScheme)
-        .alert("操作を完了できません", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("閉じる", role: .cancel) { model.errorMessage = nil }
+        .onAppear { model.applyWindowAppearance() }
+        .alert("操作を完了できません", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.clearActionableError() } })) {
+            if model.pendingApprovalShortcut != nil {
+                Button(model.localization.text("承認画面を開く")) {
+                    model.openApprovalPrefill()
+                }
+            }
+            if let suggested = model.suggestedRetryPort {
+                Button(
+                    model.localization.resolvedLanguage == .japanese
+                        ? "ポート \(suggested) に変更して再試行"
+                        : "Switch to port \(suggested) & Retry"
+                ) {
+                    model.retryProxyWithSuggestedPort()
+                }
+            }
+            Button("閉じる", role: .cancel) { model.clearActionableError() }
         } message: { Text(model.errorMessage ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.resumeSharingCheck() }

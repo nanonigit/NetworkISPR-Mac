@@ -64,7 +64,7 @@ struct ExternalMCPConsole: View {
                                 }
                             }
                         }
-                        Button(text("Run tool")) { run() }.buttonStyle(.borderedProminent)
+                        Button(text("Run tool")) { run() }.isprProminentButton()
                     } else if !selected.isEmpty {
                         Button(text("Allow tool and reconnect")) {
                             var updated = server

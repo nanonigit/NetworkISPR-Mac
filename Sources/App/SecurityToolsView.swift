@@ -136,7 +136,7 @@ struct SecurityToolsView: View {
                     } label: {
                         Label("送信", systemImage: "paperplane.fill")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .isprProminentButton()
                     .disabled(repBusy || repURL.isEmpty)
                 }
                 Text("Headers (Name: Value / 1行1件)").font(.caption).foregroundStyle(.secondary)
@@ -224,14 +224,14 @@ struct SecurityToolsView: View {
                             } label: {
                                 Label("緊急停止", systemImage: "hand.raised.fill")
                             }
-                            .buttonStyle(.borderedProminent)
+                            .isprProminentButton(destructive: true)
                         } else {
                             Button {
                                 Task { await runIntruder() }
                             } label: {
                                 Label("実行", systemImage: "play.fill")
                             }
-                            .buttonStyle(.borderedProminent)
+                            .isprProminentButton()
                             .disabled(intrAuthorizedHost.isEmpty || intrURL.isEmpty)
                         }
                     }
@@ -273,7 +273,7 @@ struct SecurityToolsView: View {
                         decError = error.localizedDescription
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .isprProminentButton()
                 Button("出力を入力へ戻す") {
                     decInput = decOutput
                 }
@@ -387,7 +387,7 @@ struct SecurityToolsView: View {
                 } label: {
                     Label("収集フローをパッシブ診断 (\(model.flows.count)件)", systemImage: "shield.lefthalf.filled")
                 }
-                .buttonStyle(.borderedProminent)
+                .isprProminentButton()
                 Spacer()
                 Button(model.localization.text("Load saved findings")) {
                     Task {
@@ -447,14 +447,14 @@ struct SecurityToolsView: View {
                             } label: {
                                 Label("緊急停止", systemImage: "hand.raised.fill")
                             }
-                            .buttonStyle(.borderedProminent)
+                            .isprProminentButton(destructive: true)
                         } else {
                             Button {
                                 Task { await runActiveScan() }
                             } label: {
                                 Label("非破壊スキャン実行", systemImage: "bolt.shield")
                             }
-                            .buttonStyle(.borderedProminent)
+                            .isprProminentButton()
                             .disabled(!activeEnabled || activeApprovedHosts.isEmpty || activeTargetURL.isEmpty)
                         }
                     }

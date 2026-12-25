@@ -102,7 +102,7 @@ struct MCPAgentView: View {
                                 if granted { approvalFlowID = "" }
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .isprProminentButton()
                         .disabled(approvalFlowID.isEmpty)
 
                         Button(role: .destructive) {
@@ -144,7 +144,7 @@ struct MCPAgentView: View {
                             .font(.caption.monospaced())
                             .onChange(of: rpcRequestLine) { needsConsoleApproval = false }
                         Button(model.localization.text("Run request")) { runConsole() }
-                            .buttonStyle(.borderedProminent)
+                            .isprProminentButton()
                     }
                     .disabled(consoleBusy)
                     if needsConsoleApproval {
@@ -218,7 +218,7 @@ struct MCPAgentView: View {
                                 }
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .isprProminentButton()
                         .disabled(extName.isEmpty || extCommand.isEmpty)
                     }
                 }.padding(8)

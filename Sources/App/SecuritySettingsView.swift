@@ -53,8 +53,12 @@ struct SecuritySettingsView: View {
             }
         }
         .task {
+            applyPendingPrefillIfNeeded()
             await reload()
             await refreshHelper()
+        }
+        .onChange(of: model.pendingSecuritySettingsPrefill) { _, _ in
+            applyPendingPrefillIfNeeded()
         }
         .alert(
             model.localization.text("Security action needed"),
@@ -373,13 +377,19 @@ struct SecuritySettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                if !approvalAppliesToAllScopes && approvalScope.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(LocalizedStringKey("対象範囲を入力するか「すべての対象に適用」をオンにしてください。"))
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
+
                 HStack {
                     if approvalEditingID != nil {
                         Button(LocalizedStringKey("Cancel edit"), action: resetApprovalEditor)
                             .buttonStyle(.bordered)
                     }
                     Button(LocalizedStringKey(approvalEditingID == nil ? "Add approval" : "Save changes"), action: saveApproval)
-                        .buttonStyle(.borderedProminent)
+                        .isprProminentButton()
                         .disabled(approvalExpiresAt <= Date())
                 }
                 .disabled(
@@ -757,6 +767,17 @@ struct SecuritySettingsView: View {
             }
             await reload()
         }
+    }
+
+    private func applyPendingPrefillIfNeeded() {
+        guard let prefill = model.pendingSecuritySettingsPrefill else { return }
+        page = .approvals
+        approvalEditingID = nil
+        approvalOperation = prefill.operation
+        approvalScope = prefill.scope
+        approvalAppliesToAllScopes = false
+        approvalExpiresAt = Date().addingTimeInterval(15 * 60)
+        model.pendingSecuritySettingsPrefill = nil
     }
 
     private func reload() async {

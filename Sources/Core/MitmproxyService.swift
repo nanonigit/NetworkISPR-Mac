@@ -14,6 +14,7 @@ public struct MitmproxyConfig: Codable, Sendable, Equatable {
     public var configDirectory: URL
     public var binaryPathOverride: String?
     public var passthroughHosts: [String]
+    public var forcePortPrecheck: Bool
 
     public init(
         mode: ProxyMode = .regular,
@@ -21,7 +22,8 @@ public struct MitmproxyConfig: Codable, Sendable, Equatable {
         listenPort: Int = 8080,
         configDirectory: URL = ProxyCAManager.defaultConfigDirectory(),
         binaryPathOverride: String? = nil,
-        passthroughHosts: [String] = []
+        passthroughHosts: [String] = [],
+        forcePortPrecheck: Bool = false
     ) {
         self.mode = mode
         self.listenHost = listenHost
@@ -29,6 +31,7 @@ public struct MitmproxyConfig: Codable, Sendable, Equatable {
         self.configDirectory = configDirectory
         self.binaryPathOverride = binaryPathOverride
         self.passthroughHosts = passthroughHosts
+        self.forcePortPrecheck = forcePortPrecheck
     }
 
     // A hostname may resolve to an address outside loopback. Only numeric loopback bypasses this check.
@@ -80,23 +83,85 @@ public struct ProxyStatus: Sendable, Equatable {
     }
 }
 
-public enum MitmproxyError: Error, LocalizedError, Sendable {
+public enum MitmproxyError: Error, LocalizedError, Sendable, Equatable {
     case binaryNotFound
     case alreadyRunning
     case invalidListenHost
+    case portInUse(host: String, port: Int, suggestedPort: Int?)
     case launchFailed(String)
 
     public var errorDescription: String? {
+        localizedErrorDescription(using: .current)
+    }
+
+    public func localizedErrorDescription(using localization: Localization) -> String {
         switch self {
         case .binaryNotFound:
             return "mitmdump was not found. Install mitmproxy (e.g. `brew install mitmproxy`) or configure its path."
         case .alreadyRunning:
             return "mitmproxy is already running."
         case .invalidListenHost:
-            return Localization.current.text("The proxy listen address is invalid.")
+            return localization.text("The proxy listen address is invalid.")
+        case .portInUse(_, let port, let suggested):
+            if let suggested {
+                return localization.format(
+                    "ポート %@ は他のアプリが使用中です。別のポート（例: %@）を使用してください。",
+                    String(port), String(suggested)
+                )
+            }
+            return localization.format(
+                "ポート %@ は他のアプリが使用中です。別のポートを使用してください。",
+                String(port)
+            )
         case .launchFailed(let message):
             return "Failed to launch mitmdump: \(message)"
         }
+    }
+}
+
+public enum MitmproxyPortProbe {
+    public static func isPortAvailable(host: String, port: Int) -> Bool {
+        guard (1...65535).contains(port) else { return false }
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        hints.ai_flags = AI_PASSIVE
+
+        var result: UnsafeMutablePointer<addrinfo>?
+        let node = host.isEmpty ? "127.0.0.1" : host
+        let rc = getaddrinfo(node, String(port), &hints, &result)
+        guard rc == 0, let first = result else { return true }
+        defer { freeaddrinfo(first) }
+
+        var cursor: UnsafeMutablePointer<addrinfo>? = first
+        while let info = cursor {
+            let fd = Darwin.socket(info.pointee.ai_family, info.pointee.ai_socktype, info.pointee.ai_protocol)
+            if fd >= 0 {
+                defer { Darwin.close(fd) }
+                var reuse: Int32 = 1
+                setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+                if Darwin.bind(fd, info.pointee.ai_addr, info.pointee.ai_addrlen) != 0 {
+                    if errno == EADDRINUSE {
+                        return false
+                    }
+                }
+            }
+            cursor = info.pointee.ai_next
+        }
+        return true
+    }
+
+    public static func suggestAvailablePort(
+        host: String,
+        excluding currentPort: Int,
+        candidates: [Int] = [8888, 18080, 8081, 8090, 9080, 18888]
+    ) -> Int? {
+        for candidate in candidates where candidate != currentPort {
+            if isPortAvailable(host: host, port: candidate) {
+                return candidate
+            }
+        }
+        return nil
     }
 }
 
@@ -707,6 +772,34 @@ public actor MitmproxyService {
         requirements.append(SecurityPolicyRequirement(
             .networkConfiguration, scope: "proxy \(config.mode.rawValue) \(proxyScope)"
         ))
+
+        // Preflight policy without consuming one-shot approvals; then check port availability BEFORE consuming (UAT-07 & UAT-08).
+        let preflightNow = Date()
+        for req in requirements {
+            let decision = try await securityPolicy.evaluate(
+                req.operation,
+                scope: req.scope,
+                now: preflightNow,
+                operationApproved: false,
+                deferAllowedDecision: true
+            )
+            switch decision {
+            case .allowedByPolicy, .allowedByApproval:
+                continue
+            case .approvalRequired:
+                throw SecurityPolicyError.approvalRequired(operation: req.operation, scope: req.scope)
+            case .denied:
+                throw SecurityPolicyError.operationDenied(operation: req.operation, scope: req.scope)
+            }
+        }
+        if (config.binaryPathOverride == nil || config.forcePortPrecheck),
+           !MitmproxyPortProbe.isPortAvailable(host: config.listenHost, port: config.listenPort) {
+            let suggested = MitmproxyPortProbe.suggestAvailablePort(host: config.listenHost, excluding: config.listenPort)
+            let err = MitmproxyError.portInUse(host: config.listenHost, port: config.listenPort, suggestedPort: suggested)
+            lastError = err.localizedDescription
+            throw err
+        }
+
         try await securityPolicy.requireAll(requirements)
         guard startRequest == request else { throw CancellationError() }
         try Task.checkCancellation()

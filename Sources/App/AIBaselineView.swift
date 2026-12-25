@@ -88,7 +88,7 @@ struct AIBaselineView: View {
                                 }
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .isprProminentButton()
                         .disabled(model.baselineLearning || deviceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     Text(model.localization.text("Addresses are observations, not device identities. ALL combines devices."))
@@ -127,7 +127,7 @@ struct AIBaselineView: View {
                                 Button("異常候補を検出") {
                                     Task { evaluationReport = await model.evaluateStoredBaseline(profile) }
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .isprProminentButton()
                                 Button(role: .destructive) {
                                     if evaluationReport?.profile.id == profile.id { evaluationReport = nil }
                                     model.baselineProfiles.removeAll { $0.id == profile.id }
@@ -247,7 +247,7 @@ struct AIBaselineView: View {
                         }
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .isprProminentButton()
                 .disabled(aiTask != nil || isGeneratingOfflineReport)
 
                 if aiTask != nil {

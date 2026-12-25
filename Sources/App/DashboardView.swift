@@ -6,6 +6,8 @@ private struct DashboardInputSignature: Equatable {
     let flowCount: Int
     let firstFlowID: String?
     let lastFlowID: String?
+    let dbFlowCount: Int
+    let dbBytes: Int64
     let packetCount: Int
     let firstPacketNumber: Int?
     let lastPacketNumber: Int?
@@ -38,9 +40,11 @@ struct DashboardView: View {
 
     private var inputSignature: DashboardInputSignature {
         DashboardInputSignature(
-            flowCount: model.flows.count,
-            firstFlowID: model.flows.first?.id,
-            lastFlowID: model.flows.last?.id,
+            flowCount: model.allFlows.count,
+            firstFlowID: model.allFlows.first?.id,
+            lastFlowID: model.allFlows.last?.id,
+            dbFlowCount: model.flowDBStats?.flowCount ?? 0,
+            dbBytes: model.flowDBStats?.databaseBytes ?? 0,
             packetCount: model.rows.count,
             firstPacketNumber: model.rows.first?.id,
             lastPacketNumber: model.rows.last?.id,
@@ -57,7 +61,7 @@ struct DashboardView: View {
 
     private func computeSnapshot() -> DashboardMetricsSnapshot {
         DashboardMetricsAggregator.build(
-            flows: model.flows,
+            flows: model.allFlows,
             packets: model.rows.map(\.packet),
             rules: model.trafficRules,
             baselines: model.baselineProfiles,
@@ -88,23 +92,12 @@ struct DashboardView: View {
                     )
                 }
 
-                if !isSimple {
-                    filterBar(snap)
-                }
-                topologyCard
-                kpiGrid(snap, isSimple: isSimple)
-
                 if isSimple {
-                    operatingModeCard
-                    ISPRCard(
-                        title: t("Simple モード表示中", "Simple Mode Active"),
-                        subtitle: t("詳細なSwift Chartsグラフ・サービス稼働状態・観測端末・監査イベントは Advanced モードで確認できます。", "Switch to Advanced mode to view detailed charts, service runtime status, observed devices, and audit events."),
-                        actionTitle: t("Advanced へ切替", "Switch to Advanced"),
-                        action: { model.uiMode = .advanced }
-                    ) {
-                        EmptyView()
-                    }
+                    SimpleDashboardView(model: model, metricsSnapshot: snap)
                 } else {
+                    filterBar(snap)
+                    topologyCard
+                    kpiGrid(snap, isSimple: false)
                     chartsSection(snap)
                     operatingModeCard
                     operationalPanelsGrid(snap)
@@ -114,6 +107,9 @@ struct DashboardView: View {
             .padding(24)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .task {
+            await model.refreshFlows()
+        }
         .task(id: inputSignature) {
             cachedSnapshot = computeSnapshot()
         }
@@ -160,7 +156,7 @@ struct DashboardView: View {
                     } label: {
                         Label(t("セットアップ", "Setup"), systemImage: "checklist")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .isprProminentButton()
                 }
                 if let observed = model.snapshot?.observedAt {
                     Text(t("最終観測: ", "Last observed: ") + observed.formatted(Date.FormatStyle(date: .omitted, time: .standard).locale(model.localization.locale)))
@@ -611,7 +607,7 @@ struct DashboardView: View {
 
                         HStack {
                             Button(LocalizedStringKey(model.capture.isRunning ? "キャプチャ中" : "Start Capture")) { Task { await model.start() } }
-                                .buttonStyle(.borderedProminent)
+                                .isprProminentButton()
                                 .disabled(model.selectedInterface.isEmpty || !model.authorized || model.capture.isRunning || model.isBusy)
                             if model.capture.isRunning {
                                 Button(role: .destructive) { Task { await model.stop() } } label: {

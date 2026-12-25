@@ -194,10 +194,21 @@ struct ISPREmergencyBanner: View {
             Button(role: .destructive, action: action) {
                 Label(buttonTitle, systemImage: "stop.circle.fill")
             }
-            .buttonStyle(.borderedProminent)
+            .isprProminentButton(destructive: true)
         }
         .padding(12)
         .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.red.opacity(0.35), lineWidth: 1))
+    }
+}
+
+extension View {
+    /// UAT-09: Explicit high-contrast prominent button tint so primary and destructive buttons
+    /// stay readable in Dark Mode even when macOS System Accent Color is set to Graphite.
+    func isprProminentButton(destructive: Bool = false) -> some View {
+        self
+            .buttonStyle(.borderedProminent)
+            .tint(destructive ? .red : .blue)
+            .foregroundStyle(.white)
     }
 }

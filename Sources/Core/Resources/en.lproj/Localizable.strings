@@ -596,3 +596,10 @@
 
 "処理中" = "Processing";
 "再検出中" = "Refreshing";
+"Refresh" = "Refresh";
+"Add administrator approval" = "Add administrator approval";
+"Operation" = "Operation";
+"承認画面を開く" = "Open Approvals";
+"対象範囲を入力するか「すべての対象に適用」をオンにしてください。" = "Enter a target scope or enable 'Apply to every target'.";
+"ポート %@ は他のアプリが使用中です。別のポート（例: %@）を使用してください。" = "Port %@ is already in use by another app. Try another port (e.g., %@).";
+"ポート %@ は他のアプリが使用中です。別のポートを使用してください。" = "Port %@ is already in use by another app. Please use another port.";

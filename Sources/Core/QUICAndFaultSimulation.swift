@@ -37,6 +37,18 @@ public struct FaultSimulationConfig: Codable, Sendable, Equatable {
         FaultSimulationConfig(enabled: false, mode: .none, probabilityPercent: 0)
     }
 
+    /// UAT-12: When fault simulation is toggled ON while mode is `.none` or probability is `0%`,
+    /// automatically select a sensible active default (`drop502` / `100%`) so the rule takes effect immediately.
+    public mutating func applyActiveDefaultsIfNeeded() {
+        guard enabled else { return }
+        if mode == .none {
+            mode = .drop502
+        }
+        if probabilityPercent <= 0 {
+            probabilityPercent = 100
+        }
+    }
+
     public func matches(_ flow: HTTPFlow) -> Bool {
         guard enabled, mode != .none, probabilityPercent > 0 else { return false }
         return matcher.matches(flow)

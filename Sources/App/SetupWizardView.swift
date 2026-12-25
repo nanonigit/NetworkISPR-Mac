@@ -76,7 +76,7 @@ struct SetupWizardView: View {
                             Text("Check existing sharing before setup").font(.headline)
                             Text("「システム設定 → 一般 → 共有 → インターネット共有」で、共有元にiPhone USB、共有先にWi-Fiを選択します。Wi-Fiのネットワーク名とパスワードを設定し、共有を有効にしてください。")
                         }
-                        Button("システム設定を開く") { model.openSystemSettings() }.buttonStyle(.borderedProminent)
+                        Button("システム設定を開く") { model.openSystemSettings() }.isprProminentButton()
                         StatusRow(title: "Wi-Fi検出", value: model.snapshot?.wifiInterfaces.map(\.name).joined(separator: ", ") ?? "未検出", symbol: "wifi")
                         Button("Check sharing status") { Task { await model.inspectSharing() } }
                             .disabled(model.checkingSharing)
@@ -110,7 +110,7 @@ struct SetupWizardView: View {
                         SharedPathStatus(model: model)
                         Text("Client observations do not prove NAT translation").font(.caption).foregroundStyle(.secondary)
                         Button("ダッシュボードで取得回線を選ぶ") { model.destination = .dashboard }
-                            .buttonStyle(.borderedProminent)
+                            .isprProminentButton()
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -148,7 +148,7 @@ struct UplinkProbeControls: View {
             .foregroundStyle(.secondary)
         HStack {
             Button(LocalizedStringKey(actionTitle), action: verify)
-                .buttonStyle(.borderedProminent)
+                .isprProminentButton()
                 .disabled((uplink != .readyForTest && uplink != .verified) || model.isProbingUplink)
             if model.isProbingUplink {
                 ProgressView().controlSize(.small)

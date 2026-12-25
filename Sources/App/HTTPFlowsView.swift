@@ -37,17 +37,23 @@ struct HTTPFlowsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            proxyControlBar.onDisappear { model.baselineEvidence = nil }
+            proxyControlBar
+                .fixedSize(horizontal: false, vertical: true)
+                .onDisappear { model.baselineEvidence = nil }
             Divider()
             filterBar
+                .fixedSize(horizontal: false, vertical: true)
             Divider()
             HSplitView {
                 flowTable
-                    .frame(minWidth: 420)
+                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
                 flowInspector
-                    .frame(minWidth: 340, idealWidth: 420)
+                    .frame(minWidth: 340, idealWidth: 420, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(1)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sheet(isPresented: $showCASheet) {
             caSheet
         }
@@ -572,11 +578,12 @@ struct ProxyLifecycleButton: View {
                 Label(LocalizedStringKey(model.isStartingProxy ? "プロキシ起動をキャンセル" : "プロキシ停止"),
                       systemImage: "stop.fill")
             }
+            .isprProminentButton(destructive: true)
         } else {
             Button(action: start) {
                 Label("プロキシ開始", systemImage: "play.fill")
             }
-            .buttonStyle(.borderedProminent)
+            .isprProminentButton()
             .disabled(model.proxyStatus.binaryPath == nil)
         }
     }

@@ -49,6 +49,11 @@ struct PacketRow: Identifiable {
     var destination: String { summary.destination + (summary.destinationPort.map { ":\($0)" } ?? "") }
 }
 
+struct PendingApprovalShortcut: Equatable {
+    let operation: SecurityOperation
+    let scope: String
+}
+
 @Observable @MainActor
 final class AppModel {
     static let shared = AppModel()
@@ -64,7 +69,10 @@ final class AppModel {
         }
     }
     var appearanceMode = UIPreferences().appearanceMode {
-        didSet { UIPreferences().setAppearanceMode(appearanceMode) }
+        didSet {
+            UIPreferences().setAppearanceMode(appearanceMode)
+            applyWindowAppearance()
+        }
     }
     var preferredColorScheme: ColorScheme? {
         switch appearanceMode {
@@ -72,6 +80,78 @@ final class AppModel {
         case .light: return .light
         case .dark: return .dark
         }
+    }
+
+    /// UAT-03: Keep AppKit window titlebar/toolbar synchronized when switching between Dark/Light/System.
+    func applyWindowAppearance() {
+        switch appearanceMode {
+        case .system:
+            NSApp?.appearance = nil
+        case .light:
+            NSApp?.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApp?.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    // UAT-04 & UAT-07: Actionable error recovery shortcuts
+    var pendingApprovalShortcut: PendingApprovalShortcut?
+    var pendingSecuritySettingsPrefill: PendingApprovalShortcut?
+    var suggestedRetryPort: Int?
+
+    func clearActionableError() {
+        errorMessage = nil
+        pendingApprovalShortcut = nil
+        suggestedRetryPort = nil
+    }
+
+    func presentError(_ error: Error) {
+        pendingApprovalShortcut = nil
+        suggestedRetryPort = nil
+        if let policyError = error as? SecurityPolicyError {
+            switch policyError {
+            case .approvalRequired(let operation, let scope):
+                pendingApprovalShortcut = PendingApprovalShortcut(operation: operation, scope: scope)
+                let opTitle = localization.text(operation.localizedTitleKey)
+                let base = policyError.localizedErrorDescription(using: localization)
+                let label = localization.resolvedLanguage == .japanese
+                    ? "必要な操作: \(opTitle)\n対象範囲: \(scope)"
+                    : "Required operation: \(opTitle)\nTarget scope: \(scope)"
+                errorMessage = "\(base)\n\n\(label)"
+            case .operationDenied(let operation, let scope):
+                let opTitle = localization.text(operation.localizedTitleKey)
+                let base = policyError.localizedErrorDescription(using: localization)
+                let label = localization.resolvedLanguage == .japanese
+                    ? "拒否された操作: \(opTitle)\n対象範囲: \(scope)"
+                    : "Denied operation: \(opTitle)\nTarget scope: \(scope)"
+                errorMessage = "\(base)\n\n\(label)"
+            default:
+                errorMessage = policyError.localizedErrorDescription(using: localization)
+            }
+            return
+        }
+        if let proxyError = error as? MitmproxyError {
+            if case .portInUse(_, _, let suggested) = proxyError {
+                suggestedRetryPort = suggested
+            }
+            errorMessage = proxyError.localizedErrorDescription(using: localization)
+            return
+        }
+        errorMessage = error.localizedDescription
+    }
+
+    func openApprovalPrefill() {
+        guard let shortcut = pendingApprovalShortcut else { return }
+        pendingSecuritySettingsPrefill = shortcut
+        clearActionableError()
+        destination = .security
+    }
+
+    func retryProxyWithSuggestedPort() {
+        guard let port = suggestedRetryPort else { return }
+        proxyListenPort = port
+        clearActionableError()
+        Task { await startProxy() }
     }
     var visibleDestinations: [Destination] {
         switch uiMode {
@@ -179,7 +259,11 @@ final class AppModel {
 
     // MARK: - Phase 2: HTTP Flows, SQLite & mitmproxy
     var flows: [HTTPFlow] = []
+    /// UAT-13: Unfiltered recent flows for Dashboard & TLS Pinning aggregation, isolated from HTTPFlowsView search filters.
+    var allFlows: [HTTPFlow] = []
     var flowDBStats: FlowDatabaseStats?
+    private var isRefreshingFlows = false
+    private var proxyFlowPollTicks = 0
     var proxyStatus = ProxyStatus(binaryPath: MitmproxyBinaryLocator.locate())
     var proxyMode: ProxyMode = .regular
     var proxyListenHost = "127.0.0.1"
@@ -682,15 +766,28 @@ final class AppModel {
     }
 
     func refreshFlows() async {
+        guard !isRefreshingFlows else { return }
+        isRefreshingFlows = true
+        defer { isRefreshingFlows = false }
         do {
             let (db, service) = try await ensureFlowServices()
-            let query = FlowQuery(
-                searchText: flowSearchText,
-                webSocketOnly: flowWebSocketOnly,
-                decryptedOnly: flowDecryptedOnly,
-                limit: 500
-            )
-            flows = try await db.fetchFlows(query: query)
+            let hasFilter = !flowSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || flowWebSocketOnly
+                || flowDecryptedOnly
+            if hasFilter {
+                let query = FlowQuery(
+                    searchText: flowSearchText,
+                    webSocketOnly: flowWebSocketOnly,
+                    decryptedOnly: flowDecryptedOnly,
+                    limit: 500
+                )
+                flows = try await db.fetchFlows(query: query)
+                allFlows = try await db.fetchFlows(query: FlowQuery(limit: 500))
+            } else {
+                let fetched = try await db.fetchFlows(query: FlowQuery(limit: 500))
+                allFlows = fetched
+                flows = fetched
+            }
             flowDBStats = try await db.statistics()
             proxyStatus = await service.status()
         } catch {
@@ -723,7 +820,7 @@ final class AppModel {
             return
         } catch {
             guard proxyStartRequest == request else { return }
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
@@ -739,7 +836,7 @@ final class AppModel {
     }
 
     var tlsPinningSuspects: [TLSPinningSuspect] {
-        TLSPinningDetector.detect(from: flows)
+        TLSPinningDetector.detect(from: allFlows)
     }
 
     func correlatedPackets(for flow: HTTPFlow) -> FlowPacketCorrelation {
@@ -1107,9 +1204,21 @@ final class AppModel {
             }
             if nextProxy != proxyStatus {
                 proxyStatus = nextProxy
-                if destination == .flows {
+                proxyFlowPollTicks = 0
+                if destination == .flows || destination == .dashboard {
                     await refreshFlows()
                 }
+            } else if nextProxy.isRunning {
+                // UAT-10: Auto-refresh Dashboard and HTTP Flows every ~1.5s while proxy is active.
+                proxyFlowPollTicks += 1
+                if proxyFlowPollTicks >= 3 {
+                    proxyFlowPollTicks = 0
+                    if destination == .dashboard || destination == .flows {
+                        await refreshFlows()
+                    }
+                }
+            } else {
+                proxyFlowPollTicks = 0
             }
         }
     }

@@ -78,6 +78,7 @@ struct NetworkISPRApp: App {
                 .id(model.language)
         }
         .defaultSize(width: 1160, height: 800)
+        .windowToolbarStyle(.unifiedCompact)
         .commands {
             CommandGroup(after: .newItem) {
                 Button(model.localization.text("PCAPを開く…")) { model.choosePCAP() }
