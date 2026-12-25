@@ -8,17 +8,17 @@ struct PacketListView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: model.importedFile?.lastPathComponent ?? model.localization.text("パケット一覧")).font(.title2.bold())
+                    Text(verbatim: model.importedFile?.lastPathComponent ?? model.localization.text("パケット一覧")).isprFont(.title2, weight: .bold)
                     Text(LocalizedStringKey(model.importedFile == nil
                          ? "ライブ表示は最新200件・4 MiBまで。取得した全パケットは容量上限内でPCAPへ保存します。"
                          : "オフラインPCAPの読込結果です。現在のネットワーク状態とは別です。"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .isprFont(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if !model.capture.files.isEmpty { Button("保存ファイルを表示") { model.revealCapture() } }
             }
-            if let message = model.importMessage { Text(message).font(.callout).foregroundStyle(.orange) }
-            if let warning = model.capture.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
+            if let message = model.importMessage { Text(message).isprFont(.callout).foregroundStyle(.orange) }
+            if let warning = model.capture.warning { Text(warning).isprFont(.caption).foregroundStyle(.orange) }
             HStack {
                 TextField("IP、ポート、プロトコル、番号で絞り込み", text: $model.filter)
                     .textFieldStyle(.roundedBorder)
@@ -44,14 +44,14 @@ struct PacketListView: View {
                     ScrollView([.vertical, .horizontal]) {
                         if let row = model.rows.first(where: { $0.id == selection }) {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("#\(row.id) · \(row.summary.protocolName) · \(row.source) → \(row.destination)").font(.headline)
+                                Text("#\(row.id) · \(row.summary.protocolName) · \(row.source) → \(row.destination)").isprFont(.headline)
                                 if let quic = row.summary.quic, let dcid = quic.dcidLength, let scid = quic.scidLength {
                                     Text("\(quic.versionLabel) · \(quic.packetType) · DCID \(dcid) B · SCID \(scid) B")
                                     Text(model.localization.text("QUIC candidate based on the long header. Payload not decrypted."))
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .isprFont(.caption).foregroundStyle(.secondary)
                                 }
                                 if row.summary.isTruncated { Text("取得長不足、またはヘッダーに不正な値があります。").foregroundStyle(.orange) }
-                                Text(row.packet.hexDump).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                                Text(row.packet.hexDump).isprFont(.caption, design: .monospaced).textSelection(.enabled)
                             }.padding()
                         } else { Text("パケットを選ぶと詳細とHexを表示します。").foregroundStyle(.secondary).padding() }
                     }.frame(minHeight: 160)
@@ -62,8 +62,8 @@ struct PacketListView: View {
                     Text(model.localization.format("取得 %@ 件", String(model.capture.packetCount)))
                     Text("Kernel drops: \(model.capture.kernelDrops.map(String.init) ?? model.localization.text("未取得"))")
                     Text("Interface drops: \(model.capture.interfaceDrops.map(String.init) ?? model.localization.text("未取得"))")
-                }.font(.caption).foregroundStyle(.secondary)
-                if let error = model.capture.statisticsError { Text(model.localization.format("統計取得エラー: %@", error)).font(.caption).foregroundStyle(.orange) }
+                }.isprFont(.caption).foregroundStyle(.secondary)
+                if let error = model.capture.statisticsError { Text(model.localization.format("統計取得エラー: %@", error)).isprFont(.caption).foregroundStyle(.orange) }
             }
         }.padding(24)
         .onChange(of: model.revision) { selection = nil }

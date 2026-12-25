@@ -75,7 +75,7 @@ struct MCPAgentView: View {
                     ))
                     .foregroundStyle(.orange)
                     Text(model.localization.text("Changes apply to this app and the stdio server. Body access and active requests have additional policy checks."))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .isprFont(.caption).foregroundStyle(.secondary)
                 }.padding(8)
             }
             .disabled(model.savingMCPPolicy)
@@ -115,7 +115,7 @@ struct MCPAgentView: View {
                     if !model.activeUnmaskApprovals.isEmpty {
                         ForEach(model.activeUnmaskApprovals) { ap in
                             Text("承認中: session=\(ap.sessionID) / flow=\(ap.flowID) / \(ap.oneShot ? "One-shot" : "TTL") / 期限: \(ap.expiresAt.formatted(date: .omitted, time: .standard))")
-                                .font(.caption.monospaced())
+                                .isprFont(.caption, design: .monospaced)
                                 .foregroundStyle(.orange)
                         }
                     }
@@ -126,12 +126,12 @@ struct MCPAgentView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(MCPServer.toolCatalog) { tool in
                         HStack(alignment: .top) {
-                            Text(tool.name).font(.caption.monospaced().bold()).frame(width: 170, alignment: .leading)
+                            Text(tool.name).isprFont(.caption, weight: .bold, design: .monospaced).frame(width: 170, alignment: .leading)
                             Text(tool.category.rawValue)
-                                .font(.caption2.monospaced())
+                                .isprFont(.caption2, design: .monospaced)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(tool.category == .activeAction ? Color.orange.opacity(0.2) : Color.blue.opacity(0.15), in: Capsule())
-                            Text(tool.description).font(.caption).foregroundStyle(.secondary)
+                            Text(tool.description).isprFont(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }.padding(8)
@@ -141,7 +141,7 @@ struct MCPAgentView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         TextField(model.localization.text("JSON-RPC 2.0 request"), text: $rpcRequestLine)
-                            .font(.caption.monospaced())
+                            .isprFont(.caption, design: .monospaced)
                             .onChange(of: rpcRequestLine) { needsConsoleApproval = false }
                         Button(model.localization.text("Run request")) { runConsole() }
                             .isprProminentButton()
@@ -153,7 +153,7 @@ struct MCPAgentView: View {
                     }
                     if !rpcResponseLine.isEmpty {
                         TextEditor(text: .constant(rpcResponseLine))
-                            .font(.caption.monospaced())
+                            .isprFont(.caption, design: .monospaced)
                             .frame(height: 110)
                             .border(.quaternary)
                     }
@@ -228,9 +228,9 @@ struct MCPAgentView: View {
                 HStack {
                     Toggle(model.localization.text("Enabled"), isOn: serverBinding(server, \.enabled))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(server.name).font(.headline)
+                        Text(server.name).isprFont(.headline)
                         Text(verbatim: "\(server.command) · \(server.allowedTools.joined(separator: ", "))")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .isprFont(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Toggle(model.localization.text("Allow session approval for Ask"),
@@ -267,7 +267,7 @@ struct MCPAgentView: View {
     private var auditLogSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("MCP / Agent 監査ログ（\(model.mcpAuditEntries.count)件）").font(.headline)
+                Text("MCP / Agent 監査ログ（\(model.mcpAuditEntries.count)件）").isprFont(.headline)
                 Spacer()
                 Button("更新") { Task { await model.refreshMCPState() } }
             }
@@ -278,24 +278,24 @@ struct MCPAgentView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Text(entry.decision.rawValue.uppercased())
-                                .font(.caption2.bold())
+                                .isprFont(.caption2, weight: .bold)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(decisionColor(entry.decision).opacity(0.2), in: Capsule())
                                 .foregroundStyle(decisionColor(entry.decision))
-                            Text(entry.toolName).font(.caption.monospaced().bold())
-                            Text("session: \(entry.sessionID)").font(.caption2.monospaced()).foregroundStyle(.secondary)
+                            Text(entry.toolName).isprFont(.caption, weight: .bold, design: .monospaced)
+                            Text("session: \(entry.sessionID)").isprFont(.caption2, design: .monospaced).foregroundStyle(.secondary)
                             Spacer()
                             Text(entry.timestamp.formatted(date: .omitted, time: .standard))
-                                .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                .isprFont(.caption2, design: .monospaced).foregroundStyle(.secondary)
                         }
-                        Text(entry.detail).font(.caption)
+                        Text(entry.detail).isprFont(.caption)
                         if !entry.referencedFlowIDs.isEmpty {
                             Text("参照Flow ID: \(entry.referencedFlowIDs.prefix(8).joined(separator: ", "))")
-                                .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                .isprFont(.caption2, design: .monospaced).foregroundStyle(.secondary)
                         }
                         if !entry.unmaskedFlowIDs.isEmpty {
                             Text("アンマスクFlow ID: \(entry.unmaskedFlowIDs.joined(separator: ", "))")
-                                .font(.caption2.monospaced()).foregroundStyle(.orange)
+                                .isprFont(.caption2, design: .monospaced).foregroundStyle(.orange)
                         }
                     }
                     .padding(8)

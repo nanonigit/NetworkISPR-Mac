@@ -92,9 +92,9 @@ struct AIBaselineView: View {
                         .disabled(model.baselineLearning || deviceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     Text(model.localization.text("Addresses are observations, not device identities. ALL combines devices."))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .isprFont(.caption).foregroundStyle(.secondary)
                     Text("監視中の通信は自動で正常プロファイルへ取り込みません。再学習は明示的に実行してください。")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .isprFont(.caption).foregroundStyle(.secondary)
                 }.padding(8)
             }
 
@@ -107,20 +107,20 @@ struct AIBaselineView: View {
                             HStack(alignment: .top) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
-                                        Text(profile.deviceIdentifier).font(.headline)
+                                        Text(profile.deviceIdentifier).isprFont(.headline)
                                         if profile.isInsufficientData {
                                             Text("学習不足")
-                                                .font(.caption2.bold())
+                                                .isprFont(.caption2, weight: .bold)
                                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                                 .background(Color.orange.opacity(0.2), in: Capsule())
                                                 .foregroundStyle(.orange)
                                         }
                                     }
                                     Text("サンプル: \(profile.sampleFlowCount)件 / ホスト: \(profile.knownHosts.count)件 / 観測幅: \(Int(profile.observedSpanSeconds))秒")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .isprFont(.caption).foregroundStyle(.secondary)
                                     BaselineVersionView(profile: profile, profiles: model.baselineProfiles, localization: model.localization)
                                     if let reason = profile.insufficiencyReason {
-                                        Text(reason).font(.caption2).foregroundStyle(.orange)
+                                        Text(reason).isprFont(.caption2).foregroundStyle(.orange)
                                     }
                                 }
                                 Spacer()
@@ -145,14 +145,14 @@ struct AIBaselineView: View {
             if let report = evaluationReport {
                 GroupBox("異常候補の検出結果（\(report.candidates.count)件 / 評価 \(report.evaluatedFlowCount)フロー）") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("\(report.profile.deviceIdentifier) • \(report.profile.id)").font(.caption.monospaced())
+                        Text("\(report.profile.deviceIdentifier) • \(report.profile.id)").isprFont(.caption, design: .monospaced)
                         Text(model.localization.text("Candidates are changes to review, not confirmed incidents."))
                         if let warn = report.insufficientBaselineWarning {
-                            Text(warn).font(.caption).foregroundStyle(.orange)
+                            Text(warn).isprFont(.caption).foregroundStyle(.orange)
                         }
                         if report.evaluationTruncated {
                             Text("Only the 500 most recent matching flows were evaluated. Frequency comparison was skipped.")
-                                .font(.caption).foregroundStyle(.orange)
+                                .isprFont(.caption).foregroundStyle(.orange)
                         }
                         if report.candidates.isEmpty {
                             Text("基準から逸脱する異常候補は検出されませんでした。").foregroundStyle(.secondary)
@@ -160,14 +160,14 @@ struct AIBaselineView: View {
                             ForEach(report.candidates) { c in
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack {
-                                        Text(c.severity.rawValue.uppercased()).font(.caption2.bold()).foregroundStyle(.orange)
+                                        Text(c.severity.rawValue.uppercased()).isprFont(.caption2, weight: .bold).foregroundStyle(.orange)
                                         Button("Flow ID: \(c.flowID)") { Task { await model.inspectEvidence(c) } }
-                                            .buttonStyle(.link).font(.caption.monospaced())
+                                            .buttonStyle(.link).isprFont(.caption, design: .monospaced)
                                     }
-                                    Text("観測事実: \(c.observedFact)").font(.caption)
-                                    Text(c.baselineReference).font(.caption)
+                                    Text("観測事実: \(c.observedFact)").isprFont(.caption)
+                                    Text(c.baselineReference).isprFont(.caption)
                                     CandidateExplanation(model: model, candidate: c)
-                                    Text("推測候補: \(c.hypothesisNote)").font(.caption2).foregroundStyle(.secondary)
+                                    Text("推測候補: \(c.hypothesisNote)").isprFont(.caption2).foregroundStyle(.secondary)
                                 }
                                 .padding(8)
                                 .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
@@ -286,13 +286,13 @@ struct AIBaselineView: View {
 
             if let usage = lastUsage, aiDraft.isEmpty {
                 Text(String(format: "推定使用量: 入力 %d tok / 出力 %d tok · 概算料金: $%.5f", usage.promptTokens, usage.completionTokens, usage.estimatedUSD))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .isprFont(.caption).foregroundStyle(.secondary)
             }
 
             let visibleReport = aiDraft.isEmpty ? reportText : aiDraft
             if !visibleReport.isEmpty {
                 TextEditor(text: .constant(visibleReport))
-                    .font(.caption.monospaced())
+                    .isprFont(.caption, design: .monospaced)
                     .frame(minHeight: 260)
                     .border(.quaternary)
             }
@@ -371,7 +371,7 @@ private struct BaselineVersionView: View {
                     }.textSelection(.enabled)
                 }
             }
-        }.font(.caption)
+        }.isprFont(.caption)
     }
 }
 
@@ -404,7 +404,7 @@ private struct CandidateExplanation: View {
                 Text("\(model.localization.text("AI interpretation")) • Flow ID: \(candidate.flowID)").bold()
                 Text(answer).textSelection(.enabled)
             }
-        }.font(.caption).onDisappear { task?.cancel() }
+        }.isprFont(.caption).onDisappear { task?.cancel() }
     }
 }
 

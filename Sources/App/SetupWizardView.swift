@@ -20,10 +20,10 @@ struct SetupWizardView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(LocalizedStringKey(titles[model.wizardStep])).font(.title.bold())
+                    Text(LocalizedStringKey(titles[model.wizardStep])).isprFont(.title, weight: .bold)
                     switch model.wizardStep {
                     case 0:
-                        Text("iPhoneをUSBで接続してください") .font(.headline)
+                        Text("iPhoneをUSBで接続してください") .isprFont(.headline)
                         Text("iPhoneの「このコンピュータを信頼」を確認し、「設定 → インターネット共有」を有効にします。")
                         let candidates = model.snapshot?.iPhoneCandidates ?? []
                         StatusRow(title: "USB回線候補", value: candidates.isEmpty ? "未検出" : candidates.map(\.name).joined(separator: ", "), symbol: "cable.connector")
@@ -31,10 +31,10 @@ struct SetupWizardView: View {
                             Text(candidate.usbHardware.map { model.localization.format("%@: USB機器情報「%@」による候補", candidate.name,
                                 $0.productName.isEmpty ? model.localization.text("製品名なし") : $0.productName) }
                                  ?? model.localization.format("%@: サービス表示名による候補。USB機器情報は未確認です。", candidate.name))
-                                .font(.callout).foregroundStyle(.secondary)
+                                .isprFont(.callout).foregroundStyle(.secondary)
                         }
                         ForEach(model.snapshot?.warnings ?? [], id: \.self) { warning in
-                            Text(warning).font(.callout).foregroundStyle(.orange)
+                            Text(warning).isprFont(.callout).foregroundStyle(.orange)
                         }
                         Text("未検出の場合はデータ通信対応ケーブル、iPhoneのロック解除、信頼確認を確認して再検出してください。候補の情報だけではテザリング疎通を確認できません。")
                             .foregroundStyle(.secondary)
@@ -44,7 +44,7 @@ struct SetupWizardView: View {
                             model.verifyUplink()
                         }
                         Text("この試験はMacからのIPv4 HTTPSのみを確認します。USB経由のDNS、Wi-Fi共有、対象機器の通信は別途検証が必要です。")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .isprFont(.caption).foregroundStyle(.secondary)
                         Button("Open Network settings for USB IPv4") { model.openSystemSettings(usbSettings: true) }
                             .disabled(model.selectedUplink.isEmpty || model.isRefreshing || model.isRetryingDHCP)
                         Button("Switch USB IPv4 to DHCP") {
@@ -65,15 +65,15 @@ struct SetupWizardView: View {
                             .disabled(model.selectedUplink.isEmpty || model.isRefreshing || model.isRetryingDHCP ||
                                       model.isProbingUplink || model.capture.isRunning)
                         Text("Requests a new DHCP check. USB connectivity may briefly change. Manual IP settings are preserved.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .isprFont(.caption).foregroundStyle(.secondary)
                         if let message = model.dhcpRetryMessage { Text(message) }
                     case 1:
                         if model.selectedUplink.isEmpty {
-                            Text("Check USB before changing sharing").font(.headline)
+                            Text("Check USB before changing sharing").isprFont(.headline)
                         } else if model.sharingDetected {
-                            Text("Reuse detected AP and bridge").font(.headline)
+                            Text("Reuse detected AP and bridge").isprFont(.headline)
                         } else {
-                            Text("Check existing sharing before setup").font(.headline)
+                            Text("Check existing sharing before setup").isprFont(.headline)
                             Text("「システム設定 → 一般 → 共有 → インターネット共有」で、共有元にiPhone USB、共有先にWi-Fiを選択します。Wi-Fiのネットワーク名とパスワードを設定し、共有を有効にしてください。")
                         }
                         Button("システム設定を開く") { model.openSystemSettings() }.isprProminentButton()
@@ -84,13 +84,13 @@ struct SetupWizardView: View {
                             StatusRow(title: "Wi-Fi AP mode", value: status.hostAccessPoints.joined(separator: ", "), symbol: "wifi")
                             StatusRow(title: "USB IPv4 method", value: status.uplinkIPv4Methods.joined(separator: ", "), symbol: "cable.connector")
                             StatusRow(title: "Active bridge candidates", value: status.activeBridges.joined(separator: ", "), symbol: "network")
-                            Text(status.observedAt, style: .time).font(.caption)
+                            Text(status.observedAt, style: .time).isprFont(.caption)
                         }
                         Toggle("システム設定で共有を有効にしたことを確認しました", isOn: $model.sharingUserConfirmed)
                         Text("このチェックは利用者の確認記録です。DHCP・NAT・対象機器の疎通はまだ自動検証していません。設定の変更で現在のWi-Fi接続が切り替わる場合があります。")
                             .foregroundStyle(.secondary)
                     case 2:
-                        Text("パケット取得の準備を確認します").font(.headline)
+                        Text("パケット取得の準備を確認します").isprFont(.headline)
                         StatusRow(title: "libpcap", value: CaptureEngine.libraryVersion, symbol: "waveform.path")
                         StatusRow(title: "特権ヘルパー", value: model.helperRegistrationStatus?.localizedDescription ?? model.localization.text("検出中"), symbol: "lock.shield")
                         StatusRow(title: "透過プロキシ", value: "Phase 2で追加予定", symbol: "arrow.left.arrow.right")
@@ -98,7 +98,7 @@ struct SetupWizardView: View {
                         Text("pfの適用・CA証明書の生成・共有設定の自動変更はまだ実行しません。")
                             .foregroundStyle(.secondary)
                     default:
-                        Text("検証機器をMacのWi-Fiへ接続します").font(.headline)
+                        Text("検証機器をMacのWi-Fiへ接続します").isprFont(.headline)
                         Text("Confirm DHCP and internet on the client")
                         TextField("Client DHCP IPv4", text: $model.captureClientIPv4)
                             .disabled(model.capture.isRunning || model.isBusy)
@@ -108,7 +108,7 @@ struct SetupWizardView: View {
                         Toggle("対象機器でWi-Fi接続とインターネット疎通を確認しました", isOn: $model.clientUserConfirmed)
                             .disabled(!model.sharingUserConfirmed)
                         SharedPathStatus(model: model)
-                        Text("Client observations do not prove NAT translation").font(.caption).foregroundStyle(.secondary)
+                        Text("Client observations do not prove NAT translation").isprFont(.caption).foregroundStyle(.secondary)
                         Button("ダッシュボードで取得回線を選ぶ") { model.destination = .dashboard }
                             .isprProminentButton()
                     }
@@ -119,7 +119,7 @@ struct SetupWizardView: View {
             HStack {
                 Button("戻る") { model.wizardStep -= 1 }.disabled(model.wizardStep == 0)
                 Spacer()
-                Text("\(model.wizardStep + 1) / 4").font(.caption).foregroundStyle(.secondary)
+                Text("\(model.wizardStep + 1) / 4").isprFont(.caption).foregroundStyle(.secondary)
                 Button(LocalizedStringKey(model.wizardStep == 3 ? "ダッシュボードへ" : "次の手順")) {
                     if model.wizardStep < 3 { model.wizardStep += 1 } else { model.destination = .dashboard }
                 }.keyboardShortcut(.defaultAction)
@@ -144,7 +144,7 @@ struct UplinkProbeControls: View {
         .disabled(candidates.isEmpty || model.isProbingUplink || model.isRetryingDHCP)
 
         Text("AppleのHTTPSページに1回接続します。モバイル通信を使用します。ネットワーク設定は変更しません。")
-            .font(.callout)
+            .isprFont(.callout)
             .foregroundStyle(.secondary)
         HStack {
             Button(LocalizedStringKey(actionTitle), action: verify)

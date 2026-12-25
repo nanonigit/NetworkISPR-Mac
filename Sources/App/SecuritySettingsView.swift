@@ -198,7 +198,7 @@ struct SecuritySettingsView: View {
                 }
 
                 Text(LocalizedStringKey(snapshot.activeProfile.descriptionKey))
-                    .font(.callout)
+                    .isprFont(.callout)
                     .foregroundStyle(.secondary)
 
                 LabeledContent(LocalizedStringKey("Audit events")) {
@@ -261,7 +261,7 @@ struct SecuritySettingsView: View {
                 }
                 .foregroundStyle(.secondary)
                 Text(LocalizedStringKey("macOS blocking guidance"))
-                    .font(.callout)
+                    .isprFont(.callout)
                     .foregroundStyle(.secondary)
             }
 
@@ -280,7 +280,7 @@ struct SecuritySettingsView: View {
         Form {
             Section {
                 Text(LocalizedStringKey("Each change requires macOS administrator authorization. Unconnected actions save a future rule but do not enforce it yet."))
-                    .font(.callout)
+                    .isprFont(.callout)
                     .foregroundStyle(.secondary)
             }
 
@@ -290,24 +290,24 @@ struct SecuritySettingsView: View {
                         HStack(alignment: .center, spacing: 16) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(LocalizedStringKey(operation.titleKey))
-                                    .font(.body.weight(.medium))
+                                    .isprFont(.body, weight: .medium)
                                 Label(
                                     LocalizedStringKey(operation.coverage.titleKey),
                                     systemImage: operation.coverage.symbol
                                 )
-                                .font(.caption)
+                                .isprFont(.caption)
                                 .foregroundStyle(operation.coverage.color)
                                 if operation == .networkConfiguration {
                                     Text(LocalizedStringKey("Proxy listener approval scope: proxy <mode> <host>:<port>. Example: proxy regular 127.0.0.1:8080"))
-                                        .font(.caption)
+                                        .isprFont(.caption)
                                         .foregroundStyle(.secondary)
                                 } else if operation == .generateTestEvidence {
                                     Text(LocalizedStringKey("USB verification uses the scope USB uplink HTTPS verification."))
-                                        .font(.caption)
+                                        .isprFont(.caption)
                                         .foregroundStyle(.secondary)
                                 } else if operation == .networkIsolation {
                                     Text(LocalizedStringKey("Controls proxy listeners outside numeric loopback, including hostnames."))
-                                        .font(.caption)
+                                        .isprFont(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -349,7 +349,7 @@ struct SecuritySettingsView: View {
                         LocalizedStringKey("This approval applies to any target until its expiry."),
                         systemImage: "exclamationmark.triangle"
                     )
-                    .font(.callout)
+                    .isprFont(.callout)
                     .foregroundStyle(.orange)
                 } else {
                     TextField(LocalizedStringKey("Target scope"), text: $approvalScope)
@@ -367,19 +367,19 @@ struct SecuritySettingsView: View {
 
                 if approvalExpiresAt <= Date() {
                     Text(LocalizedStringKey("Approval expiry must be in the future."))
-                        .font(.callout)
+                        .isprFont(.callout)
                         .foregroundStyle(.orange)
                 }
 
                 if snapshot.disposition(for: approvalOperation) != .ask {
                     Text(LocalizedStringKey("Set this operation to Ask before adding or editing an approval."))
-                        .font(.callout)
+                        .isprFont(.callout)
                         .foregroundStyle(.secondary)
                 }
 
                 if !approvalAppliesToAllScopes && approvalScope.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(LocalizedStringKey("対象範囲を入力するか「すべての対象に適用」をオンにしてください。"))
-                        .font(.callout)
+                        .isprFont(.callout)
                         .foregroundStyle(.orange)
                 }
 
@@ -407,9 +407,9 @@ struct SecuritySettingsView: View {
                         HStack(alignment: .top, spacing: 16) {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(LocalizedStringKey(approval.operation.titleKey))
-                                    .font(.body.weight(.medium))
+                                    .isprFont(.body, weight: .medium)
                                 Text(approval.scope)
-                                    .font(.callout.monospaced())
+                                    .isprFont(.callout, design: .monospaced)
                                     .textSelection(.enabled)
                                 HStack(spacing: 8) {
                                     Text(LocalizedStringKey(approval.oneShot ? "Single use" : "Reusable"))
@@ -417,7 +417,7 @@ struct SecuritySettingsView: View {
                                     Text(LocalizedStringKey(approval.expiresAt > Date() ? "Expires" : "Expired"))
                                     Text(approval.expiresAt, format: .dateTime.year().month().day().hour().minute())
                                 }
-                                .font(.caption)
+                                .isprFont(.caption)
                                 .foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -454,7 +454,7 @@ struct SecuritySettingsView: View {
                 .disabled(isUpdatingAudit)
 
                 Text(LocalizedStringKey("The log stores policy metadata only, up to 512 events. Packet and request contents are not recorded."))
-                    .font(.callout)
+                    .isprFont(.callout)
                     .foregroundStyle(.secondary)
 
                 Button(LocalizedStringKey("Clear policy audit history"), role: .destructive) {
@@ -493,7 +493,7 @@ struct SecuritySettingsView: View {
             }
             TextField(LocalizedStringKey("Retention days (1–3650)"), text: $mcpRetentionInput)
             Text(LocalizedStringKey("Automatic cleanup runs on audit activity, at most once every 24 hours, when the audit policy allows it."))
-                .font(.callout)
+                .isprFont(.callout)
                 .foregroundStyle(.secondary)
 
             Button(LocalizedStringKey("Save MCP retention period")) {
@@ -525,7 +525,7 @@ struct SecuritySettingsView: View {
             }
             if let mcpAuditFeedback {
                 Text(mcpAuditFeedback)
-                    .font(.callout)
+                    .isprFont(.callout)
                     .foregroundStyle(.secondary)
             }
         }
@@ -536,10 +536,10 @@ struct SecuritySettingsView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(LocalizedStringKey(event.kind.titleKey))
-                    .font(.body.weight(.medium))
+                    .isprFont(.body, weight: .medium)
                 Spacer()
                 Text(event.timestamp, format: .dateTime.year().month().day().hour().minute().second())
-                    .font(.caption.monospacedDigit())
+                    .isprFont(.caption, monospacedDigit: true)
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
@@ -553,11 +553,11 @@ struct SecuritySettingsView: View {
                     Text(LocalizedStringKey(outcome.titleKey))
                 }
             }
-            .font(.caption)
+            .isprFont(.caption)
             .foregroundStyle(.secondary)
             if let scope = event.scope {
                 Text(scope)
-                    .font(.caption.monospaced())
+                    .isprFont(.caption, design: .monospaced)
                     .textSelection(.enabled)
             }
             if let expiry = event.approvalExpiresAt {
@@ -569,12 +569,12 @@ struct SecuritySettingsView: View {
                     Text(LocalizedStringKey("Expires"))
                     Text(expiry, format: .dateTime.year().month().day().hour().minute())
                 }
-                .font(.caption2)
+                .isprFont(.caption2)
                 .foregroundStyle(.secondary)
             }
             if let approvalID = event.approvalID {
                 Text(model.localization.format("Approval ID: %@", String(approvalID.prefix(8))))
-                    .font(.caption2.monospaced())
+                    .isprFont(.caption2, design: .monospaced)
                     .foregroundStyle(.secondary)
             }
         }
@@ -587,8 +587,8 @@ struct SecuritySettingsView: View {
                 .foregroundStyle(connected == true ? .green : connected == false ? .secondary : .orange)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 3) {
-                Text(LocalizedStringKey(title)).font(.body.weight(.medium))
-                Text(LocalizedStringKey(detail)).font(.callout).foregroundStyle(.secondary)
+                Text(LocalizedStringKey(title)).isprFont(.body, weight: .medium)
+                Text(LocalizedStringKey(detail)).isprFont(.callout).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 3)

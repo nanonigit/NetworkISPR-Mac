@@ -75,7 +75,7 @@ struct HTTPFlowsView: View {
                     systemImage: model.proxyStatus.isRunning ? "dot.radiowaves.left.and.right" : "pause.circle"
                 )
                 .foregroundStyle(model.proxyStatus.isRunning ? .green : .secondary)
-                .font(.headline)
+                .isprFont(.headline)
 
                 Picker("プロキシモード", selection: $model.proxyMode) {
                     Text("Regular").tag(ProxyMode.regular)
@@ -144,11 +144,11 @@ struct HTTPFlowsView: View {
             HStack(spacing: 16) {
                 if let binary = model.proxyStatus.binaryPath {
                     Text("mitmdump: \(binary)")
-                        .font(.caption)
+                        .isprFont(.caption)
                         .foregroundStyle(.secondary)
                 } else {
                     Text("mitmdumpが見つかりません。`brew install mitmproxy` で導入するとライブHTTP/HTTPS解析が利用できます（HAR読込とSQLite閲覧は現在も利用可能）。")
-                        .font(.caption)
+                        .isprFont(.caption)
                         .foregroundStyle(.orange)
                 }
                 Spacer()
@@ -160,7 +160,7 @@ struct HTTPFlowsView: View {
                             ByteCountFormatter.string(fromByteCount: stats.databaseBytes, countStyle: .file)
                         )
                     )
-                    .font(.caption)
+                    .isprFont(.caption)
                     .foregroundStyle(.secondary)
                 }
                 Button("フローの保持期間…") { showRetentionSheet = true }
@@ -215,7 +215,7 @@ struct HTTPFlowsView: View {
                     OutlineGroup(nodes, children: \.children) { node in
                         if node.isHost {
                             Label("\(node.title) (\(node.totalFlowCount))", systemImage: "server.rack")
-                                .font(.headline)
+                                .isprFont(.headline)
                         } else {
                             DisclosureGroup("\(node.title) (\(node.flowIDs.count))") {
                                 ForEach(model.flows.filter { node.flowIDs.contains($0.id) }) { flow in
@@ -223,14 +223,14 @@ struct HTTPFlowsView: View {
                                         selectedFlowID = flow.id
                                     } label: {
                                         HStack {
-                                            Text(flow.method).font(.caption.monospaced().bold())
+                                            Text(flow.method).isprFont(.caption, weight: .bold, design: .monospaced)
                                             Text(flow.statusCode.map(String.init) ?? "-")
-                                                .font(.caption.monospaced())
+                                                .isprFont(.caption, design: .monospaced)
                                                 .foregroundStyle(statusColor(flow.statusCode))
                                             Text(flow.path).lineLimit(1)
                                             Spacer()
                                             Text(String(format: "%.0f ms", flow.durationMs))
-                                                .font(.caption2.monospaced())
+                                                .isprFont(.caption2, design: .monospaced)
                                                 .foregroundStyle(.secondary)
                                         }
                                     }
@@ -244,12 +244,12 @@ struct HTTPFlowsView: View {
                 Table(model.flows, selection: $model.inspectedFlowID) {
                     TableColumn("Method") { flow in
                         Text(flow.method)
-                            .font(.system(.body, design: .monospaced).bold())
+                            .isprFont(.body, weight: .bold, design: .monospaced)
                     }.width(min: 55, ideal: 68)
                     TableColumn("Status") { flow in
                         Text(flow.statusCode.map(String.init) ?? "-")
                             .foregroundStyle(statusColor(flow.statusCode))
-                            .font(.system(.body, design: .monospaced))
+                            .isprFont(.body, design: .monospaced)
                     }.width(min: 48, ideal: 56)
                     TableColumn("Host") { flow in
                         Text(flow.host).lineLimit(1)
@@ -259,13 +259,13 @@ struct HTTPFlowsView: View {
                     }.width(min: 140, ideal: 220)
                     TableColumn("TLS / Proto") { flow in
                         Text(flow.isWebSocket ? "WS (\(flow.webSocketFrames.count))" : flow.tlsState.label)
-                            .font(.caption)
+                            .isprFont(.caption)
                             .foregroundStyle(tlsColor(flow.tlsState))
                             .lineLimit(1)
                     }.width(min: 95, ideal: 125)
                     TableColumn("Time") { flow in
                         Text(String(format: "%.0f ms", flow.durationMs))
-                            .font(.system(.caption, design: .monospaced))
+                            .isprFont(.caption, design: .monospaced)
                     }.width(min: 55, ideal: 68)
                 }
             }
@@ -319,7 +319,7 @@ struct HTTPFlowsView: View {
 
     private func overviewSection(_ flow: HTTPFlow) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            LabeledContent("Flow ID") { Text(flow.id).font(.caption.monospaced()).textSelection(.enabled) }
+            LabeledContent("Flow ID") { Text(flow.id).isprFont(.caption, design: .monospaced).textSelection(.enabled) }
             LabeledContent("URL") { Text(flow.urlString).textSelection(.enabled) }
             LabeledContent("Protocol") { Text(flow.httpVersion) }
             LabeledContent("TLS") {
@@ -328,33 +328,33 @@ struct HTTPFlowsView: View {
             }
             if case .failed(let reason) = flow.tlsState {
                 Text("復号制約: \(reason)")
-                    .font(.caption)
+                    .isprFont(.caption)
                     .foregroundStyle(.red)
             }
             if case .passthrough(let reason) = flow.tlsState {
                 Text("パススルー: \(reason)")
-                    .font(.caption)
+                    .isprFont(.caption)
                     .foregroundStyle(.orange)
             }
             LabeledContent("Duration") { Text(String(format: "%.1f ms", flow.durationMs)) }
             LabeledContent("Request Size") { Text("\(flow.requestBody.count) bytes") }
             LabeledContent("Response Size") { Text("\(flow.responseBody.count) bytes") }
             if let client = flow.clientAddress {
-                LabeledContent("Client") { Text(client).font(.monospaced(.body)()) }
+                LabeledContent("Client") { Text(client).isprFont(.body, design: .monospaced) }
             }
             if let server = flow.serverAddress {
-                LabeledContent("Server") { Text(server).font(.monospaced(.body)()) }
+                LabeledContent("Server") { Text(server).isprFont(.body, design: .monospaced) }
             }
             Divider()
             let corr = model.correlatedPackets(for: flow)
             VStack(alignment: .leading, spacing: 6) {
-                Text("関連PCAPパケット（5-tuple + UTC照合）").font(.headline)
+                Text("関連PCAPパケット（5-tuple + UTC照合）").isprFont(.headline)
                 if corr.matchedPacketNumbers.isEmpty {
                     Text("一致するPCAPパケットはありません（Packets画面でPCAP読込または取得後に照合されます）。")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .isprFont(.caption).foregroundStyle(.secondary)
                 } else {
                     Text("信頼度: \(corr.confidence.rawValue) · 一致 \(corr.matchedPacketNumbers.count)件")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .isprFont(.caption).foregroundStyle(.secondary)
                     HStack {
                         ForEach(corr.matchedPacketNumbers.prefix(6), id: \.self) { num in
                             Button("Packet #\(num)") {
@@ -371,27 +371,27 @@ struct HTTPFlowsView: View {
 
     private func headersAndBodySection(headers: [HTTPHeader], body: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Headers (\(headers.count))").font(.headline)
+            Text("Headers (\(headers.count))").isprFont(.headline)
             if headers.isEmpty {
-                Text("ヘッダーなし").font(.caption).foregroundStyle(.secondary)
+                Text("ヘッダーなし").isprFont(.caption).foregroundStyle(.secondary)
             } else {
                 ForEach(headers) { header in
                     HStack(alignment: .top, spacing: 6) {
                         Text(header.name + ":")
-                            .font(.caption.monospaced().bold())
+                            .isprFont(.caption, weight: .bold, design: .monospaced)
                         Text(header.value)
-                            .font(.caption.monospaced())
+                            .isprFont(.caption, design: .monospaced)
                             .textSelection(.enabled)
                     }
                 }
             }
             Divider()
-            Text("Body").font(.headline)
+            Text("Body").isprFont(.headline)
             if body.isEmpty {
-                Text("ボディなし").font(.caption).foregroundStyle(.secondary)
+                Text("ボディなし").isprFont(.caption).foregroundStyle(.secondary)
             } else {
                 Text(body)
-                    .font(.caption.monospaced())
+                    .isprFont(.caption, design: .monospaced)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
@@ -403,24 +403,24 @@ struct HTTPFlowsView: View {
     private func webSocketSection(_ frames: [WebSocketFrameRecord]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if frames.isEmpty {
-                Text("WebSocketフレームはありません。").font(.caption).foregroundStyle(.secondary)
+                Text("WebSocketフレームはありません。").isprFont(.caption).foregroundStyle(.secondary)
             } else {
                 ForEach(frames) { frame in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(frame.direction == .clientToServer ? "↑ Client" : "↓ Server")
-                                .font(.caption.bold())
+                                .isprFont(.caption, weight: .bold)
                                 .foregroundStyle(frame.direction == .clientToServer ? .blue : .green)
                             Text(frame.opcode.rawValue.uppercased())
-                                .font(.caption2.monospaced())
+                                .isprFont(.caption2, design: .monospaced)
                                 .foregroundStyle(.secondary)
                             Spacer()
                             Text("\(frame.byteCount) B")
-                                .font(.caption2.monospaced())
+                                .isprFont(.caption2, design: .monospaced)
                                 .foregroundStyle(.secondary)
                         }
                         Text(frame.payloadPreview)
-                            .font(.caption.monospaced())
+                            .isprFont(.caption, design: .monospaced)
                             .textSelection(.enabled)
                     }
                     .padding(8)
@@ -432,7 +432,7 @@ struct HTTPFlowsView: View {
 
     private var caSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("mitmproxy CA証明書管理").font(.title3.bold())
+            Text("mitmproxy CA証明書管理").isprFont(.title3, weight: .bold)
             let ca = model.proxyStatus.caStatus
             LabeledContent("状態") {
                 switch ca.state {
@@ -443,16 +443,16 @@ struct HTTPFlowsView: View {
             }
             LabeledContent("格納先") {
                 Text(ca.certificatePEMPath.path)
-                    .font(.caption.monospaced())
+                    .isprFont(.caption, design: .monospaced)
                     .textSelection(.enabled)
             }
             if let fp = ca.sha256Fingerprint {
                 LabeledContent("SHA-256") {
-                    Text(fp).font(.caption.monospaced()).textSelection(.enabled)
+                    Text(fp).isprFont(.caption, design: .monospaced).textSelection(.enabled)
                 }
             }
             Text("NetworkISPRはOSのシステムキーチェーンを自動変更しません。HTTPS復号を行う許可済み対象機器へ手動で証明書をインストールしてください。証明書ピンニングを行うアプリは復号できない場合があります。")
-                .font(.caption)
+                .isprFont(.caption)
                 .foregroundStyle(.secondary)
             HStack {
                 Button("CA証明書を書き出す") {
@@ -473,7 +473,7 @@ struct HTTPFlowsView: View {
                     .keyboardShortcut(.cancelAction)
             }
             if let caActionMessage {
-                Text(caActionMessage).font(.caption).textSelection(.enabled)
+                Text(caActionMessage).isprFont(.caption).textSelection(.enabled)
             }
         }
         .padding(20)
@@ -513,19 +513,19 @@ struct HTTPFlowsView: View {
 
     private var pinningSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("TLS Pinning 疑いホスト一覧（TD-08）").font(.title3.bold())
+            Text("TLS Pinning 疑いホスト一覧（TD-08）").isprFont(.title3, weight: .bold)
             Text("TLSハンドシェイク失敗（bad_certificate / unknown_ca 等）から自動抽出したホストです。")
-                .font(.caption).foregroundStyle(.secondary)
+                .isprFont(.caption).foregroundStyle(.secondary)
             List(model.tlsPinningSuspects) { s in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(s.host).font(.headline.monospaced())
+                        Text(s.host).isprFont(.headline, design: .monospaced)
                         Spacer()
-                        Text("\(s.failureCount)回失敗").font(.caption.bold()).foregroundStyle(.orange)
+                        Text("\(s.failureCount)回失敗").isprFont(.caption, weight: .bold).foregroundStyle(.orange)
                     }
-                    Text("検出指標: \(s.matchedIndicators.joined(separator: ", "))").font(.caption)
-                    Text("Flow ID: \(s.sampleFlowIDs.prefix(4).joined(separator: ", "))").font(.caption2.monospaced()).foregroundStyle(.secondary)
-                    Text(s.recommendedAction).font(.caption2).foregroundStyle(.secondary)
+                    Text("検出指標: \(s.matchedIndicators.joined(separator: ", "))").isprFont(.caption)
+                    Text("Flow ID: \(s.sampleFlowIDs.prefix(4).joined(separator: ", "))").isprFont(.caption2, design: .monospaced).foregroundStyle(.secondary)
+                    Text(s.recommendedAction).isprFont(.caption2).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
             }
@@ -607,7 +607,7 @@ private struct FlowRetentionSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("フローの保持期間").font(.title2.bold())
+            Text("フローの保持期間").isprFont(.title2, weight: .bold)
             Text("指定した期間より古いHTTPフローの件数を確認してから削除できます。")
                 .foregroundStyle(.secondary)
             TextField("保持日数（1〜3650）", text: $retentionDays)
@@ -629,7 +629,7 @@ private struct FlowRetentionSheet: View {
             }
             .disabled(isWorking)
             Text("自動整理は、新しいHTTPフローを受信したときに、削除ポリシーが許可していれば24時間に一度まで実行します。")
-                .font(.callout)
+                .isprFont(.callout)
                 .foregroundStyle(.secondary)
             Divider()
             if let preview {

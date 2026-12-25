@@ -7,7 +7,9 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             List(model.visibleDestinations, selection: $model.destination) { item in
-                Label(LocalizedStringKey(item.rawValue), systemImage: item.symbol).tag(item)
+                Label(LocalizedStringKey(item.rawValue), systemImage: item.symbol)
+                    .isprFont(.body)
+                    .tag(item)
             }
             .listStyle(.sidebar)
             .navigationTitle("NetworkISPR Mac")
@@ -21,9 +23,9 @@ struct RootView: View {
                         .foregroundStyle(model.capture.isRunning ? .green : .primary)
                     HStack(spacing: 6) {
                         Text(LocalizedStringKey("Phase 1–7 コア実装済み"))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .isprFont(.caption).foregroundStyle(.secondary)
                         Text(model.uiMode.rawValue)
-                            .font(.caption2.bold())
+                            .isprFont(.caption2, weight: .bold)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color.accentColor.opacity(0.18), in: Capsule())
                     }
@@ -65,6 +67,28 @@ struct RootView: View {
                         }
                         .pickerStyle(.inline)
                         .labelsHidden()
+
+                        Divider()
+
+                        Section(model.localization.text("フォントサイズ") + " (\(model.fontScalePercentage)%)") {
+                            ForEach(FontScalePreset.allCases) { preset in
+                                Button {
+                                    model.fontScale = preset.scale
+                                } label: {
+                                    if abs(model.fontScale - preset.scale) < 0.005 {
+                                        Label(LocalizedStringKey(presetLabelKey(preset)), systemImage: "checkmark")
+                                    } else {
+                                        Text(LocalizedStringKey(presetLabelKey(preset)))
+                                    }
+                                }
+                            }
+                        }
+
+                        Divider()
+
+                        SettingsLink {
+                            Label(LocalizedStringKey("フォント設定…"), systemImage: "textformat.size")
+                        }
                     } label: { Text(model.localization.text("外観")) }
 
                     Menu {
@@ -92,6 +116,8 @@ struct RootView: View {
                 }
             }
         }
+        .font(.system(size: 13 * model.fontScale))
+        .environment(\.isprFontScale, model.fontScale)
         .preferredColorScheme(model.preferredColorScheme)
         .onAppear { model.applyWindowAppearance() }
         .alert("操作を完了できません", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.clearActionableError() } })) {
@@ -125,6 +151,14 @@ struct RootView: View {
             }
         }
     }
+    private func presetLabelKey(_ preset: FontScalePreset) -> String {
+        switch preset {
+        case .small: return "小 (85%)"
+        case .standard: return "標準 (100%)"
+        case .large: return "大 (115%)"
+        case .extraLarge: return "特大 (130%)"
+        }
+    }
 }
 
 struct StatusRow: View {
@@ -144,7 +178,7 @@ struct InterfaceListView: View {
     @Bindable var model: AppModel
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("このMacで観測したインターフェース").font(.title2.bold())
+            Text("このMacで観測したインターフェース").isprFont(.title2, weight: .bold)
             Text("アドレスや回線の存在は、対象機器からのインターネット疎通を証明しません。")
                 .foregroundStyle(.secondary)
             Table(model.snapshot?.interfaces ?? []) {
@@ -156,7 +190,7 @@ struct InterfaceListView: View {
             }
             if let date = model.snapshot?.observedAt {
                 Text(model.localization.format("最終観測: %@", date.formatted(.dateTime.locale(model.localization.locale))))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .isprFont(.caption).foregroundStyle(.secondary)
             }
         }.padding(24)
     }
@@ -166,7 +200,7 @@ struct DevelopmentView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("完成版まで段階的に開発").font(.title2.bold())
+                Text("完成版まで段階的に開発").isprFont(.title2, weight: .bold)
                 Text("Phase 1〜7 のコア機能・UI・単体テストを実装済みです。実機受入・署名公証が残件です。")
                 GroupBox("このビルドで使える機能") {
                     Text("回線検出、4ステップ設定案内、PCAP保存/読込/リングバッファ切替、SQLite・mitmproxy統合（HTTP/HTTPS/WS/HAR/CA）、TLS Pinning疑い抽出、PCAP↔HTTP相互リンク、Structure/Sequence・Rewrite・Map・Breakpoint・Throttling・プロキシ層障害シミュレーション、Repeater・Intruder・Decoder・Comparer・Site Map・Passive/Active Scanner、Cloud/Local AI・機器ベースライン異常候補・根拠レポート、stdio MCP Server/Client・監査ログ、Simple/Advanced・ダークモード・日英切替。")

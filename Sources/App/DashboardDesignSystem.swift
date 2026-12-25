@@ -42,9 +42,9 @@ struct ISPRStatusBadge: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: icon ?? status.defaultIcon)
-                .font(.caption2)
+                .isprFont(.caption2)
             Text(label)
-                .font(.caption2.weight(.semibold))
+                .isprFont(.caption2, weight: .semibold)
                 .lineLimit(1)
         }
         .foregroundStyle(status.color)
@@ -85,14 +85,14 @@ struct ISPRCard<Content: View>: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(title)
-                            .font(.headline)
+                            .isprFont(.headline)
                         if let badgeText {
                             ISPRStatusBadge(label: badgeText, status: badgeStatus)
                         }
                     }
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.caption)
+                            .isprFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -100,7 +100,7 @@ struct ISPRCard<Content: View>: View {
                 if let actionTitle, let action {
                     Button(actionTitle, action: action)
                         .buttonStyle(.link)
-                        .font(.caption)
+                        .isprFont(.caption)
                 }
             }
             content()
@@ -140,23 +140,23 @@ struct ISPRSummaryKPICard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label(title, systemImage: icon)
-                    .font(.caption.weight(.semibold))
+                    .isprFont(.caption, weight: .semibold)
                     .foregroundStyle(color)
                     .lineLimit(1)
                 Spacer()
                 if action != nil {
                     Image(systemName: "chevron.right")
-                        .font(.caption2)
+                        .isprFont(.caption2)
                         .foregroundStyle(.tertiary)
                 }
             }
             Text(value)
-                .font(.title2.bold())
+                .isprFont(.title2, weight: .bold)
                 .monospacedDigit()
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             Text(detail)
-                .font(.caption)
+                .isprFont(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -184,11 +184,11 @@ struct ISPREmergencyBanner: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.octagon.fill")
-                .font(.title3)
+                .isprFont(.title3)
                 .foregroundStyle(.red)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline).foregroundStyle(.red)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(title).isprFont(.headline).foregroundStyle(.red)
+                Text(detail).isprFont(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             Button(role: .destructive, action: action) {
@@ -210,5 +210,90 @@ extension View {
             .buttonStyle(.borderedProminent)
             .tint(destructive ? .red : .blue)
             .foregroundStyle(.white)
+    }
+
+    /// Applies a macOS-safe scaled font driven by `\.isprFontScale` so 80%–140% font scaling
+    /// visibly resizes all headings, body text, badges, captions, and monospaced text immediately.
+    func isprFont(
+        _ style: ISPRTextStyle,
+        weight: Font.Weight? = nil,
+        design: Font.Design = .default,
+        monospacedDigit: Bool = false
+    ) -> some View {
+        modifier(ISPRScaledFontModifier(
+            style: style,
+            weight: weight,
+            design: design,
+            monospacedDigits: monospacedDigit
+        ))
+    }
+}
+
+private struct ISPRFontScaleKey: EnvironmentKey {
+    static let defaultValue: Double = 1.0
+}
+
+extension EnvironmentValues {
+    var isprFontScale: Double {
+        get { self[ISPRFontScaleKey.self] }
+        set { self[ISPRFontScaleKey.self] = newValue }
+    }
+}
+
+enum ISPRTextStyle {
+    case largeTitle
+    case title
+    case title2
+    case title3
+    case headline
+    case subheadline
+    case body
+    case callout
+    case caption
+    case caption2
+    case heroIcon
+
+    var baseSize: CGFloat {
+        switch self {
+        case .largeTitle: return 26
+        case .title: return 22
+        case .title2: return 17
+        case .title3: return 15
+        case .headline: return 13
+        case .subheadline: return 12
+        case .body: return 13
+        case .callout: return 12
+        case .caption: return 11
+        case .caption2: return 10
+        case .heroIcon: return 34
+        }
+    }
+
+    var defaultWeight: Font.Weight {
+        switch self {
+        case .headline: return .semibold
+        default: return .regular
+        }
+    }
+}
+
+private struct ISPRScaledFontModifier: ViewModifier {
+    @Environment(\.isprFontScale) private var scale
+    let style: ISPRTextStyle
+    let weight: Font.Weight?
+    let design: Font.Design
+    let monospacedDigits: Bool
+
+    func body(content: Content) -> some View {
+        let baseFont = Font.system(
+            size: style.baseSize * CGFloat(scale),
+            weight: weight ?? style.defaultWeight,
+            design: design
+        )
+        if monospacedDigits {
+            content.font(baseFont.monospacedDigit())
+        } else {
+            content.font(baseFont)
+        }
     }
 }

@@ -72,7 +72,7 @@ struct TrafficRulesView: View {
                         "Throttle: \(model.trafficRules.throttle.preset.rawValue) (\(model.trafficRules.throttle.latencyMs)ms)",
                         systemImage: "tortoise"
                     )
-                    .font(.caption)
+                    .isprFont(.caption)
                     .foregroundStyle(.orange)
                 }
             }
@@ -176,9 +176,9 @@ struct TrafficRulesView: View {
                             .labelsHidden()
                             .onChange(of: rule.enabled) { model.saveTrafficRules() }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(rule.name) [\(rule.phase.rawValue)]").font(.headline)
+                            Text("\(rule.name) [\(rule.phase.rawValue)]").isprFont(.headline)
                             Text("Host: \(rule.matcher.hostContains.isEmpty ? "*" : rule.matcher.hostContains) / Path: \(rule.matcher.pathContains.isEmpty ? "*" : rule.matcher.pathContains)")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .isprFont(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(role: .destructive) {
@@ -234,9 +234,9 @@ struct TrafficRulesView: View {
                             .labelsHidden()
                             .onChange(of: rule.enabled) { model.saveTrafficRules() }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(rule.name) (HTTP \(rule.statusCode))").font(.headline)
+                            Text("\(rule.name) (HTTP \(rule.statusCode))").isprFont(.headline)
                             Text("\(rule.matcher.hostContains)\(rule.matcher.pathContains) → \(rule.localFilePath)")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .isprFont(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(role: .destructive) {
@@ -291,9 +291,9 @@ struct TrafficRulesView: View {
                             .labelsHidden()
                             .onChange(of: rule.enabled) { model.saveTrafficRules() }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(rule.name).font(.headline)
+                            Text(rule.name).isprFont(.headline)
                             Text("\(rule.matcher.hostContains) → \(rule.destinationScheme)://\(rule.destinationHost):\(rule.destinationPort)")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .isprFont(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(role: .destructive) {
@@ -350,9 +350,9 @@ struct TrafficRulesView: View {
                             .labelsHidden()
                             .onChange(of: rule.enabled) { model.saveTrafficRules() }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(rule.name) [\(rule.phase.rawValue)]").font(.headline)
+                            Text("\(rule.name) [\(rule.phase.rawValue)]").isprFont(.headline)
                             Text("Host: \(rule.matcher.hostContains.isEmpty ? "*" : rule.matcher.hostContains) / Path: \(rule.matcher.pathContains.isEmpty ? "*" : rule.matcher.pathContains)")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .isprFont(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(role: .destructive) {
@@ -480,7 +480,7 @@ struct TrafficRulesView: View {
                         Button(model.localization.text("Save and apply to proxy")) { model.saveTrafficRules() }
                             .isprProminentButton()
                         Text(model.localization.text("Proxy simulation runs without the privileged helper."))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .isprFont(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(8)
             }
@@ -490,14 +490,14 @@ struct TrafficRulesView: View {
                     ForEach(QUICCapabilityMatrix.items) { item in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack {
-                                Text(model.localization.text(item.feature)).font(.headline)
+                                Text(model.localization.text(item.feature)).isprFont(.headline)
                                 Spacer()
                                 Text(model.localization.text(item.status))
-                                    .font(.caption2.bold())
+                                    .isprFont(.caption2, weight: .bold)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
                                     .background(item.status == "Supported" ? Color.green.opacity(0.2) : Color.orange.opacity(0.2), in: Capsule())
                             }
-                            Text(model.localization.text(item.limitation)).font(.caption).foregroundStyle(.secondary)
+                            Text(model.localization.text(item.limitation)).isprFont(.caption).foregroundStyle(.secondary)
                         }
                         .padding(6)
                     }
@@ -557,7 +557,7 @@ private struct BreakpointEditor: View {
                     Button(model.localization.text("Resume unchanged")) { send(.resumeOriginal) }
                     Button(model.localization.text("Abort flow"), role: .destructive) { send(.abort) }
                 }
-            }.font(.system(.body, design: .monospaced))
+            }.isprFont(.body, design: .monospaced)
         }
     }
 }

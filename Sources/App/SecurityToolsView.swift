@@ -139,14 +139,14 @@ struct SecurityToolsView: View {
                     .isprProminentButton()
                     .disabled(repBusy || repURL.isEmpty)
                 }
-                Text("Headers (Name: Value / 1行1件)").font(.caption).foregroundStyle(.secondary)
+                Text("Headers (Name: Value / 1行1件)").isprFont(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $repHeadersText)
-                    .font(.caption.monospaced())
+                    .isprFont(.caption, design: .monospaced)
                     .frame(minHeight: 80, maxHeight: 130)
                     .border(.quaternary)
-                Text("Body").font(.caption).foregroundStyle(.secondary)
+                Text("Body").isprFont(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $repBodyText)
-                    .font(.caption.monospaced())
+                    .isprFont(.caption, design: .monospaced)
                     .frame(minHeight: 120)
                     .border(.quaternary)
             }
@@ -157,13 +157,13 @@ struct SecurityToolsView: View {
                 if let entry = repLatest {
                     if let res = entry.response {
                         HStack {
-                            Text("HTTP \(res.statusCode)").font(.headline.monospaced())
+                            Text("HTTP \(res.statusCode)").isprFont(.headline, design: .monospaced)
                             Text(String(format: "%.1f ms · %d bytes", res.durationMs, res.body.count))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .isprFont(.caption).foregroundStyle(.secondary)
                         }
                         ScrollView {
                             Text(res.bodyPreview.isEmpty ? "(empty body)" : res.bodyPreview)
-                                .font(.caption.monospaced())
+                                .isprFont(.caption, design: .monospaced)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -177,15 +177,15 @@ struct SecurityToolsView: View {
                 }
 
                 Divider()
-                Text("履歴 (\(model.repeaterHistory.count))").font(.caption.bold())
+                Text("履歴 (\(model.repeaterHistory.count))").isprFont(.caption, weight: .bold)
                 List(model.repeaterHistory) { item in
                     Button {
                         repLatest = item
                     } label: {
                         HStack {
-                            Text(item.request.method).font(.caption.monospaced().bold())
-                            Text(item.response.map { "\($0.statusCode)" } ?? "ERR").font(.caption.monospaced())
-                            Text(item.request.urlString).lineLimit(1).font(.caption)
+                            Text(item.request.method).isprFont(.caption, weight: .bold, design: .monospaced)
+                            Text(item.response.map { "\($0.statusCode)" } ?? "ERR").isprFont(.caption, design: .monospaced)
+                            Text(item.request.urlString).lineLimit(1).isprFont(.caption)
                         }
                     }.buttonStyle(.plain)
                 }
@@ -235,21 +235,21 @@ struct SecurityToolsView: View {
                             .disabled(intrAuthorizedHost.isEmpty || intrURL.isEmpty)
                         }
                     }
-                    Text("ペイロード一覧（1行1件）").font(.caption).foregroundStyle(.secondary)
+                    Text("ペイロード一覧（1行1件）").isprFont(.caption).foregroundStyle(.secondary)
                     TextEditor(text: $intrPayloadsText)
-                        .font(.caption.monospaced())
+                        .isprFont(.caption, design: .monospaced)
                         .frame(height: 80)
                         .border(.quaternary)
                 }.padding(8)
             }
 
             Table(intrResults) {
-                TableColumn("#") { Text("\($0.index)").font(.caption.monospaced()) }.width(40)
-                TableColumn("Payload") { Text($0.payload).font(.caption.monospaced()) }
-                TableColumn("Status") { Text($0.statusCode.map(String.init) ?? "ERR").font(.caption.monospaced()) }.width(65)
-                TableColumn("Bytes") { Text("\($0.responseBytes)").font(.caption.monospaced()) }.width(70)
-                TableColumn("Time") { Text(String(format: "%.0f ms", $0.durationMs)).font(.caption.monospaced()) }.width(70)
-                TableColumn("Error") { Text($0.errorMessage ?? "").font(.caption).foregroundStyle(.red) }
+                TableColumn("#") { Text("\($0.index)").isprFont(.caption, design: .monospaced) }.width(40)
+                TableColumn("Payload") { Text($0.payload).isprFont(.caption, design: .monospaced) }
+                TableColumn("Status") { Text($0.statusCode.map(String.init) ?? "ERR").isprFont(.caption, design: .monospaced) }.width(65)
+                TableColumn("Bytes") { Text("\($0.responseBytes)").isprFont(.caption, design: .monospaced) }.width(70)
+                TableColumn("Time") { Text(String(format: "%.0f ms", $0.durationMs)).isprFont(.caption, design: .monospaced) }.width(70)
+                TableColumn("Error") { Text($0.errorMessage ?? "").isprFont(.caption).foregroundStyle(.red) }
             }
         }
         .padding(14)
@@ -281,16 +281,16 @@ struct SecurityToolsView: View {
                 Spacer()
             }
             if let decError {
-                Text(decError).font(.caption).foregroundStyle(.red)
+                Text(decError).isprFont(.caption).foregroundStyle(.red)
             }
             HSplitView {
                 VStack(alignment: .leading) {
-                    Text("入力").font(.caption.bold())
-                    TextEditor(text: $decInput).font(.body.monospaced()).border(.quaternary)
+                    Text("入力").isprFont(.caption, weight: .bold)
+                    TextEditor(text: $decInput).isprFont(.body, design: .monospaced).border(.quaternary)
                 }
                 VStack(alignment: .leading) {
-                    Text("出力").font(.caption.bold())
-                    TextEditor(text: .constant(decOutput)).font(.body.monospaced()).border(.quaternary)
+                    Text("出力").isprFont(.caption, weight: .bold)
+                    TextEditor(text: .constant(decOutput)).isprFont(.body, design: .monospaced).border(.quaternary)
                 }
             }
         }
@@ -302,22 +302,22 @@ struct SecurityToolsView: View {
         let diff = TextComparer.diff(left: cmpLeft, right: cmpRight)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 16) {
-                Text("追加: +\(diff.addedCount)").foregroundStyle(.green).font(.caption.bold())
-                Text("削除: -\(diff.removedCount)").foregroundStyle(.red).font(.caption.bold())
-                Text("一致: \(diff.equalCount)").foregroundStyle(.secondary).font(.caption)
+                Text("追加: +\(diff.addedCount)").foregroundStyle(.green).isprFont(.caption, weight: .bold)
+                Text("削除: -\(diff.removedCount)").foregroundStyle(.red).isprFont(.caption, weight: .bold)
+                Text("一致: \(diff.equalCount)").foregroundStyle(.secondary).isprFont(.caption)
                 Text("バイト差分: \(diff.byteDelta >= 0 ? "+\(diff.byteDelta)" : "\(diff.byteDelta)") B")
-                    .foregroundStyle(.secondary).font(.caption)
+                    .foregroundStyle(.secondary).isprFont(.caption)
             }
             HSplitView {
                 VStack(alignment: .leading) {
                     flowMenu("Load left flow") { cmpLeft = comparison($0) }
-                    Text("Left (基準)").font(.caption.bold())
-                    TextEditor(text: $cmpLeft).font(.caption.monospaced()).border(.quaternary)
+                    Text("Left (基準)").isprFont(.caption, weight: .bold)
+                    TextEditor(text: $cmpLeft).isprFont(.caption, design: .monospaced).border(.quaternary)
                 }
                 VStack(alignment: .leading) {
                     flowMenu("Load right flow") { cmpRight = comparison($0) }
-                    Text("Right (比較対象)").font(.caption.bold())
-                    TextEditor(text: $cmpRight).font(.caption.monospaced()).border(.quaternary)
+                    Text("Right (比較対象)").isprFont(.caption, weight: .bold)
+                    TextEditor(text: $cmpRight).isprFont(.caption, design: .monospaced).border(.quaternary)
                 }
             }.frame(minHeight: 160, maxHeight: 220)
 
@@ -325,7 +325,7 @@ struct SecurityToolsView: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(diff.lines) { line in
                         Text((line.kind == .added ? "+ " : line.kind == .removed ? "- " : "  ") + line.text)
-                            .font(.caption.monospaced())
+                            .isprFont(.caption, design: .monospaced)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
@@ -353,16 +353,16 @@ struct SecurityToolsView: View {
                         ForEach(host.endpoints) { ep in
                             HStack {
                                 Text(ep.methods.joined(separator: ","))
-                                    .font(.caption.monospaced().bold())
+                                    .isprFont(.caption, weight: .bold, design: .monospaced)
                                     .frame(width: 90, alignment: .leading)
                                 Button(ep.normalizedPath) { openFlow(ep.sampleFlowID) }
-                                    .buttonStyle(.link).font(.body.monospaced())
+                                    .buttonStyle(.link).isprFont(.body, design: .monospaced)
                                 Spacer()
                                 Text(ep.statusCodes.map(String.init).joined(separator: ","))
-                                    .font(.caption.monospaced())
+                                    .isprFont(.caption, design: .monospaced)
                                     .foregroundStyle(.secondary)
                                 Text("\(ep.hitCount)x")
-                                    .font(.caption.monospaced())
+                                    .isprFont(.caption, design: .monospaced)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -395,7 +395,7 @@ struct SecurityToolsView: View {
                         catch { model.errorMessage = error.localizedDescription }
                     }
                 }
-                Text("検出数: \(findings.count)").font(.caption).foregroundStyle(.secondary)
+                Text("検出数: \(findings.count)").isprFont(.caption).foregroundStyle(.secondary)
             }
             if findings.isEmpty {
                 ContentUnavailableView("検出結果なし", systemImage: "checkmark.shield", description: Text("「パッシブ診断」を実行すると収集済みフローから根拠ID付きで課題を抽出します。"))
@@ -404,16 +404,16 @@ struct SecurityToolsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(f.severity.rawValue.uppercased())
-                                .font(.caption2.bold())
+                                .isprFont(.caption2, weight: .bold)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(severityColor(f.severity).opacity(0.2), in: Capsule())
                                 .foregroundStyle(severityColor(f.severity))
-                            Text(f.title).font(.headline)
+                            Text(f.title).isprFont(.headline)
                             Spacer()
-                            Button("Flow: \(f.flowID)") { openFlow(f.flowID) }.buttonStyle(.link).font(.caption2.monospaced())
+                            Button("Flow: \(f.flowID)") { openFlow(f.flowID) }.buttonStyle(.link).isprFont(.caption2, design: .monospaced)
                         }
-                        Text(f.detail).font(.caption)
-                        Text(f.evidence).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(f.detail).isprFont(.caption)
+                        Text(f.evidence).isprFont(.caption2, design: .monospaced).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     .padding(.vertical, 4)
                 }
@@ -463,11 +463,11 @@ struct SecurityToolsView: View {
 
             if let summary = activeSummary {
                 HStack(spacing: 16) {
-                    Text("実行数: \(summary.executedRequests)").font(.caption.bold())
-                    Text("検出: \(summary.findings.count)件").font(.caption)
+                    Text("実行数: \(summary.executedRequests)").isprFont(.caption, weight: .bold)
+                    Text("検出: \(summary.findings.count)件").isprFont(.caption)
                     if summary.blockedRedirectCount > 0 {
                         Text("スコープ外リダイレクト遮断: \(summary.blockedRedirectCount)件")
-                            .font(.caption.bold())
+                            .isprFont(.caption, weight: .bold)
                             .foregroundStyle(.orange)
                     }
                 }
@@ -475,17 +475,17 @@ struct SecurityToolsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Text(f.severity.rawValue.uppercased())
-                                .font(.caption2.bold())
+                                .isprFont(.caption2, weight: .bold)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(severityColor(f.severity).opacity(0.2), in: Capsule())
                                 .foregroundStyle(severityColor(f.severity))
-                            Text(f.checkName).font(.headline)
+                            Text(f.checkName).isprFont(.headline)
                             if f.redirectBlockedOutOfScope {
-                                Text("REDIRECT BLOCKED").font(.caption2.bold()).foregroundStyle(.orange)
+                                Text("REDIRECT BLOCKED").isprFont(.caption2, weight: .bold).foregroundStyle(.orange)
                             }
                         }
-                        Text(f.detail).font(.caption)
-                        Text(f.evidence).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                        Text(f.detail).isprFont(.caption)
+                        Text(f.evidence).isprFont(.caption2, design: .monospaced).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 3)
                 }

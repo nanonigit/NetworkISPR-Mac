@@ -88,18 +88,18 @@ struct SimpleDashboardView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: icon)
-                        .font(.title2)
+                        .isprFont(.title2)
                         .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
                     Spacer()
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.45))
                 }
                 Text(title)
-                    .font(.headline)
+                    .isprFont(.headline)
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
                 Text(detail)
-                    .font(.caption)
+                    .isprFont(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -149,7 +149,7 @@ struct SimpleDashboardView: View {
                     "推奨プロキシ: \(model.proxyListenHost):\(model.proxyListenPort)",
                     "Recommended proxy: \(model.proxyListenHost):\(model.proxyListenPort)"
                 ))
-                .font(.caption.monospaced())
+                .isprFont(.caption, design: .monospaced)
                 .foregroundStyle(.secondary)
             }
 
@@ -186,7 +186,7 @@ struct SimpleDashboardView: View {
                 }
                 .padding(.top, 8)
             }
-            .font(.caption)
+            .isprFont(.caption)
         }
     }
 
@@ -210,7 +210,7 @@ struct SimpleDashboardView: View {
                     model.destination = .setup
                 }
                 .buttonStyle(.link)
-                .font(.caption)
+                .isprFont(.caption)
             }
 
             Toggle(
@@ -271,7 +271,7 @@ struct SimpleDashboardView: View {
                 }
                 .padding(.top, 8)
             }
-            .font(.caption)
+            .isprFont(.caption)
         }
     }
 
@@ -281,7 +281,7 @@ struct SimpleDashboardView: View {
                 "手元の HAR（ブラウザやプロキシの通信記録）または classic PCAP ファイルを読み込むと、下の診断結果が自動で更新されます。",
                 "Load a HAR or classic PCAP file to immediately update the diagnosis below."
             ))
-            .font(.callout)
+            .isprFont(.callout)
             .foregroundStyle(.secondary)
 
             HStack(spacing: 12) {
@@ -320,14 +320,14 @@ struct SimpleDashboardView: View {
                 // Big Traffic-Light Status Banner
                 HStack(spacing: 14) {
                     Image(systemName: trafficLightIcon(summary.level))
-                        .font(.system(size: 34))
+                        .isprFont(.heroIcon)
                         .foregroundStyle(status.color)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(summary.headline(japanese: ja))
-                            .font(.title3.bold())
+                            .isprFont(.title3, weight: .bold)
                             .foregroundStyle(.primary)
                         Text(summary.subheadline(japanese: ja))
-                            .font(.callout)
+                            .isprFont(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -387,7 +387,7 @@ struct SimpleDashboardView: View {
                         model.uiMode = .advanced
                     }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .isprFont(.caption)
                 }
             }
         }
@@ -396,11 +396,11 @@ struct SimpleDashboardView: View {
     private func summaryLine(icon: String, color: Color, label: String, value: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Label(label, systemImage: icon)
-                .font(.caption.weight(.semibold))
+                .isprFont(.caption, weight: .semibold)
                 .foregroundStyle(color)
                 .frame(width: 130, alignment: .leading)
             Text(value)
-                .font(.callout)
+                .isprFont(.callout)
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

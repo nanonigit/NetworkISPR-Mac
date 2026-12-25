@@ -30,7 +30,7 @@ struct ExternalMCPConsole: View {
     private func console(_ server: ExternalMCPServerConfig) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(server.name).font(.title2.bold())
+                Text(server.name).isprFont(.title2, weight: .bold)
                 Spacer()
                 Text(text(work != nil ? "Working…" : (connected ? "Connected" : "Disconnected")))
                 if work != nil {
@@ -46,7 +46,7 @@ struct ExternalMCPConsole: View {
                     }
                 }
             }
-            Text(verbatim: server.command).font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: server.command).isprFont(.caption).foregroundStyle(.secondary)
             if connected {
                 HStack {
                     Picker(text("Tool"), selection: $selected) {
@@ -80,9 +80,9 @@ struct ExternalMCPConsole: View {
                 }
                 .disabled(work != nil || pendingApproval || model.savingMCPPolicy)
                 Text(verbatim: tools.first { $0.name == selected }?.description ?? "")
-                    .font(.caption).lineLimit(3)
+                    .isprFont(.caption).lineLimit(3)
                 Text(text("Tool arguments · JSON object"))
-                TextEditor(text: $arguments).font(.system(.body, design: .monospaced))
+                TextEditor(text: $arguments).isprFont(.body, design: .monospaced)
                     .frame(height: 80).disabled(work != nil || pendingApproval || model.savingMCPPolicy)
             }
             if pendingApproval {
@@ -92,7 +92,7 @@ struct ExternalMCPConsole: View {
                 }
             }
             ScrollView {
-                Text(verbatim: result).font(.system(.body, design: .monospaced))
+                Text(verbatim: result).isprFont(.body, design: .monospaced)
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }.background(.quaternary.opacity(0.3))
         }

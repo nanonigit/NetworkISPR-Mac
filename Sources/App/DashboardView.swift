@@ -122,7 +122,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Text(t("ネットワーク解析ダッシュボード", "Network Inspection Dashboard"))
-                        .font(.title2.bold())
+                        .isprFont(.title2, weight: .bold)
                     ISPRStatusBadge(
                         label: model.capture.isRunning
                             ? t("キャプチャ中", "Capturing")
@@ -134,7 +134,7 @@ struct DashboardView: View {
                     "iPhone USB上流・Mac Wi-Fi AP・パケット/HTTP/AI/MCP の状態を一目で把握し、詳細画面へ直接遷移できます。",
                     "Monitor iPhone USB uplink, Mac Wi-Fi AP, packet/HTTP inspection, AI, and MCP status with one-click drilldowns."
                 ))
-                .font(.caption)
+                .isprFont(.caption)
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 12)
@@ -160,7 +160,7 @@ struct DashboardView: View {
                 }
                 if let observed = model.snapshot?.observedAt {
                     Text(t("最終観測: ", "Last observed: ") + observed.formatted(Date.FormatStyle(date: .omitted, time: .standard).locale(model.localization.locale)))
-                        .font(.caption2)
+                        .isprFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -172,7 +172,7 @@ struct DashboardView: View {
     private func filterBar(_ snap: DashboardMetricsSnapshot) -> some View {
         ISPRFilterBar {
             Label(t("期間", "Range"), systemImage: "clock")
-                .font(.caption.weight(.semibold))
+                .isprFont(.caption, weight: .semibold)
                 .foregroundStyle(.secondary)
             Picker("", selection: $timeRange) {
                 ForEach(DashboardTimeRange.allCases) { r in
@@ -186,7 +186,7 @@ struct DashboardView: View {
             Divider().frame(height: 18)
 
             Label(t("端末", "Client"), systemImage: "desktopcomputer")
-                .font(.caption.weight(.semibold))
+                .isprFont(.caption, weight: .semibold)
                 .foregroundStyle(.secondary)
             Picker("", selection: $selectedDevice) {
                 Text(t("すべての端末", "All Clients")).tag("")
@@ -203,7 +203,7 @@ struct DashboardView: View {
                 "表示母数: フロー \(snap.filteredFlowCount)件 / パケット \(snap.packetBreakdown.totalPackets)件",
                 "Scope: \(snap.filteredFlowCount) flows / \(snap.packetBreakdown.totalPackets) packets"
             ))
-            .font(.caption)
+            .isprFont(.caption)
             .foregroundStyle(.secondary)
             .monospacedDigit()
         }
@@ -268,14 +268,14 @@ struct DashboardView: View {
     private func topologyNode(title: String, symbol: String, badge: String, status: ISPRSemanticStatus, detail: String) -> some View {
         VStack(spacing: 6) {
             Image(systemName: symbol)
-                .font(.title2)
+                .isprFont(.title2)
                 .foregroundStyle(status.color)
             Text(title)
-                .font(.caption.weight(.semibold))
+                .isprFont(.caption, weight: .semibold)
                 .lineLimit(1)
             ISPRStatusBadge(label: badge, status: status)
             Text(detail)
-                .font(.caption2.monospaced())
+                .isprFont(.caption2, design: .monospaced)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -410,10 +410,10 @@ struct DashboardView: View {
 
                         VStack(spacing: 1) {
                             Text("\(snap.filteredFlowCount)")
-                                .font(.title3.bold())
+                                .isprFont(.title3, weight: .bold)
                                 .monospacedDigit()
                             Text(t("件", "flows"))
-                                .font(.caption2)
+                                .isprFont(.caption2)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -430,11 +430,11 @@ struct DashboardView: View {
                                         .fill(httpProtocolColor(slice.kind))
                                         .frame(width: 8, height: 8)
                                     Text(slice.kind.rawValue)
-                                        .font(.caption)
+                                        .isprFont(.caption)
                                         .foregroundStyle(.primary)
                                     Spacer()
                                     Text("\(slice.count)")
-                                        .font(.caption.monospacedDigit().weight(.semibold))
+                                        .isprFont(.caption, weight: .semibold, monospacedDigit: true)
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -498,11 +498,11 @@ struct DashboardView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack {
                                     Text(item.host)
-                                        .font(.caption.monospaced())
+                                        .isprFont(.caption, design: .monospaced)
                                         .lineLimit(1)
                                     Spacer()
                                     Text("\(item.flowCount) · \(ByteCountFormatter.string(fromByteCount: Int64(item.totalBytes), countStyle: .file))")
-                                        .font(.caption2.monospacedDigit())
+                                        .isprFont(.caption2, monospacedDigit: true)
                                         .foregroundStyle(.secondary)
                                 }
                                 GeometryReader { geo in
@@ -784,12 +784,12 @@ struct DashboardView: View {
                                         status: ev.severity == .error ? .error : (ev.severity == .warning ? .warning : .primary)
                                     )
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(ev.title).font(.caption.weight(.semibold)).lineLimit(1)
-                                        Text(ev.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        Text(ev.title).isprFont(.caption, weight: .semibold).lineLimit(1)
+                                        Text(ev.detail).isprFont(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                     Spacer()
                                     Text(ev.timestamp.formatted(date: .omitted, time: .shortened))
-                                        .font(.caption2.monospacedDigit())
+                                        .isprFont(.caption2, monospacedDigit: true)
                                         .foregroundStyle(.tertiary)
                                 }
                             }
@@ -813,7 +813,7 @@ struct DashboardView: View {
             Text(LocalizedStringKey(mode == .transparent
                 ? "透過モードには構成済みの転送経路が必要です。"
                 : "通常モードでは、許可した検証機器にプロキシを設定します。"))
-                .font(.caption).foregroundStyle(.secondary)
+                .isprFont(.caption).foregroundStyle(.secondary)
             HStack {
                 ProxyLifecycleButton(model: model) { Task { await model.start() } }
                 Button("HTTPフローとプロキシ設定を開く") { model.destination = .flows }
@@ -855,7 +855,7 @@ struct DashboardView: View {
             HStack {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "desktopcomputer")
                     .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                Text(dev.deviceID).font(.caption.monospaced().bold())
+                Text(dev.deviceID).isprFont(.caption, weight: .bold, design: .monospaced)
                 if dev.hasBaseline {
                     ISPRStatusBadge(label: t("基準あり", "Baseline"), status: .active)
                 }
@@ -864,7 +864,7 @@ struct DashboardView: View {
                 }
                 Spacer()
                 Text("\(dev.flowCount) flows · \(bytesText)")
-                    .font(.caption2.monospacedDigit())
+                    .isprFont(.caption2, monospacedDigit: true)
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 5)
@@ -876,7 +876,7 @@ struct DashboardView: View {
 
     private func capabilityRow(_ title: String, status: ISPRSemanticStatus, label: String) -> some View {
         HStack {
-            Text(title).font(.caption.weight(.medium))
+            Text(title).isprFont(.caption, weight: .medium)
             Spacer()
             ISPRStatusBadge(label: label, status: status)
         }
@@ -888,10 +888,10 @@ struct DashboardView: View {
         } label: {
             HStack(spacing: 8) {
                 Circle().fill(status.color).frame(width: 8, height: 8)
-                Text(title).font(.caption.weight(.semibold))
+                Text(title).isprFont(.caption, weight: .semibold)
                 Spacer()
-                Text(detail).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1)
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                Text(detail).isprFont(.caption2, design: .monospaced).foregroundStyle(.secondary).lineLimit(1)
+                Image(systemName: "chevron.right").isprFont(.caption2).foregroundStyle(.tertiary)
             }
         }
         .buttonStyle(.plain)
@@ -899,8 +899,8 @@ struct DashboardView: View {
 
     private func emptyChartState(icon: String, text: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: icon).font(.title3).foregroundStyle(.tertiary)
-            Text(text).font(.caption).foregroundStyle(.secondary)
+            Image(systemName: icon).isprFont(.title3).foregroundStyle(.tertiary)
+            Text(text).isprFont(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, minHeight: 84, alignment: .center)
         .padding(8)

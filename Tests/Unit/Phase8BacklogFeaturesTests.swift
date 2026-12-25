@@ -140,6 +140,37 @@ final class Phase8BacklogFeaturesTests: XCTestCase {
         XCTAssertEqual(reloaded.appearanceMode, .dark)
     }
 
+    func testUIPreferencesFontScalePersistenceAndClamping() throws {
+        let suiteName = "NetworkISPRFontScaleTest-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let prefs = UIPreferences(defaults: defaults)
+        XCTAssertEqual(prefs.fontScale, 1.0, accuracy: 0.001)
+
+        // Presets
+        XCTAssertEqual(FontScalePreset.small.scale, 0.85, accuracy: 0.001)
+        XCTAssertEqual(FontScalePreset.standard.scale, 1.00, accuracy: 0.001)
+        XCTAssertEqual(FontScalePreset.large.scale, 1.15, accuracy: 0.001)
+        XCTAssertEqual(FontScalePreset.extraLarge.scale, 1.30, accuracy: 0.001)
+
+        // Normal persistence
+        prefs.setFontScale(1.15)
+        XCTAssertEqual(UIPreferences(defaults: defaults).fontScale, 1.15, accuracy: 0.001)
+
+        // Lower bound clamping
+        prefs.setFontScale(0.20)
+        XCTAssertEqual(UIPreferences(defaults: defaults).fontScale, UIPreferences.minFontScale, accuracy: 0.001)
+
+        // Upper bound clamping
+        prefs.setFontScale(3.50)
+        XCTAssertEqual(UIPreferences(defaults: defaults).fontScale, UIPreferences.maxFontScale, accuracy: 0.001)
+
+        // Non-finite fallback to default
+        XCTAssertEqual(UIPreferences.clampedFontScale(.nan), UIPreferences.defaultFontScale, accuracy: 0.001)
+        XCTAssertEqual(UIPreferences.clampedFontScale(.infinity), UIPreferences.defaultFontScale, accuracy: 0.001)
+    }
+
     private func makeIPv4TCPFrame(srcIP: [UInt8], dstIP: [UInt8], srcPort: UInt16, dstPort: UInt16) -> Data {
         var bytes: [UInt8] = []
         // Ethernet header (14 bytes): dst MAC (6), src MAC (6), EtherType IPv4 (0x0800)

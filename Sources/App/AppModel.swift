@@ -74,6 +74,42 @@ final class AppModel {
             applyWindowAppearance()
         }
     }
+    var fontScale: Double = UIPreferences().fontScale {
+        didSet {
+            let clamped = UIPreferences.clampedFontScale(fontScale)
+            if clamped != fontScale {
+                fontScale = clamped
+                return
+            }
+            UIPreferences().setFontScale(clamped)
+        }
+    }
+    var fontScalePercentage: Int {
+        Int((fontScale * 100).rounded())
+    }
+    var mappedDynamicTypeSize: DynamicTypeSize {
+        switch fontScale {
+        case ..<0.85: return .xSmall
+        case ..<0.95: return .small
+        case ..<1.05: return .medium
+        case ..<1.15: return .large
+        case ..<1.25: return .xLarge
+        case ..<1.35: return .xxLarge
+        default: return .xxxLarge
+        }
+    }
+
+    func increaseFontScale() {
+        fontScale = UIPreferences.clampedFontScale(fontScale + UIPreferences.fontScaleStep)
+    }
+
+    func decreaseFontScale() {
+        fontScale = UIPreferences.clampedFontScale(fontScale - UIPreferences.fontScaleStep)
+    }
+
+    func resetFontScale() {
+        fontScale = UIPreferences.defaultFontScale
+    }
     var preferredColorScheme: ColorScheme? {
         switch appearanceMode {
         case .system: return nil
