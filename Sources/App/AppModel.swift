@@ -110,6 +110,72 @@ final class AppModel {
     func resetFontScale() {
         fontScale = UIPreferences.defaultFontScale
     }
+
+    // MARK: - Advanced Dashboard Layout Persistence
+    var dashboardSectionOrder: [DashboardSectionID] = UIPreferences().dashboardSectionOrder {
+        didSet { UIPreferences().setDashboardSectionOrder(dashboardSectionOrder) }
+    }
+    var hiddenDashboardSections: Set<DashboardSectionID> = UIPreferences().hiddenDashboardSections {
+        didSet { UIPreferences().setHiddenDashboardSections(hiddenDashboardSections) }
+    }
+    var dashboardChartOrder: [DashboardChartID] = UIPreferences().dashboardChartOrder {
+        didSet { UIPreferences().setDashboardChartOrder(dashboardChartOrder) }
+    }
+
+    func moveDashboardSection(_ source: DashboardSectionID, to target: DashboardSectionID) {
+        guard source != target,
+              let fromIndex = dashboardSectionOrder.firstIndex(of: source),
+              let toIndex = dashboardSectionOrder.firstIndex(of: target) else { return }
+        var updated = dashboardSectionOrder
+        let moved = updated.remove(at: fromIndex)
+        updated.insert(moved, at: toIndex)
+        dashboardSectionOrder = updated
+    }
+
+    func shiftDashboardSection(_ section: DashboardSectionID, by delta: Int) {
+        guard let index = dashboardSectionOrder.firstIndex(of: section) else { return }
+        let targetIndex = index + delta
+        guard dashboardSectionOrder.indices.contains(targetIndex) else { return }
+        var updated = dashboardSectionOrder
+        updated.swapAt(index, targetIndex)
+        dashboardSectionOrder = updated
+    }
+
+    func toggleDashboardSectionVisibility(_ section: DashboardSectionID) {
+        var updated = hiddenDashboardSections
+        if updated.contains(section) {
+            updated.remove(section)
+        } else {
+            updated.insert(section)
+        }
+        hiddenDashboardSections = updated
+    }
+
+    func moveDashboardChart(_ source: DashboardChartID, to target: DashboardChartID) {
+        guard source != target,
+              let fromIndex = dashboardChartOrder.firstIndex(of: source),
+              let toIndex = dashboardChartOrder.firstIndex(of: target) else { return }
+        var updated = dashboardChartOrder
+        let moved = updated.remove(at: fromIndex)
+        updated.insert(moved, at: toIndex)
+        dashboardChartOrder = updated
+    }
+
+    func shiftDashboardChart(_ chart: DashboardChartID, by delta: Int) {
+        guard let index = dashboardChartOrder.firstIndex(of: chart) else { return }
+        let targetIndex = index + delta
+        guard dashboardChartOrder.indices.contains(targetIndex) else { return }
+        var updated = dashboardChartOrder
+        updated.swapAt(index, targetIndex)
+        dashboardChartOrder = updated
+    }
+
+    func resetDashboardLayout() {
+        UIPreferences().resetDashboardLayout()
+        dashboardSectionOrder = DashboardSectionID.defaultOrder
+        hiddenDashboardSections = []
+        dashboardChartOrder = DashboardChartID.defaultOrder
+    }
     var preferredColorScheme: ColorScheme? {
         switch appearanceMode {
         case .system: return nil

@@ -27,6 +27,9 @@ struct DashboardView: View {
     @State private var selectedDevice: String = ""
     @State private var showOperatingControls = true
     @State private var cachedSnapshot: DashboardMetricsSnapshot?
+    @State private var isEditingLayout = false
+    @State private var dropTargetSection: DashboardSectionID?
+    @State private var dropTargetChart: DashboardChartID?
 
     private var ja: Bool { model.localization.resolvedLanguage == .japanese }
     private func t(_ j: String, _ e: String) -> String { ja ? j : e }
@@ -96,17 +99,30 @@ struct DashboardView: View {
                     SimpleDashboardView(model: model, metricsSnapshot: snap)
                 } else {
                     filterBar(snap)
-                    topologyCard
-                    kpiGrid(snap, isSimple: false)
-                    chartsSection(snap)
-                    operatingModeCard
-                    operationalPanelsGrid(snap)
-                    devicesAndEventsGrid(snap)
+
+                    if isEditingLayout {
+                        editLayoutBanner
+                    }
+
+                    ForEach(model.dashboardSectionOrder) { section in
+                        if isEditingLayout {
+                            editableSectionContainer(section, snap: snap)
+                        } else if !model.hiddenDashboardSections.contains(section) {
+                            sectionContent(section, snap: snap)
+                        }
+                    }
                 }
             }
             .padding(24)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: model.uiMode) { _, newMode in
+            if newMode == .simple {
+                isEditingLayout = false
+                dropTargetSection = nil
+                dropTargetChart = nil
+            }
+        }
         .task {
             await model.refreshFlows()
         }
@@ -140,6 +156,39 @@ struct DashboardView: View {
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 8) {
+                    if model.uiMode == .advanced {
+                        if isEditingLayout {
+                            Button {
+                                withAnimation(.snappy) {
+                                    model.resetDashboardLayout()
+                                }
+                            } label: {
+                                Label(model.localization.text("デフォルト配置に戻す"), systemImage: "arrow.counterclockwise")
+                            }
+                            .buttonStyle(.bordered)
+
+                            Button {
+                                withAnimation(.snappy) {
+                                    isEditingLayout = false
+                                    dropTargetSection = nil
+                                    dropTargetChart = nil
+                                }
+                            } label: {
+                                Label(model.localization.text("編集完了"), systemImage: "checkmark")
+                            }
+                            .isprProminentButton()
+                        } else {
+                            Button {
+                                withAnimation(.snappy) {
+                                    isEditingLayout = true
+                                }
+                            } label: {
+                                Label(model.localization.text("配置を編集"), systemImage: "slider.horizontal.below.square.filled.and.square")
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+
                     Button {
                         Task {
                             await model.refresh()
@@ -368,14 +417,259 @@ struct DashboardView: View {
         }
     }
 
+    // MARK: - Layout Edit Mode Helpers
+
+    private var editLayoutBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "hand.draw")
+                .foregroundStyle(.blue)
+                .isprFont(.headline)
+            Text(model.localization.text("ドラッグまたは矢印ボタンでブロックやチャートの配置を自由に並べ替えられます。ヘッダー・緊急バナー・フィルターは最上部に固定されます。"))
+                .isprFont(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.blue.opacity(0.30), lineWidth: 1))
+    }
+
+    private func sectionTitle(_ section: DashboardSectionID) -> String {
+        switch section {
+        case .topology: return model.localization.text("検証ネットワーク経路")
+        case .kpi: return model.localization.text("KPIサマリー")
+        case .charts: return model.localization.text("ビジュアル分析チャート")
+        case .operatingMode: return model.localization.text("動作モード・操作パネル")
+        case .operationalPanels: return model.localization.text("解析状況・ランタイム")
+        case .devicesAndEvents: return model.localization.text("端末一覧・最近のイベント")
+        }
+    }
+
+    private func chartTitle(_ chart: DashboardChartID) -> String {
+        switch chart {
+        case .httpProtocol: return model.localization.text("HTTPプロトコル構成")
+        case .httpStatus: return model.localization.text("HTTPステータス分布")
+        case .topHosts: return model.localization.text("通信先ホスト上位")
+        case .packetBreakdown: return model.localization.text("パケットプロトコル内訳")
+        }
+    }
+
+    @ViewBuilder
+    private func sectionContent(_ section: DashboardSectionID, snap: DashboardMetricsSnapshot) -> some View {
+        switch section {
+        case .topology:
+            topologyCard
+        case .kpi:
+            kpiGrid(snap, isSimple: false)
+        case .charts:
+            chartsSection(snap)
+        case .operatingMode:
+            operatingModeCard
+        case .operationalPanels:
+            operationalPanelsGrid(snap)
+        case .devicesAndEvents:
+            devicesAndEventsGrid(snap)
+        }
+    }
+
+    @ViewBuilder
+    private func editableSectionContainer(_ section: DashboardSectionID, snap: DashboardMetricsSnapshot) -> some View {
+        let isHidden = model.hiddenDashboardSections.contains(section)
+        let isTargeted = (dropTargetSection == section)
+        let index = model.dashboardSectionOrder.firstIndex(of: section) ?? 0
+        let lastIndex = max(0, model.dashboardSectionOrder.count - 1)
+
+        let editBar = HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(.secondary)
+                .isprFont(.caption, weight: .semibold)
+            Text(sectionTitle(section))
+                .isprFont(.caption, weight: .semibold)
+            if isHidden {
+                ISPRStatusBadge(label: model.localization.text("非表示"), status: .standby, icon: "eye.slash")
+            }
+            Spacer()
+            Button {
+                withAnimation(.snappy) { model.shiftDashboardSection(section, by: -1) }
+            } label: {
+                Image(systemName: "arrow.up")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(index == 0)
+
+            Button {
+                withAnimation(.snappy) { model.shiftDashboardSection(section, by: 1) }
+            } label: {
+                Image(systemName: "arrow.down")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(index >= lastIndex)
+
+            Button {
+                withAnimation(.snappy) { model.toggleDashboardSectionVisibility(section) }
+            } label: {
+                Label(
+                    model.localization.text(isHidden ? "非表示" : "表示"),
+                    systemImage: isHidden ? "eye.slash" : "eye"
+                )
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.blue.opacity(isTargeted ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 8))
+
+        let container = VStack(alignment: .leading, spacing: 8) {
+            if section == .charts {
+                editBar.draggable("section:\(section.rawValue)")
+            } else {
+                editBar
+            }
+
+            sectionContent(section, snap: snap)
+                .opacity(isHidden ? 0.42 : 1.0)
+                .allowsHitTesting(section == .charts)
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(isTargeted ? Color.blue.opacity(0.06) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(
+                    isTargeted ? Color.blue : Color.secondary.opacity(0.30),
+                    style: StrokeStyle(lineWidth: isTargeted ? 2.5 : 1, dash: isTargeted ? [] : [5, 4])
+                )
+        )
+        .dropDestination(for: String.self) { items, _ in
+            guard let payload = items.first,
+                  payload.hasPrefix("section:"),
+                  let source = DashboardSectionID(rawValue: String(payload.dropFirst("section:".count))) else {
+                return false
+            }
+            withAnimation(.snappy) {
+                model.moveDashboardSection(source, to: section)
+            }
+            dropTargetSection = nil
+            return true
+        } isTargeted: { targeted in
+            if targeted {
+                dropTargetSection = section
+            } else if dropTargetSection == section {
+                dropTargetSection = nil
+            }
+        }
+
+        if section == .charts {
+            container
+        } else {
+            container.draggable("section:\(section.rawValue)")
+        }
+    }
+
     // MARK: - Swift Charts Visual Analytics
 
     private func chartsSection(_ snap: DashboardMetricsSnapshot) -> some View {
         LazyVGrid(columns: twoColumnGrid, spacing: 14) {
+            ForEach(model.dashboardChartOrder) { chartID in
+                if isEditingLayout {
+                    editableChartContainer(chartID, snap: snap)
+                } else {
+                    chartContent(chartID, snap: snap)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func chartContent(_ chartID: DashboardChartID, snap: DashboardMetricsSnapshot) -> some View {
+        switch chartID {
+        case .httpProtocol:
             httpProtocolDonutCard(snap)
+        case .httpStatus:
             httpStatusBarCard(snap)
+        case .topHosts:
             topHostsBarCard(snap)
+        case .packetBreakdown:
             packetBreakdownCard(snap)
+        }
+    }
+
+    private func editableChartContainer(_ chartID: DashboardChartID, snap: DashboardMetricsSnapshot) -> some View {
+        let isTargeted = (dropTargetChart == chartID)
+        let index = model.dashboardChartOrder.firstIndex(of: chartID) ?? 0
+        let lastIndex = max(0, model.dashboardChartOrder.count - 1)
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.secondary)
+                    .isprFont(.caption2, weight: .semibold)
+                Text(chartTitle(chartID))
+                    .isprFont(.caption2, weight: .semibold)
+                    .lineLimit(1)
+                Spacer()
+                Button {
+                    withAnimation(.snappy) { model.shiftDashboardChart(chartID, by: -1) }
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .disabled(index == 0)
+
+                Button {
+                    withAnimation(.snappy) { model.shiftDashboardChart(chartID, by: 1) }
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .disabled(index >= lastIndex)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.blue.opacity(isTargeted ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 6))
+
+            chartContent(chartID, snap: snap)
+                .allowsHitTesting(false)
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 11)
+                .fill(isTargeted ? Color.blue.opacity(0.06) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 11)
+                .strokeBorder(
+                    isTargeted ? Color.blue : Color.secondary.opacity(0.28),
+                    style: StrokeStyle(lineWidth: isTargeted ? 2.5 : 1, dash: isTargeted ? [] : [4, 3])
+                )
+        )
+        .draggable("chart:\(chartID.rawValue)")
+        .dropDestination(for: String.self) { items, _ in
+            guard let payload = items.first,
+                  payload.hasPrefix("chart:"),
+                  let source = DashboardChartID(rawValue: String(payload.dropFirst("chart:".count))) else {
+                return false
+            }
+            withAnimation(.snappy) {
+                model.moveDashboardChart(source, to: chartID)
+            }
+            dropTargetChart = nil
+            return true
+        } isTargeted: { targeted in
+            if targeted {
+                dropTargetChart = chartID
+            } else if dropTargetChart == chartID {
+                dropTargetChart = nil
+            }
         }
     }
 

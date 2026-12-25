@@ -35,10 +35,49 @@ public enum FontScalePreset: String, CaseIterable, Identifiable, Codable, Sendab
     }
 }
 
+public enum DashboardSectionID: String, CaseIterable, Identifiable, Codable, Sendable {
+    case topology
+    case kpi
+    case charts
+    case operatingMode
+    case operationalPanels
+    case devicesAndEvents
+
+    public var id: String { rawValue }
+
+    public static let defaultOrder: [DashboardSectionID] = [
+        .topology,
+        .kpi,
+        .charts,
+        .operatingMode,
+        .operationalPanels,
+        .devicesAndEvents
+    ]
+}
+
+public enum DashboardChartID: String, CaseIterable, Identifiable, Codable, Sendable {
+    case httpProtocol
+    case httpStatus
+    case topHosts
+    case packetBreakdown
+
+    public var id: String { rawValue }
+
+    public static let defaultOrder: [DashboardChartID] = [
+        .httpProtocol,
+        .httpStatus,
+        .topHosts,
+        .packetBreakdown
+    ]
+}
+
 public struct UIPreferences {
     public static let complexityKey = "NetworkISPR.uiComplexityMode"
     public static let appearanceKey = "NetworkISPR.appearanceMode"
     public static let fontScaleKey = "NetworkISPR.fontScale"
+    public static let dashboardSectionOrderKey = "NetworkISPR.dashboardSectionOrder"
+    public static let hiddenDashboardSectionsKey = "NetworkISPR.hiddenDashboardSections"
+    public static let dashboardChartOrderKey = "NetworkISPR.dashboardChartOrder"
     public static let defaultFontScale: Double = 1.0
     public static let minFontScale: Double = 0.80
     public static let maxFontScale: Double = 1.40
@@ -53,6 +92,24 @@ public struct UIPreferences {
         guard value.isFinite else { return defaultFontScale }
         let clamped = min(max(value, minFontScale), maxFontScale)
         return (clamped * 100).rounded() / 100
+    }
+
+    /// Normalizes a persisted ordering list by dropping unknown IDs, deduplicating,
+    /// and appending any missing items in `defaultOrder` sequence.
+    public static func normalizeOrder<T: RawRepresentable & Hashable>(
+        rawValues: [String],
+        defaultOrder: [T]
+    ) -> [T] where T.RawValue == String {
+        var seen = Set<T>()
+        var result: [T] = []
+        for raw in rawValues {
+            guard let item = T(rawValue: raw), seen.insert(item).inserted else { continue }
+            result.append(item)
+        }
+        for item in defaultOrder where seen.insert(item).inserted {
+            result.append(item)
+        }
+        return result
     }
 
     public var complexityMode: UIComplexityMode {
@@ -80,5 +137,49 @@ public struct UIPreferences {
 
     public func setFontScale(_ scale: Double) {
         defaults.set(Self.clampedFontScale(scale), forKey: Self.fontScaleKey)
+    }
+
+    public var dashboardSectionOrder: [DashboardSectionID] {
+        let raw = defaults.stringArray(forKey: Self.dashboardSectionOrderKey) ?? []
+        return Self.normalizeOrder(rawValues: raw, defaultOrder: DashboardSectionID.defaultOrder)
+    }
+
+    public func setDashboardSectionOrder(_ order: [DashboardSectionID]) {
+        let normalized = Self.normalizeOrder(
+            rawValues: order.map(\.rawValue),
+            defaultOrder: DashboardSectionID.defaultOrder
+        )
+        defaults.set(normalized.map(\.rawValue), forKey: Self.dashboardSectionOrderKey)
+    }
+
+    public var hiddenDashboardSections: Set<DashboardSectionID> {
+        let raw = defaults.stringArray(forKey: Self.hiddenDashboardSectionsKey) ?? []
+        return Set(raw.compactMap(DashboardSectionID.init(rawValue:)))
+    }
+
+    public func setHiddenDashboardSections(_ hidden: Set<DashboardSectionID>) {
+        let sortedRaw = DashboardSectionID.defaultOrder
+            .filter { hidden.contains($0) }
+            .map(\.rawValue)
+        defaults.set(sortedRaw, forKey: Self.hiddenDashboardSectionsKey)
+    }
+
+    public var dashboardChartOrder: [DashboardChartID] {
+        let raw = defaults.stringArray(forKey: Self.dashboardChartOrderKey) ?? []
+        return Self.normalizeOrder(rawValues: raw, defaultOrder: DashboardChartID.defaultOrder)
+    }
+
+    public func setDashboardChartOrder(_ order: [DashboardChartID]) {
+        let normalized = Self.normalizeOrder(
+            rawValues: order.map(\.rawValue),
+            defaultOrder: DashboardChartID.defaultOrder
+        )
+        defaults.set(normalized.map(\.rawValue), forKey: Self.dashboardChartOrderKey)
+    }
+
+    public func resetDashboardLayout() {
+        defaults.removeObject(forKey: Self.dashboardSectionOrderKey)
+        defaults.removeObject(forKey: Self.hiddenDashboardSectionsKey)
+        defaults.removeObject(forKey: Self.dashboardChartOrderKey)
     }
 }

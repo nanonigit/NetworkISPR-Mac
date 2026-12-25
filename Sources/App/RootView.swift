@@ -100,10 +100,13 @@ struct RootView: View {
                         .pickerStyle(.inline)
                         .labelsHidden()
                     } label: { Text(model.localization.text("言語")) }
-                    if model.isBusy || model.isRefreshing {
-                        ProgressView().controlSize(.small)
-                            .accessibilityLabel(Text(model.localization.text(model.isBusy ? "処理中" : "再検出中")))
-                    }
+                    let isWorking = model.isBusy || model.isRefreshing
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 18, height: 18)
+                        .opacity(isWorking ? 1 : 0)
+                        .accessibilityLabel(Text(model.localization.text(model.isBusy ? "処理中" : "再検出中")))
+                        .accessibilityHidden(!isWorking)
                     Button { Task { await model.refresh() } } label: { Label("再検出", systemImage: "arrow.clockwise") }
                         .disabled(model.isRefreshing)
                     Button { model.choosePCAP() } label: { Label("PCAPを開く", systemImage: "folder") }

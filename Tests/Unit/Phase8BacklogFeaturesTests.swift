@@ -171,6 +171,56 @@ final class Phase8BacklogFeaturesTests: XCTestCase {
         XCTAssertEqual(UIPreferences.clampedFontScale(.infinity), UIPreferences.defaultFontScale, accuracy: 0.001)
     }
 
+    func testUIPreferencesDashboardLayoutPersistenceNormalizationAndReset() throws {
+        let suiteName = "NetworkISPRDashboardLayoutTest-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let prefs = UIPreferences(defaults: defaults)
+        XCTAssertEqual(prefs.dashboardSectionOrder, DashboardSectionID.defaultOrder)
+        XCTAssertEqual(prefs.hiddenDashboardSections, [])
+        XCTAssertEqual(prefs.dashboardChartOrder, DashboardChartID.defaultOrder)
+
+        // Persist custom section order, hidden set, and chart order
+        let customSections: [DashboardSectionID] = [
+            .charts, .kpi, .topology, .devicesAndEvents, .operatingMode, .operationalPanels
+        ]
+        let customHidden: Set<DashboardSectionID> = [.operatingMode, .topology]
+        let customCharts: [DashboardChartID] = [
+            .topHosts, .packetBreakdown, .httpProtocol, .httpStatus
+        ]
+        prefs.setDashboardSectionOrder(customSections)
+        prefs.setHiddenDashboardSections(customHidden)
+        prefs.setDashboardChartOrder(customCharts)
+
+        let reloaded = UIPreferences(defaults: defaults)
+        XCTAssertEqual(reloaded.dashboardSectionOrder, customSections)
+        XCTAssertEqual(reloaded.hiddenDashboardSections, customHidden)
+        XCTAssertEqual(reloaded.dashboardChartOrder, customCharts)
+
+        // Normalization: deduplicate, drop unknown IDs, append missing items in default order
+        defaults.set(["charts", "unknown_section", "charts", "kpi"], forKey: UIPreferences.dashboardSectionOrderKey)
+        defaults.set(["unknown_hidden", "kpi"], forKey: UIPreferences.hiddenDashboardSectionsKey)
+        defaults.set(["packetBreakdown", "bogus", "packetBreakdown"], forKey: UIPreferences.dashboardChartOrderKey)
+
+        let normalized = UIPreferences(defaults: defaults)
+        XCTAssertEqual(
+            normalized.dashboardSectionOrder,
+            [.charts, .kpi, .topology, .operatingMode, .operationalPanels, .devicesAndEvents]
+        )
+        XCTAssertEqual(normalized.hiddenDashboardSections, [.kpi])
+        XCTAssertEqual(
+            normalized.dashboardChartOrder,
+            [.packetBreakdown, .httpProtocol, .httpStatus, .topHosts]
+        )
+
+        // Reset restores defaults
+        normalized.resetDashboardLayout()
+        XCTAssertEqual(normalized.dashboardSectionOrder, DashboardSectionID.defaultOrder)
+        XCTAssertEqual(normalized.hiddenDashboardSections, [])
+        XCTAssertEqual(normalized.dashboardChartOrder, DashboardChartID.defaultOrder)
+    }
+
     private func makeIPv4TCPFrame(srcIP: [UInt8], dstIP: [UInt8], srcPort: UInt16, dstPort: UInt16) -> Data {
         var bytes: [UInt8] = []
         // Ethernet header (14 bytes): dst MAC (6), src MAC (6), EtherType IPv4 (0x0800)

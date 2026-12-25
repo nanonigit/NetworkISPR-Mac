@@ -15,6 +15,7 @@ struct HTTPFlowsView: View {
     @State private var caActionMessage: String?
     @State private var showPinningSheet = false
     @State private var showRetentionSheet = false
+    @State private var headerHeight: CGFloat = 112
 
     enum FlowViewMode: String, CaseIterable, Identifiable {
         case sequence = "Sequence"
@@ -36,21 +37,35 @@ struct HTTPFlowsView: View {
     }
 
     var body: some View {
-        HSplitView {
-            flowTable
-                .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-            flowInspector
-                .frame(minWidth: 340, idealWidth: 420, maxHeight: .infinity)
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        GeometryReader { geo in
             VStack(spacing: 0) {
-                proxyControlBar
-                    .onDisappear { model.baselineEvidence = nil }
-                Divider()
-                filterBar
-                Divider()
+                VStack(spacing: 0) {
+                    proxyControlBar
+                        .onDisappear { model.baselineEvidence = nil }
+                    Divider()
+                    filterBar
+                    Divider()
+                }
+                .background(
+                    GeometryReader { headerGeo in
+                        Color.clear.preference(key: HTTPFlowsHeaderHeightKey.self, value: headerGeo.size.height)
+                    }
+                )
+
+                HSplitView {
+                    flowTable
+                        .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                    flowInspector
+                        .frame(minWidth: 340, idealWidth: 420, maxHeight: .infinity)
+                }
+                .frame(width: geo.size.width, height: max(200, geo.size.height - headerHeight))
             }
-            .background(Color(nsColor: .windowBackgroundColor))
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+        }
+        .onPreferenceChange(HTTPFlowsHeaderHeightKey.self) { height in
+            if height > 0, abs(height - headerHeight) > 0.5 {
+                headerHeight = height
+            }
         }
         .sheet(isPresented: $showCASheet) {
             caSheet
@@ -726,5 +741,13 @@ private struct FlowRetentionSheet: View {
                 failureMessage = error.localizedDescription
             }
         }
+    }
+}
+
+private struct HTTPFlowsHeaderHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 112
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
     }
 }
