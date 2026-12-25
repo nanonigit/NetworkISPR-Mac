@@ -9,7 +9,11 @@ struct RootView: View {
             List(model.visibleDestinations, selection: $model.destination) { item in
                 Label(LocalizedStringKey(item.rawValue), systemImage: item.symbol).tag(item)
             }
+            .listStyle(.sidebar)
             .navigationTitle("NetworkISPR Mac")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 6)
+            }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(LocalizedStringKey(model.capture.isRunning ? "キャプチャ中" : "解析停止中"),

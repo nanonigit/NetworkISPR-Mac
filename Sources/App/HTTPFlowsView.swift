@@ -36,24 +36,22 @@ struct HTTPFlowsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            proxyControlBar
-                .fixedSize(horizontal: false, vertical: true)
-                .onDisappear { model.baselineEvidence = nil }
-            Divider()
-            filterBar
-                .fixedSize(horizontal: false, vertical: true)
-            Divider()
-            HSplitView {
-                flowTable
-                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-                flowInspector
-                    .frame(minWidth: 340, idealWidth: 420, maxHeight: .infinity)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .layoutPriority(1)
+        HSplitView {
+            flowTable
+                .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+            flowInspector
+                .frame(minWidth: 340, idealWidth: 420, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                proxyControlBar
+                    .onDisappear { model.baselineEvidence = nil }
+                Divider()
+                filterBar
+                Divider()
+            }
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
         .sheet(isPresented: $showCASheet) {
             caSheet
         }
