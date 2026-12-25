@@ -1,0 +1,203 @@
+import SwiftUI
+import AppKit
+
+/// Native macOS SwiftUI semantic status tokens inspired by NetworkPNTR's Wave M DesignSystem.
+/// Always combines color + SF Symbol + text so status is never conveyed by color alone.
+enum ISPRSemanticStatus: Equatable {
+    case active       // Green: running / verified / connected
+    case primary      // Accent: in-progress / selected
+    case warning      // Orange: candidate / attention / user-confirmed only
+    case error        // Red: failed / fault active / emergency stop
+    case standby      // Gray: stopped / idle
+    case unverified   // Gray: not yet verified (distinct icon from standby & active)
+
+    var color: Color {
+        switch self {
+        case .active: return .green
+        case .primary: return .accentColor
+        case .warning: return .orange
+        case .error: return .red
+        case .standby: return .secondary
+        case .unverified: return .secondary
+        }
+    }
+
+    var defaultIcon: String {
+        switch self {
+        case .active: return "checkmark.circle.fill"
+        case .primary: return "arrow.triangle.2.circlepath"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .error: return "xmark.octagon.fill"
+        case .standby: return "pause.circle"
+        case .unverified: return "questionmark.circle"
+        }
+    }
+}
+
+struct ISPRStatusBadge: View {
+    let label: String
+    let status: ISPRSemanticStatus
+    var icon: String? = nil
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon ?? status.defaultIcon)
+                .font(.caption2)
+            Text(label)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(status.color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(status.color.opacity(0.12), in: Capsule())
+        .overlay(Capsule().strokeBorder(status.color.opacity(0.28), lineWidth: 0.75))
+    }
+}
+
+struct ISPRFilterBar<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            content()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator.opacity(0.5), lineWidth: 1))
+    }
+}
+
+struct ISPRCard<Content: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    var badgeText: String? = nil
+    var badgeStatus: ISPRSemanticStatus = .standby
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(.headline)
+                        if let badgeText {
+                            ISPRStatusBadge(label: badgeText, status: badgeStatus)
+                        }
+                    }
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let actionTitle, let action {
+                    Button(actionTitle, action: action)
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+            }
+            content()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45), lineWidth: 1))
+    }
+}
+
+struct ISPRSummaryKPICard: View {
+    let title: String
+    let value: String
+    let detail: String
+    let icon: String
+    let color: Color
+    var action: (() -> Void)? = nil
+    @State private var isHovering = false
+
+    var body: some View {
+        Group {
+            if let action {
+                Button(action: action) { cardBody }
+                    .buttonStyle(.plain)
+                    .onHover { hovering in
+                        isHovering = hovering
+                        if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                    }
+            } else {
+                cardBody
+            }
+        }
+    }
+
+    private var cardBody: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(title, systemImage: icon)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                Spacer()
+                if action != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            Text(value)
+                .font(.title2.bold())
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 102, alignment: .topLeading)
+        .background(
+            Color(nsColor: .controlBackgroundColor)
+                .opacity(isHovering ? 1.0 : 0.92),
+            in: RoundedRectangle(cornerRadius: 10)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(isHovering ? color.opacity(0.55) : Color.secondary.opacity(0.22), lineWidth: isHovering ? 1.25 : 1)
+        )
+    }
+}
+
+struct ISPREmergencyBanner: View {
+    let title: String
+    let detail: String
+    let buttonTitle: String
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.octagon.fill")
+                .font(.title3)
+                .foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).foregroundStyle(.red)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(role: .destructive, action: action) {
+                Label(buttonTitle, systemImage: "stop.circle.fill")
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(12)
+        .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.red.opacity(0.35), lineWidth: 1))
+    }
+}
