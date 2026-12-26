@@ -59,15 +59,16 @@ public enum DashboardChartID: String, CaseIterable, Identifiable, Codable, Senda
     case httpProtocol
     case httpStatus
     case topHosts
+    case speed, volume, clientBytes, protocolBytes, hostBytes, errors, anomalies, tokens, cost
     case packetBreakdown
 
     public var id: String { rawValue }
 
     public static let defaultOrder: [DashboardChartID] = [
-        .httpProtocol,
+        .speed, .volume, .httpProtocol,
         .httpStatus,
         .topHosts,
-        .packetBreakdown
+        .packetBreakdown, .clientBytes, .protocolBytes, .hostBytes, .errors, .anomalies, .tokens, .cost
     ]
 }
 

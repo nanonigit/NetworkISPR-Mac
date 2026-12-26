@@ -455,6 +455,70 @@ final class AppModel {
     }
 
     // MARK: - Phase 5: AI Providers & Device Baseline (G10-G12, G20)
+    var dashboardEvaluation: BaselineEvaluationReport?
+    var dashboardUsage: [(date: Date, usage: AIUsageEstimate)] = []
+    var dashboardReports = 0
+    var dashboardProviderContact: [AIProviderKind: (String,Date)] = [:]
+    var dashboardLink = LinkHistory()
+    @ObservationIgnored var dashboardInterval = 1
+    @ObservationIgnored var dashboardVisible = false
+    @ObservationIgnored private var lastLinkPoll = 0.0
+    private var startGeneration = UUID()
+    private(set) var dashboardStarting = false
+
+    func sampleDashboardLink() async {
+        guard dashboardVisible, destination == .dashboard else { return }
+        let name = selectedInterface.isEmpty ? snapshot?.primaryIPv4Interface ?? "" : selectedInterface
+        let now = ProcessInfo.processInfo.systemUptime
+        let gap = now - lastLinkPoll
+        guard gap >= Double(dashboardInterval) || dashboardLink.previous?.name != name else { return }
+        lastLinkPoll = now
+        let reading = await Task.detached(priority:.utility) { LinkReading.read(name) }.value
+        guard dashboardVisible, !Task.isCancelled else { return }
+        if gap > Double(dashboardInterval) + 2 { dashboardLink = LinkHistory() }
+        dashboardLink.sample(reading)
+    }
+
+    var dashboardStarted: Date?
+    var dashboardConnections = 0
+    var dashboardRuntime = DashboardRuntime()
+    var dashboardLastAnalysis: String?
+    var dashboardFrozen: LinkHistory?
+
+    func refreshDashboardRuntime() async {
+        let pid = await mitmproxyService?.runningPID
+        let port = proxyStatus.listenAddress.split(separator:":").last.flatMap { Int($0) }
+        let reply = HelperCaptureClient.lastVerifiedBatch
+        let observed = await Task.detached(priority:.utility) {
+            DashboardRuntime.read(pid:pid,port:port,lastReply:reply)
+        }.value
+        if !Task.isCancelled { dashboardRuntime = observed }
+    }
+
+
+    func dashboardHistory(range: DashboardTimeRange, client: String, start: Date?, end: Date?) async throws -> DashboardHistory {
+        let (database, _) = try await ensureFlowServices()
+        flowDBStats = try await database.statistics()
+        let packets = rows.map(\.packet)
+        let rules = trafficRules, profiles = baselineProfiles, audit = mcpAuditEntries
+        let network = snapshot
+        let now = Date()
+        let low = start ?? range.intervalSeconds.map { now.addingTimeInterval(-$0) }
+        let high = end ?? (range == .all ? nil : now)
+        let ids = Set(dashboardEvaluation?.candidates.map(\.flowID) ?? [])
+        let base = await Task.detached(priority: .utility) {
+            DashboardMetricsAggregator.build(flows: [], packets: packets, rules: rules, baselines: profiles,
+                mcpAudit: audit, warnings: network?.warnings ?? [], warningsObservedAt: network?.observedAt,
+                timeRange: range, selectedDevice: client.isEmpty ? nil : client, from: low, through: high, now: now)
+        }.value
+        try Task.checkCancellation()
+        var connected = 0
+        for server in externalMCPServers where await externalClient.isConnected(to: server) { connected += 1 }
+        dashboardConnections = connected
+        return try await database.dashboard(base: base, from: low, through: high,
+            baselines: Set(profiles.map(\.deviceIdentifier)), evidence: ids)
+    }
+
     var aiConfig = AIProviderConfig()
     var baselineProfiles: [DeviceBaselineProfile] = DeviceBaselineEngine.loadProfiles(
         from: ProxyCAManager.defaultConfigDirectory().appendingPathComponent("baselines.json")
@@ -566,9 +630,11 @@ final class AppModel {
     func evaluateStoredBaseline(_ profile: DeviceBaselineProfile) async -> BaselineEvaluationReport? {
         do {
             let (database, _) = try await ensureFlowServices()
-            return try await DeviceBaselineEngine.evaluateStoredFlows(
+            let report = try await DeviceBaselineEngine.evaluateStoredFlows(
                 database: database, against: profile, securityPolicy: securityPolicy
             )
+            dashboardEvaluation = report
+            return report
         } catch let error as SecurityPolicyError {
             errorMessage = error.localizedErrorDescription(using: localization)
         } catch {
@@ -578,7 +644,10 @@ final class AppModel {
     }
 
     func listLocalAIModels() async throws -> [String] {
-        return try await aiClient.listLocalModels(config: aiConfig)
+        let config = aiConfig
+        let models = try await aiClient.listLocalModels(config: config)
+        dashboardProviderContact[config.kind] = (config.model, Date())
+        return models
     }
 
     func runPassiveFlowAnalysis(restore: Bool = false) async throws -> [PassiveFinding] {
@@ -607,12 +676,17 @@ final class AppModel {
             language: localization.resolvedLanguage, question: question,
             maskSensitive: configuration.maskSensitiveBeforeSend
         )
-        return try await aiClient.complete(
+        let result = try await aiClient.complete(
             systemPrompt: AITrafficReportGenerator.promptInjectionSafeSystemPrompt,
             userPrompt: prompt,
             config: configuration,
             onTextChunk: onTextChunk
         )
+        dashboardProviderContact[configuration.kind] = (configuration.model, Date())
+        dashboardLastAnalysis = String(result.text.prefix(320))
+        dashboardUsage.append((Date(),result.usage))
+        if dashboardUsage.count > 200 { dashboardUsage.removeFirst() }
+        return result
     }
 
     func registerCaptureHelper() async throws {
@@ -1289,6 +1363,14 @@ final class AppModel {
     }
 
     func poll() async {
+        defer {
+            if capture.isRunning || proxyStatus.isRunning {
+                if dashboardStarted == nil { dashboardStarted = Date() }
+            } else if dashboardStarted != nil {
+                dashboardFrozen = dashboardLink
+                dashboardStarted = nil
+            }
+        }
         observationTime = Date()
         let previous = capture
         capture = await engine.status()
@@ -1315,7 +1397,7 @@ final class AppModel {
                 proxyFlowPollTicks += 1
                 if proxyFlowPollTicks >= 3 {
                     proxyFlowPollTicks = 0
-                    if destination == .dashboard || destination == .flows {
+                    if destination == .flows || (destination == .dashboard && uiMode == .simple) {
                         await refreshFlows()
                     }
                 }
@@ -1326,6 +1408,11 @@ final class AppModel {
     }
 
     func start() async {
+        guard !dashboardStarting else { return }
+        let generation = UUID()
+        startGeneration = generation
+        dashboardStarting = true
+        defer { dashboardStarting = false }
         if mode == .intercept {
             await startProxy()
             return
@@ -1334,7 +1421,7 @@ final class AppModel {
         if !selectedUplink.isEmpty && !checkingSharing && !isRefreshing {
             pendingSharingCheck = selectedUplink
             await refresh()
-            guard !isBusy, !capture.isRunning, mode != .intercept else { return }
+            guard generation == startGeneration, !isBusy, !capture.isRunning, mode != .intercept else { return }
         }
         if mode == .gateway {
             let uplink = gatewayReadiness.uplink
@@ -1351,6 +1438,7 @@ final class AppModel {
             let client = captureClientIPv4
             await engine.setStorageLimitMode(pcapLimitMode)
             let observed = try await Task.detached(priority: .userInitiated) { try NetworkDiscovery.snapshot() }.value
+            guard generation == startGeneration else { return }
             guard authorized, selectedInterface == selected.name, captureClientIPv4 == client,
                   suggestedBridge != selected.name || observed.clientBridge(client) == selected.name,
                   observed.stillContainsCaptureInterface(selected) else {
@@ -1359,6 +1447,7 @@ final class AppModel {
             }
             try await engine.start(interface: selected.name, directory: saveDirectory, authorized: authorized,
                                    clientIPv4: client.isEmpty ? nil : client)
+            guard generation == startGeneration else { return }
             importedFile = nil
             importHasMore = false
             lastPreviewNumber = nil
@@ -1370,6 +1459,7 @@ final class AppModel {
     }
 
     func stop() async {
+        startGeneration = UUID()
         let activeProbe = uplinkTask
         activeProbe?.cancel()
         await activeProbe?.value
@@ -1473,8 +1563,11 @@ extension AppModel {
 
     func deviceReport(_ profile: DeviceBaselineProfile, after: Date, through: Date, japanese: Bool) async throws -> DeviceEvidenceReport {
         let (db, _) = try await ensureFlowServices()
-        return try await DeviceEvidenceReport.read(database: db, profile: profile, profiles: baselineProfiles,
+        let report = try await DeviceEvidenceReport.read(database: db, profile: profile, profiles: baselineProfiles,
             after: after, through: through, japanese: japanese, policy: securityPolicy)
+        dashboardEvaluation = report.evaluation
+        dashboardReports += 1
+        return report
     }
 
     func saveDeviceReport(_ report: DeviceEvidenceReport) async throws {
@@ -1482,7 +1575,9 @@ extension AppModel {
     }
 
     func loadDeviceReport() async throws -> DeviceEvidenceReport {
-        try await DeviceEvidenceReport.load(from: evidenceURL, policy: securityPolicy)
+        let report = try await DeviceEvidenceReport.load(from: evidenceURL, policy: securityPolicy)
+        dashboardEvaluation = report.evaluation
+        return report
     }
 
     func explainReport(_ report: DeviceEvidenceReport, limit: Int) async throws -> DeviceEvidenceReport {

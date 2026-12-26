@@ -196,7 +196,7 @@ final class Phase8BacklogFeaturesTests: XCTestCase {
         let reloaded = UIPreferences(defaults: defaults)
         XCTAssertEqual(reloaded.dashboardSectionOrder, customSections)
         XCTAssertEqual(reloaded.hiddenDashboardSections, customHidden)
-        XCTAssertEqual(reloaded.dashboardChartOrder, customCharts)
+        XCTAssertEqual(reloaded.dashboardChartOrder, customCharts + DashboardChartID.defaultOrder.filter { !customCharts.contains($0) })
 
         // Normalization: deduplicate, drop unknown IDs, append missing items in default order
         defaults.set(["charts", "unknown_section", "charts", "kpi"], forKey: UIPreferences.dashboardSectionOrderKey)
@@ -211,7 +211,7 @@ final class Phase8BacklogFeaturesTests: XCTestCase {
         XCTAssertEqual(normalized.hiddenDashboardSections, [.kpi])
         XCTAssertEqual(
             normalized.dashboardChartOrder,
-            [.packetBreakdown, .httpProtocol, .httpStatus, .topHosts]
+            [.packetBreakdown] + DashboardChartID.defaultOrder.filter { $0 != .packetBreakdown }
         )
 
         // Reset restores defaults

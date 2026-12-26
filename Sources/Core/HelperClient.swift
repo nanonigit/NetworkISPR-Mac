@@ -10,6 +10,7 @@ protocol HelperRPCTransport: Sendable {
 }
 
 public actor HelperCaptureClient {
+    @MainActor public private(set) static var lastVerifiedBatch: Date?
     private let transport: any HelperRPCTransport
     private var running = false
     private var closed = false
@@ -56,6 +57,7 @@ public actor HelperCaptureClient {
             }
             nextNumber = expected
             linkType = batch.linkType
+            if transport is NativeHelperRPC { await MainActor.run { Self.lastVerifiedBatch = Date() } }
             return batch
         } catch { close(); throw error }
     }

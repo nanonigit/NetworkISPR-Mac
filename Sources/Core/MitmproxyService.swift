@@ -722,6 +722,11 @@ public actor MitmproxyService {
         try await TrafficRuleStore(fileURL: rulesURL, securityPolicy: securityPolicy).save(rules)
     }
 
+    public var runningPID: Int32? {
+        guard let process, process.isRunning else { return nil }
+        return process.processIdentifier
+    }
+
     public func status() -> ProxyStatus {
         let caManager = ProxyCAManager(configDirectory: currentConfig.configDirectory)
         let running = process?.isRunning ?? false

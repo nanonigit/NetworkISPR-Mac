@@ -13,7 +13,7 @@ public struct TLSPinningSuspect: Identifiable, Codable, Sendable, Equatable {
 }
 
 public enum TLSPinningDetector {
-    private static let pinningIndicators: [(keyword: String, label: String)] = [
+    static let pinningIndicators: [(keyword: String, label: String)] = [
         ("bad_certificate", "bad_certificate"),
         ("unknown_ca", "unknown_ca"),
         ("certificate_unknown", "certificate_unknown"),

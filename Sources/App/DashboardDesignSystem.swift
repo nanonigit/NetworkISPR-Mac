@@ -14,8 +14,8 @@ enum ISPRSemanticStatus: Equatable {
     var color: Color {
         switch self {
         case .active: return .green
-        case .primary: return .accentColor
-        case .warning: return .orange
+        case .primary: return .blue
+        case .warning: return .yellow
         case .error: return .red
         case .standby: return .secondary
         case .unverified: return .secondary
@@ -45,7 +45,7 @@ struct ISPRStatusBadge: View {
                 .isprFont(.caption2)
             Text(label)
                 .isprFont(.caption2, weight: .semibold)
-                .lineLimit(1)
+                .lineLimit(2)
         }
         .foregroundStyle(status.color)
         .padding(.horizontal, 8)
@@ -142,7 +142,7 @@ struct ISPRSummaryKPICard: View {
                 Label(title, systemImage: icon)
                     .isprFont(.caption, weight: .semibold)
                     .foregroundStyle(color)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Spacer()
                 if action != nil {
                     Image(systemName: "chevron.right")
@@ -154,7 +154,7 @@ struct ISPRSummaryKPICard: View {
                 .isprFont(.title2, weight: .bold)
                 .monospacedDigit()
                 .foregroundStyle(.primary)
-                .lineLimit(1)
+                .lineLimit(2)
             Text(detail)
                 .isprFont(.caption)
                 .foregroundStyle(.secondary)

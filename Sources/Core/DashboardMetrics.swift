@@ -2,6 +2,7 @@ import Foundation
 
 public enum DashboardTimeRange: String, CaseIterable, Identifiable, Sendable {
     case all = "All"
+    case live = "Live", last1m = "1m", last5m = "5m", last7d = "7d", custom = "Custom"
     case last15m = "15m"
     case last1h = "1h"
     case last24h = "24h"
@@ -9,7 +10,10 @@ public enum DashboardTimeRange: String, CaseIterable, Identifiable, Sendable {
 
     public var intervalSeconds: TimeInterval? {
         switch self {
-        case .all: return nil
+        case .all, .custom: return nil
+        case .live, .last1m: return 60
+        case .last5m: return 300
+        case .last7d: return 604800
         case .last15m: return 15 * 60
         case .last1h: return 60 * 60
         case .last24h: return 24 * 60 * 60
@@ -48,6 +52,7 @@ public struct DashboardStatusBucket: Identifiable, Sendable, Equatable {
 }
 
 public struct DashboardHostRank: Identifiable, Sendable, Equatable {
+    public init(host: String, flowCount: Int, totalBytes: Int) { self.host = host; self.flowCount = flowCount; self.totalBytes = totalBytes }
     public var id: String { host }
     public let host: String
     public let flowCount: Int
@@ -137,11 +142,13 @@ public enum DashboardMetricsAggregator {
         warningsObservedAt: Date? = nil,
         timeRange: DashboardTimeRange = .all,
         selectedDevice: String? = nil,
+        from: Date? = nil, through: Date? = nil,
         now: Date = Date()
     ) -> DashboardMetricsSnapshot {
-        let cutoff = timeRange.intervalSeconds.map { now.addingTimeInterval(-$0) }
+        let cutoff = from ?? timeRange.intervalSeconds.map { now.addingTimeInterval(-$0) }
 
         let timeFilteredFlows: [HTTPFlow] = flows.filter { flow in
+            if let through, flow.startedAt > through { return false }
             guard let cutoff else { return true }
             return flow.startedAt >= cutoff
         }
@@ -154,6 +161,7 @@ public enum DashboardMetricsAggregator {
         }
 
         let scopedPackets: [CapturedPacket] = packets.filter { pkt in
+            if let through, pkt.timestamp > through { return false }
             if let cutoff, pkt.timestamp < cutoff { return false }
             if let selectedDevice, !selectedDevice.isEmpty {
                 if selectedDevice == unknownDeviceID { return false }

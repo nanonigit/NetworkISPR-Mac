@@ -1537,3 +1537,167 @@ public actor FlowDatabase {
         return Data(bytes: pointer, count: count)
     }
 }
+
+// A single SQLite cursor pins one read snapshot. Never fetch headers, bodies or frames.
+extension FlowDatabase {
+    public func dashboard(base: DashboardMetricsSnapshot, from: Date?, through: Date?,
+                          baselines: Set<String>, evidence: Set<String> = []) throws -> DashboardHistory {
+        let db = connection.pointer
+        let sql = """
+        SELECT id,started_at,coalesce(nullif(client_address,''),'unknown'),host,scheme,http_version,
+               is_websocket,status_code,tls_state_json,length(request_body),length(response_body),
+               (SELECT count(*) FROM http_flows),(SELECT min(started_at) FROM http_flows),
+               (SELECT max(started_at) FROM http_flows)
+        FROM http_flows WHERE started_at BETWEEN ? AND ? ORDER BY started_at DESC
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+        }
+        defer { sqlite3_finalize(stmt) }
+        let low = from?.timeIntervalSince1970 ?? -Double.greatestFiniteMagnitude
+        let high = through?.timeIntervalSince1970 ?? Double.greatestFiniteMagnitude
+        sqlite3_bind_double(stmt, 1, low)
+        sqlite3_bind_double(stmt, 2, high)
+        var history = DashboardHistory(snapshot: base, encrypted: payloadKey != nil)
+        let overhead = payloadKey == nil ? 0 : 28
+        var rows = 0
+        while true {
+            if rows % 128 == 0 { try Task.checkCancellation() }
+            let rc = sqlite3_step(stmt)
+            if rc == SQLITE_DONE { break }
+            guard rc == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(db)) }
+            if rows == 0 {
+                history.bounds(stmt, offset: 11)
+                history.setWindow(from: from, through: through)
+            }
+            rows += 1
+            let client = columnText(stmt, 2)
+            history.clients.insert(client)
+            if let filter = base.selectedDevice, client != filter { continue }
+            let id = columnText(stmt, 0)
+            let upload = Int(sqlite3_column_int64(stmt, 9)) - overhead
+            let download = Int(sqlite3_column_int64(stmt, 10)) - overhead
+            guard upload >= 0, download >= 0, sqlite3_column_type(stmt,9) == SQLITE_INTEGER,
+                  sqlite3_column_type(stmt,10) == SQLITE_INTEGER else {
+                throw FlowDatabaseError.corruptRecord("Invalid HTTP body length")
+            }
+            let tls: TLSInspectionState = try decodeJSON(readProtectedText(stmt, 8, domain: ["flow", id, "tlsState"]))
+            let kind: DashboardHTTPProtocolKind
+            if sqlite3_column_int(stmt, 6) != 0 { kind = .webSocket }
+            else if columnText(stmt,5).contains("2") { kind = .http2 }
+            else if columnText(stmt,4).lowercased() == "https" { kind = .otherHTTPS }
+            else { kind = .otherHTTP }
+            history.add(id: id, client: client, host: columnText(stmt,3), kind: kind,
+                        date: Date(timeIntervalSince1970: sqlite3_column_double(stmt,1)),
+                        status: Int(sqlite3_column_int(stmt,7)), tls: tls, upload: upload,
+                        download: download, candidate: evidence.contains(id))
+        }
+        if rows == 0 {
+            var bounds: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT count(*),min(started_at),max(started_at) FROM http_flows", -1, &bounds, nil) == SQLITE_OK else {
+                throw FlowDatabaseError.prepareFailed(Self.lastError(db))
+            }
+            defer { sqlite3_finalize(bounds) }
+            guard sqlite3_step(bounds) == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(db)) }
+            history.bounds(bounds, offset: 0)
+        }
+        history.finish(baselines)
+        return history
+    }
+}
+
+public struct DashboardHistory: Sendable {
+    public fileprivate(set) var snapshot: DashboardMetricsSnapshot
+    public let encrypted: Bool
+    public fileprivate(set) var first: Date?, last: Date?
+    public fileprivate(set) var sent = 0, received = 0, total = 0, errors = 0
+    public fileprivate(set) var protocolBytes: [String:Int] = [:]
+    public fileprivate(set) var volume: [Date:Int] = [:], failures: [Date:Int] = [:], anomalies: [Date:Int] = [:]
+    public fileprivate(set) var matches = Set<String>()
+    fileprivate var clients = Set<String>()
+    fileprivate var hosts: [String:(count:Int,bytes:Int)] = [:]
+    fileprivate var devices: [String:(count:Int,bytes:Int,tls:Int,last:Date)] = [:]
+    fileprivate var protocols: [DashboardHTTPProtocolKind:Int] = [:]
+    fileprivate var groups: [DashboardHTTPStatusGroup:Int] = [:]
+    fileprivate var pins = Set<String>()
+    fileprivate var events: [DashboardEventItem] = []
+    fileprivate var count = 0, origin = Date(), step = 1.0
+    public var destinations: Int { hosts.count }
+    public var topBytes: [DashboardHostRank] {
+        hosts.sorted { $0.value.bytes == $1.value.bytes ? $0.key < $1.key : $0.value.bytes > $1.value.bytes }
+            .prefix(8).map { DashboardHostRank(host: $0.key, flowCount: $0.value.count, totalBytes: $0.value.bytes) }
+    }
+
+    fileprivate mutating func bounds(_ stmt: OpaquePointer?, offset: Int32) {
+        total = Int(sqlite3_column_int64(stmt,offset))
+        if total > 0 {
+            first = Date(timeIntervalSince1970: sqlite3_column_double(stmt,offset+1))
+            last = Date(timeIntervalSince1970: sqlite3_column_double(stmt,offset+2))
+        }
+    }
+
+    fileprivate mutating func setWindow(from: Date?, through: Date?) {
+        origin = from ?? first ?? snapshot.generatedAt
+        step = max(1, ceil((through ?? last ?? origin).timeIntervalSince(origin) / 90))
+    }
+
+    fileprivate mutating func add(id: String, client: String, host: String, kind: DashboardHTTPProtocolKind,
+                                  date: Date, status: Int, tls: TLSInspectionState, upload: Int, download: Int, candidate: Bool) {
+        let bytes = upload + download
+        count += 1
+        sent += upload
+        received += download
+        protocols[kind,default:0] += 1
+        protocolBytes[kind.rawValue,default:0] += bytes
+        let bucket = origin.addingTimeInterval(floor(date.timeIntervalSince(origin)/step)*step)
+        volume[bucket,default:0] += bytes
+        if candidate { matches.insert(id); anomalies[bucket,default:0] += 1 }
+        var d = devices[client] ?? (0,0,0,date)
+        d.count += 1
+        d.bytes += bytes
+        let group: DashboardHTTPStatusGroup
+        if case .failed(let reason) = tls {
+            group = .tlsFailed
+            d.tls += 1
+            if TLSPinningDetector.pinningIndicators.contains(where: { reason.lowercased().contains($0.keyword) }) { pins.insert(host) }
+            if events.count < 20 {
+                events.append(.init(id: "tls-"+id, timestamp: date, source: .tlsFailure, severity: .warning,
+                                    title: "TLS Failure: "+host, detail: reason, targetFlowID: id))
+            }
+        } else {
+            switch status / 100 {
+            case 2: group = .success2xx
+            case 3: group = .redirect3xx
+            case 4: group = .clientError4xx
+            case 5: group = .serverError5xx
+            default: group = .pendingOrOther
+            }
+        }
+        groups[group,default:0] += 1
+        let error = group == .clientError4xx || group == .serverError5xx
+        failures[bucket,default:0] += error ? 1 : 0
+        if error { errors += 1 }
+        devices[client] = d
+        let h = hosts[host] ?? (0,0)
+        hosts[host] = (h.count+1,h.bytes+bytes)
+    }
+
+    fileprivate mutating func finish(_ baselines: Set<String>) {
+        let s = snapshot
+        let ranks = hosts.map { DashboardHostRank(host: $0.key, flowCount: $0.value.count, totalBytes: $0.value.bytes) }
+            .sorted { a,b in a.flowCount == b.flowCount ? a.host < b.host : a.flowCount > b.flowCount }
+        let summaries = devices.map { DashboardDeviceSummary(deviceID: $0.key, flowCount: $0.value.count,
+            totalBytes: $0.value.bytes, tlsFailureCount: $0.value.tls,
+            hasBaseline: baselines.contains($0.key) || baselines.contains("ALL"), lastSeenAt: $0.value.last) }
+        snapshot = DashboardMetricsSnapshot(generatedAt: s.generatedAt, timeRange: s.timeRange,
+            selectedDevice: s.selectedDevice, availableDevices: clients.sorted(), totalLoadedFlowCount: total,
+            filteredFlowCount: count, totalObservedBytes: sent+received, tlsFailureCount: groups[.tlsFailed,default:0],
+            pinningSuspectCount: pins.count, activeRuleCount: s.activeRuleCount, faultSimulationActive: s.faultSimulationActive,
+            httpProtocolSlices: DashboardHTTPProtocolKind.allCases.map { .init(kind: $0,count: protocols[$0,default:0]) },
+            httpStatusBuckets: DashboardHTTPStatusGroup.allCases.map { .init(group: $0,count: groups[$0,default:0]) },
+            topHosts: Array(ranks.prefix(6)), packetBreakdown: s.packetBreakdown,
+            devices: summaries.sorted { $0.flowCount > $1.flowCount },
+            recentEvents: Array((events+s.recentEvents).sorted { $0.timestamp > $1.timestamp }.prefix(20)))
+    }
+}

@@ -34,13 +34,11 @@ struct SimpleDashboardView: View {
         VStack(alignment: .leading, spacing: 18) {
             goalPickerSection
             actionStepSection
+            Text(t("簡易判定は最新の取得分のみ", "Quick assessment uses the loaded preview only") + " · HTTP \(model.allFlows.count) / PCAP \(model.rows.count)").isprFont(.caption)
             trafficLightResultSection(summary)
         }
         .onAppear {
-            applyRecommendedDefaults(for: selectedGoal)
-        }
-        .onChange(of: selectedGoal) { _, newGoal in
-            applyRecommendedDefaults(for: newGoal)
+            if model.mode == .capture { selectedGoal = .externalDevice }
         }
     }
 
@@ -54,9 +52,7 @@ struct SimpleDashboardView: View {
             action: { model.uiMode = .advanced }
         ) {
             LazyVGrid(columns: [
-                GridItem(.flexible(minimum: 190), spacing: 12, alignment: .top),
-                GridItem(.flexible(minimum: 190), spacing: 12, alignment: .top),
-                GridItem(.flexible(minimum: 190), spacing: 12, alignment: .top)
+                GridItem(.adaptive(minimum: 190 * model.fontScale), spacing: 12, alignment: .top)
             ], spacing: 12) {
                 goalCard(
                     goal: .thisMac,
@@ -84,6 +80,7 @@ struct SimpleDashboardView: View {
         let isSelected = (selectedGoal == goal)
         return Button {
             selectedGoal = goal
+            applyRecommendedDefaults(for: goal)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -409,6 +406,7 @@ struct SimpleDashboardView: View {
     }
 
     private func applyRecommendedDefaults(for goal: SimpleAuditGoal) {
+        guard !model.capture.isRunning, !model.proxyStatus.isRunning, !model.isBusy else { return }
         switch goal {
         case .thisMac:
             model.mode = .intercept
