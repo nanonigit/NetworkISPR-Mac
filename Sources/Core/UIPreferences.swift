@@ -184,3 +184,118 @@ public struct UIPreferences {
         defaults.removeObject(forKey: Self.dashboardChartOrderKey)
     }
 }
+
+public struct DashboardBlock: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public var width: Int
+    public var height: Int = 0
+    public var hidden = false
+    public var collapsed = false
+
+    public static let widths = [3, 4, 6, 8, 9, 12]
+    public var isMetric: Bool { id.hasPrefix("metric.") }
+    public var standardWidth: Int {
+        if isMetric { return 3 }
+        if id.hasPrefix("chart.") { return 4 }
+        return ["topology", "operating", "guide", "evidence"].contains(id) ? 12 : 6
+    }
+    init(_ id: String, hidden: Bool) {
+        self.id = id
+        self.hidden = hidden
+        width = 12
+        width = standardWidth
+    }
+}
+
+public struct DashboardBoard: Codable, Equatable, Sendable {
+    public var blocks: [DashboardBlock]
+    public var locked = false
+
+    public static func members(_ section: DashboardSectionID, charts: [DashboardChartID]) -> [String] {
+        switch section {
+        case .topology: return ["topology","connection"]
+        case .kpi:
+            let names = ["packets","http","tls","rules","storage","audit","wifi","tcp","clients","bytes",
+                         "requests","faults","errors","WebSocket","HTTP/2","HTTPS","HTTP","dns","pcap",
+                         "warnings","pending","reports","tokens","cost","anomalies","rate","pps"]
+            return names.map { "metric." + $0 }
+        case .charts: return charts.map { "chart." + $0.rawValue }
+        case .operatingMode: return ["operating"]
+        case .operationalPanels: return ["evidence","analysis","coverage","services"]
+        case .devicesAndEvents: return ["devices","events","operations"]
+        }
+    }
+
+    public mutating func move(_ id: String, beside target: String, after: Bool) {
+        guard !locked, id != target, let old = blocks.firstIndex(where: { $0.id == id }),
+              blocks.contains(where: { $0.id == target }) else { return }
+        let block = blocks.remove(at: old)
+        let position = blocks.firstIndex { $0.id == target } ?? blocks.endIndex
+        blocks.insert(block, at: min(blocks.count, position + (after ? 1 : 0)))
+    }
+}
+
+extension UIPreferences {
+    public func defaultBoard(_ mode: UIComplexityMode, migrate: Bool = false) -> DashboardBoard {
+        let sections = migrate ? dashboardSectionOrder : DashboardSectionID.defaultOrder
+        let charts = migrate ? dashboardChartOrder : DashboardChartID.defaultOrder
+        let simple = ["topology","chart.speed","metric.packets","metric.http","metric.tls","metric.audit",
+                      "metric.clients","metric.bytes","evidence","guide"]
+        let basic = Set(["packets","http","tls","rules","storage","audit"])
+        var blocks: [DashboardBlock] = []
+        for section in sections {
+            for id in DashboardBoard.members(section, charts: charts) {
+                let extra = section == .kpi && !basic.contains(String(id.dropFirst(7)))
+                let hidden = (migrate && hiddenDashboardSections.contains(section)) ||
+                    (extra && !(migrate && defaults.bool(forKey:"NetworkISPR.dashboardExtras"))) ||
+                    ["operations","connection","analysis"].contains(id)
+                blocks.append(DashboardBlock(id, hidden: mode == .simple || hidden))
+            }
+        }
+        if mode == .simple {
+            blocks = simple.map { DashboardBlock($0, hidden: false) } + blocks.filter { !simple.contains($0.id) }
+        }
+        return DashboardBoard(blocks: blocks)
+    }
+
+    private func boardKey(_ mode: UIComplexityMode) -> String { "NetworkISPR.board.v1." + mode.rawValue }
+
+    public func board(_ mode: UIComplexityMode) -> DashboardBoard {
+        let original = defaultBoard(mode, migrate: true)
+        return validatedBoard(defaults.data(forKey: boardKey(mode)), fallback: original) ?? original
+    }
+
+    private func validatedBoard(_ data: Data?, fallback original: DashboardBoard) -> DashboardBoard? {
+        guard let data,
+              var saved = try? JSONDecoder().decode(DashboardBoard.self, from: data) else { return nil }
+        var missing = Set(original.blocks.map(\.id))
+        saved.blocks = saved.blocks.filter { missing.remove($0.id) != nil }
+        guard !saved.blocks.isEmpty, saved.blocks.allSatisfy({
+            DashboardBlock.widths.contains($0.width) && (0...900).contains($0.height)
+        }) else { return nil }
+        saved.blocks += original.blocks.filter { missing.contains($0.id) }
+        return saved
+    }
+
+    public func saveBoard(_ board: DashboardBoard, mode: UIComplexityMode) {
+        if let data = try? JSONEncoder().encode(board) { defaults.set(data, forKey: boardKey(mode)) }
+    }
+}
+
+extension UIPreferences {
+    public func boardNames(_ mode: UIComplexityMode) -> [String] {
+        (defaults.dictionary(forKey: boardKey(mode) + ".saved") ?? [:]).keys.sorted()
+    }
+
+    public func storeNamedBoard(_ board: DashboardBoard?, name: String, mode: UIComplexityMode) {
+        let key = boardKey(mode) + ".saved"
+        var names = defaults.dictionary(forKey: key) ?? [:]
+        names[name] = board.flatMap { try? JSONEncoder().encode($0) }
+        defaults.set(names, forKey: key)
+    }
+
+    public func namedBoard(_ name: String, mode: UIComplexityMode) -> DashboardBoard? {
+        let names = defaults.dictionary(forKey: boardKey(mode) + ".saved")
+        return validatedBoard(names?[name] as? Data, fallback: defaultBoard(mode))
+    }
+}

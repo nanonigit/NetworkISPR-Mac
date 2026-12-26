@@ -51,6 +51,7 @@ struct AIBaselineView: View {
                     case .baseline: baselineSection.task { await model.refreshFlows() }
                     case .aiAssistant:
                         aiAssistantSection.onDisappear { aiTask?.cancel() }
+            .onChange(of: model.emergencyGeneration) { aiTask?.cancel() }
                     }
                 }
                 .padding(20)
@@ -405,6 +406,7 @@ private struct CandidateExplanation: View {
                 Text(answer).textSelection(.enabled)
             }
         }.isprFont(.caption).onDisappear { task?.cancel() }
+            .onChange(of: model.emergencyGeneration) { task?.cancel() }
     }
 }
 
@@ -486,6 +488,7 @@ private struct EvidencePanel: View {
         .disabled(work != nil)
         .onAppear { japanese = model.localization.resolvedLanguage == .japanese }
         .onDisappear { work?.cancel() }
+            .onChange(of: model.emergencyGeneration) { work?.cancel() }
         .safeAreaInset(edge: .top) {
             HStack {
                 if work != nil { Button(label("停止", "Stop")) { work?.cancel() } }

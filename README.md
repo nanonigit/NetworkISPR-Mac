@@ -187,3 +187,7 @@ Capture rechecks the selected interface before starting. A change in interface t
 After registering a personal protected update, run `bash Scripts/check-personal-update.sh --verify-live`. A missing job or failed app or MCP policy read leaves the update unverified. Keep the backup and follow the [recovery procedure](Docs/HELPER_TRUST.md).
 
 The USB IPv4 action requests macOS Network settings after interface, configuration and isolation checks. If another pane opens, choose Network → iPhone USB → Details → TCP/IP. Opening the pane does not write IP settings. The separate Switch USB IPv4 to DHCP action replaces manual addresses, masks and router after confirmation. Record them first. It checks configuration and isolation for `USB IPv4 DHCP <interface>`. Retry permission does not authorize this change. Live validation is pending.
+
+### Dashboard layout and controls
+
+Drag the dotted grip to move an individual chart or KPI across sections. Use the block menu to collapse, hide or set its width. Edit Layout exposes resize grips, section actions, presets, saved copies, undo and reset. Simple and Advanced keep separate layouts. Lock layout prevents accidental moves. Use the HTTP count for scope details. The Analysis menu lists shortcuts including ⇧⌘. for emergency stop. The speed graph measures one Mac link. Associated Wi-Fi clients remain unknown even when HTTP clients are observed.

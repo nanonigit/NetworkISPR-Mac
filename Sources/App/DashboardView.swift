@@ -4,32 +4,30 @@ import NetworkISPRCore
 
 struct DashboardView: View {
     @Bindable var model: AppModel
-    @State private var timeRange: DashboardTimeRange = .all
-    @State private var selectedDevice: String = ""
+    @FocusState private var rangeFocused: Bool
+    @State private var detailsVisible = false
+    @State private var filtersVisible = false
+    private var timeRange: DashboardTimeRange {
+        get { model.dashboardRange }
+        nonmutating set { model.dashboardRange = newValue }
+    }
+    private var selectedDevice: String {
+        get { model.dashboardClient }
+        nonmutating set { model.dashboardClient = newValue }
+    }
     @State private var showOperatingControls = true
     @State private var history: DashboardHistory?
     @State private var loadFailed = false
-    @State private var from = Date().addingTimeInterval(-3600)
-    @State private var through = Date()
-    @State private var refreshID = 0
     @AppStorage("NetworkISPR.dashboardInterval") private var interval = 1
-    @AppStorage("NetworkISPR.dashboardExtras") private var extras = false
     @State private var showLast = false
     @Environment(\.scenePhase) private var phase
-    @State private var isEditingLayout = false
-    @State private var dropTargetSection: DashboardSectionID?
-    @State private var dropTargetChart: DashboardChartID?
 
     private var ja: Bool { model.localization.resolvedLanguage == .japanese }
     private func t(_ j: String, _ e: String) -> String { ja ? j : e }
 
-    private var twoColumnGrid: [GridItem] {
-        [GridItem(.adaptive(minimum: 320 * model.fontScale), spacing: 14, alignment: .top)]
-    }
-
     private var query: Query {
-        Query(range: timeRange, device: selectedDevice, start: from, end: through,
-              refresh: refreshID, active: phase != .background, mode: model.uiMode)
+        Query(range: timeRange, device: selectedDevice, start: model.dashboardFrom, end: model.dashboardThrough,
+              refresh: model.dashboardRefresh, active: phase != .background, mode: model.uiMode)
     }
 
     private struct Query: Equatable {
@@ -69,9 +67,9 @@ struct DashboardView: View {
     var body: some View {
         let snap = history?.snapshot
         let isSimple = (model.uiMode == .simple)
+        ScrollViewReader { reader in
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                headerRow()
+            VStack(alignment: .leading, spacing: 8) {
 
                 if model.trafficRules.faultSimulation.enabled {
                     ISPREmergencyBanner(
@@ -85,33 +83,13 @@ struct DashboardView: View {
                     )
                 }
 
-                if !isSimple || timeRange != .all || !selectedDevice.isEmpty { filterBar(snap) }
-                if let snap {
-                    scope(snap)
-                if isSimple {
-                    topologyCard
-                    speedChart
-                    kpiGrid(snap, isSimple: true)
-                    metric(t("観測端末・HTTP本文","Observed clients · HTTP bodies"), "\(snap.devices.filter { $0.deviceID != "unknown" }.count) · " + units(Double(snap.totalObservedBytes)),.flows)
-                    if let warnings = model.snapshot?.warnings {
-                        ForEach(warnings,id:\.self) { warning in Label(warning,systemImage:"exclamationmark.triangle") }
-                    }
-                    evidencePanel
-                    SimpleDashboardView(model: model, metricsSnapshot: snap)
-                } else {
-
-                    if isEditingLayout {
-                        editLayoutBanner
-                    }
-
-                    ForEach(model.dashboardSectionOrder) { section in
-                        if isEditingLayout {
-                            editableSectionContainer(section, snap: snap)
-                        } else if !model.hiddenDashboardSections.contains(section) {
-                            sectionContent(section, snap: snap)
-                        }
-                    }
+                if filtersVisible || !isSimple || timeRange != .all || !selectedDevice.isEmpty {
+                    filterBar(snap).id("filterBar")
                 }
+                if let snap {
+                    DashboardBoardView(mode:model.uiMode,scale:model.fontScale,ja:ja,title:blockTitle) { id in
+                        block(id,snap)
+                    }.id(model.uiMode)
                 } else {
                     if loadFailed {
                         Label(t("保存済みHTTPの集計失敗。DBと鍵の設定を確認してください。", "HTTP aggregation failed. Check database and key settings."), systemImage: "exclamationmark.triangle")
@@ -120,118 +98,49 @@ struct DashboardView: View {
                     operatingModeCard
                 }
             }
-            .padding(20)
+            .padding(.horizontal,16).padding(.vertical,8)
         }
-        .safeAreaInset(edge: .top, spacing: 0) { controls }
+        .task(id: model.requestFilters) {
+            guard model.requestFilters else { return }
+            filtersVisible = true
+            await Task.yield()
+            reader.scrollTo("filterBar", anchor: .top)
+            rangeFocused = true
+            model.requestFilters = false
+        }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                controls
+                if model.trafficRules.faultSimulation.enabled || model.proxyStatus.lastError != nil || model.capture.failure != nil {
+                    Label(model.capture.failure ?? model.proxyStatus.lastError ?? t("障害設定が有効","Fault simulation enabled"),systemImage:"exclamationmark.triangle.fill").foregroundStyle(.red).padding(.horizontal)
+                }
+                if let notice = model.stopNotice {
+                    Label(notice, systemImage: "stop.circle").isprFont(.caption).padding(.horizontal)
+                }
+            }.background(.bar)
+        }
         .background(Color(nsColor: .windowBackgroundColor))
-        .onChange(of: model.uiMode) { _, newMode in
-            if newMode == .simple {
-                isEditingLayout = false
-                dropTargetSection = nil
-                dropTargetChart = nil
-            }
-        }
         .task(id: model.uiMode) {
             if model.uiMode == .simple { await model.refreshFlows() }
         }
-        .task(id: phase != .background && !isSimple && !model.hiddenDashboardSections.contains(.operationalPanels)) {
-            guard phase != .background, !isSimple, !model.hiddenDashboardSections.contains(.operationalPanels) else { return }
+        .task(id: phase != .background) {
+            guard phase != .background else { return }
             while !Task.isCancelled {
                 await model.refreshDashboardRuntime()
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }
+        .task(id: phase != .background) {
+            guard phase != .background else { return }
+            while !Task.isCancelled {
+                await model.sampleDashboardLink()
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            }
+        }
         .task(id: query) { await update(query) }
         .onChange(of: interval, initial:true) { _, value in
             model.dashboardInterval = [1,2,5,10].contains(value) ? value : 1
-        }
-        .onChange(of: phase, initial:true) { _, value in model.dashboardVisible = value != .background }
-        .onDisappear { model.dashboardVisible = false }
-    }
-
-    // MARK: - Header & Status Strip
-
-    private func headerRow() -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 10) {
-                    Text(t("ネットワーク解析ダッシュボード", "Network Inspection Dashboard"))
-                        .isprFont(.title2, weight: .bold)
-                    ISPRStatusBadge(
-                        label: model.capture.isRunning
-                            ? t("キャプチャ中", "Capturing")
-                            : (model.proxyStatus.isRunning ? t("プロキシ稼働中", "Proxy Running") : t("待機中", "Standby")),
-                        status: (model.capture.isRunning || model.proxyStatus.isRunning) ? .active : .standby
-                    )
-                }
-                Text(t(
-                    "iPhone USB上流・Mac Wi-Fi AP・パケット/HTTP/AI/MCP の状態を一目で把握し、詳細画面へ直接遷移できます。",
-                    "Monitor iPhone USB uplink, Mac Wi-Fi AP, packet/HTTP inspection, AI, and MCP status with one-click drilldowns."
-                ))
-                .isprFont(.caption)
-                .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 4) {
-                HStack(spacing: 8) {
-                    if model.uiMode == .advanced {
-                        if isEditingLayout {
-                            Button {
-                                withAnimation(.snappy) {
-                                    model.resetDashboardLayout()
-                                }
-                            } label: {
-                                Label(model.localization.text("デフォルト配置に戻す"), systemImage: "arrow.counterclockwise")
-                            }
-                            .buttonStyle(.bordered)
-
-                            Button {
-                                withAnimation(.snappy) {
-                                    isEditingLayout = false
-                                    dropTargetSection = nil
-                                    dropTargetChart = nil
-                                }
-                            } label: {
-                                Label(model.localization.text("編集完了"), systemImage: "checkmark")
-                            }
-                            .isprProminentButton()
-                        } else {
-                            Button {
-                                withAnimation(.snappy) {
-                                    isEditingLayout = true
-                                }
-                            } label: {
-                                Label(model.localization.text("配置を編集"), systemImage: "slider.horizontal.below.square.filled.and.square")
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-
-                    Button {
-                        Task {
-                            await model.refresh()
-                            await model.refreshFlows()
-                            refreshID += 1
-                        }
-                    } label: {
-                        Label(t("更新", "Refresh"), systemImage: "arrow.clockwise")
-                    }
-                    .disabled(model.isRefreshing)
-                    .keyboardShortcut("r", modifiers: [.command])
-
-                    Button {
-                        model.destination = .setup
-                    } label: {
-                        Label(t("セットアップ", "Setup"), systemImage: "checklist")
-                    }
-                    .isprProminentButton()
-                }
-                if let observed = model.snapshot?.observedAt {
-                    Text(t("最終観測: ", "Last observed: ") + observed.formatted(Date.FormatStyle(date: .omitted, time: .standard).locale(model.localization.locale)))
-                        .isprFont(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
         }
     }
 
@@ -248,13 +157,15 @@ struct DashboardView: View {
             Label(t("期間", "Range"), systemImage: "clock")
                 .isprFont(.caption, weight: .semibold)
                 .foregroundStyle(.secondary)
-            Picker("", selection: $timeRange) {
+            Picker("", selection: $model.dashboardRange) {
                 ForEach(DashboardTimeRange.allCases) { r in
                     Text(timeRangeLabel(r)).tag(r)
                 }
             }
             .labelsHidden()
             .pickerStyle(.menu)
+            .focused($rangeFocused)
+            .accessibilityLabel(t("期間","Range"))
             .frame(maxWidth: 185)
 
             Divider().frame(height: 18)
@@ -262,7 +173,7 @@ struct DashboardView: View {
             Label(t("端末", "Client"), systemImage: "desktopcomputer")
                 .isprFont(.caption, weight: .semibold)
                 .foregroundStyle(.secondary)
-            Picker("", selection: $selectedDevice) {
+            Picker("", selection: $model.dashboardClient) {
                 Text(t("すべての端末", "All Clients")).tag("")
                 ForEach(snap?.availableDevices ?? [], id: \.self) { dev in
                     Text(dev).tag(dev)
@@ -271,7 +182,21 @@ struct DashboardView: View {
             .labelsHidden()
             .frame(maxWidth: 170)
 
-            Spacer()
+            Spacer(minLength:0)
+            if let snap {
+                Button { detailsVisible.toggle() } label: {
+                    Label("HTTP \(snap.filteredFlowCount)/\(snap.totalLoadedFlowCount)",systemImage:"info.circle")
+                        .isprFont(.caption,monospacedDigit:true)
+                }
+                .buttonStyle(.plain)
+                .help(t("集計範囲・最終確認","Scope and last check"))
+                .popover(isPresented:$detailsVisible) {
+                    VStack(alignment:.leading,spacing:8) {
+                        scope(snap)
+                        Text(t("更新 ","Updated ") + snap.generatedAt.formatted())
+                    }.frame(width:360).padding()
+                }
+            }
             Button { timeRange = .all; selectedDevice = "" } label: { Image(systemName: "arrow.counterclockwise") }
                 .accessibilityLabel(t("絞り込み解除","Clear filters"))
         }
@@ -365,15 +290,14 @@ struct DashboardView: View {
 
     // MARK: - KPI Summary Grid
 
-    private func kpiGrid(_ snap: DashboardMetricsSnapshot, isSimple: Bool) -> some View {
-
+    @ViewBuilder private func kpi(_ name:String, _ snap: DashboardMetricsSnapshot) -> some View {
         let dbBytes = model.flowDBStats.map { ByteCountFormatter.string(fromByteCount: $0.databaseBytes, countStyle: .file) }
         let pktCount = snap.packetBreakdown.totalPackets
         let pktDetail = model.capture.isRunning
             ? t("ライブ取得中 · \(model.capture.files.count)ファイル", "Live capture · \(model.capture.files.count) files")
             : (model.rows.isEmpty ? t("未取得（PCAP読込または開始）", "Idle (open PCAP or start)") : t("読込済みプレビュー \(model.rows.count)件", "Loaded preview: \(model.rows.count)"))
-
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 175 * model.fontScale), spacing: 12, alignment: .top)], spacing: 12) {
+        switch name {
+        case "packets":
             ISPRSummaryKPICard(
                 title: t("パケット・プレビュー", "Packet preview"),
                 value: model.rows.isEmpty && model.importedFile == nil && !model.capture.isRunning ? "—" : "\(pktCount)",
@@ -382,7 +306,7 @@ struct DashboardView: View {
                 color: .blue,
                 action: { model.destination = .packets }
             )
-
+        case "http":
             ISPRSummaryKPICard(
                 title: t("HTTPフロー", "HTTP Flows"),
                 value: "\(snap.filteredFlowCount)",
@@ -394,7 +318,7 @@ struct DashboardView: View {
                 color: .teal,
                 action: { model.destination = .flows }
             )
-
+        case "tls":
             ISPRSummaryKPICard(
                 title: t("TLS失敗 / Pinning疑い", "TLS Issues / Pinning"),
                 value: "\(snap.tlsFailureCount)",
@@ -406,8 +330,7 @@ struct DashboardView: View {
                 color: snap.tlsFailureCount > 0 ? .orange : .green,
                 action: { model.destination = snap.tlsFailureCount > 0 ? .flows : .aiBaseline }
             )
-
-            if !isSimple {
+        case "rules":
                 ISPRSummaryKPICard(
                     title: t("有効ルール・障害", "Active Rules & Faults"),
                     value: "\(snap.activeRuleCount)",
@@ -418,7 +341,7 @@ struct DashboardView: View {
                     color: snap.faultSimulationActive ? .red : .purple,
                     action: { model.destination = .rules }
                 )
-
+        case "storage":
                 ISPRSummaryKPICard(
                     title: t("SQLite ストレージ", "SQLite Storage"),
                     value: dbBytes ?? "—",
@@ -429,8 +352,7 @@ struct DashboardView: View {
                     color: .indigo,
                     action: { model.destination = .security }
                 )
-            }
-
+        case "audit":
             ISPRSummaryKPICard(
                 title: "AI & MCP",
                 value: "\(model.mcpAuditEntries.count)",
@@ -442,38 +364,130 @@ struct DashboardView: View {
                 color: .cyan,
                 action: { model.destination = .aiBaseline }
             )
+        case "wifi":
+            metric(t("Wi-Fi接続中の端末","Currently associated Wi-Fi clients"), "—", .interfaces)
+        case "tcp":
+            metric(t("プロキシ受入接続","Inbound proxy TCP"), model.dashboardRuntime.connections.map(String.init) ?? "—", .flows)
+        case "clients":
+            metric(t("観測端末 / 通信先","Clients / hosts"),"\(snap.devices.filter { $0.deviceID != "unknown" }.count) / \(history?.destinations ?? 0)",.flows)
+        case "bytes":
+            metric(t("HTTP本文 ↑ / ↓","HTTP bodies ↑ / ↓"), units(Double(history?.sent ?? 0)) + " / " + units(Double(history?.received ?? 0)),.flows)
+        case "requests":
+            metric(t("HTTPリクエスト（TLS失敗除外）","HTTP requests excluding TLS failures"),String(snap.filteredFlowCount-snap.tlsFailureCount),.flows)
+        case "faults":
+            metric(t("障害設定","Active faults"),snap.faultSimulationActive ? "1" : "0",.rules)
+        case "errors":
+            metric("HTTP 4xx / 5xx",String(history?.errors ?? 0),.flows)
+        case "dns":
+            metric(t("QUIC / DNS 候補","QUIC / DNS candidates"), model.rows.isEmpty ? "—" : "\(snap.packetBreakdown.quicCandidateCount) / \(snap.packetBreakdown.dnsCandidateCount)",.packets)
+        case "pcap":
+            metric("PCAP",model.capture.files.isEmpty ? "—" : units(Double(model.capture.storedBytes)),.packets)
+        case "warnings":
+            metric(t("回線警告","Link warnings"),model.snapshot.map { String($0.warnings.count) } ?? "—",.setup)
+        case "pending":
+            metric(t("承認待ち","Pending approvals"),model.pendingApprovalShortcut == nil ? "—" : "1",.security)
+        case "reports":
+            metric(t("AI解析 / 端末レポート","AI analyses / device reports"),"\(model.dashboardUsage.count) / \(model.dashboardReports)",.aiBaseline)
+        case "tokens":
+            metric(t("推定トークン","Estimated tokens"),model.dashboardUsage.isEmpty ? "—" : String(model.dashboardUsage.reduce(0){$0+$1.usage.promptTokens+$1.usage.completionTokens}),.aiBaseline)
+        case "cost":
+            metric(t("推定費用","Estimated cost"),model.dashboardUsage.isEmpty ? "—" : String(format:"$%.5f",model.dashboardUsage.reduce(0){$0+$1.usage.estimatedUSD}),.aiBaseline)
+        case "anomalies":
+            metric(blockTitle("metric.anomalies"),model.dashboardEvaluation == nil ? "—" : String(candidates.count),.aiBaseline)
+        case "rate":
+            metric(blockTitle("metric.rate"), (model.dashboardLink.previous == nil ? nil : model.dashboardLink.points.last).map { units($0.total,speed:true) } ?? "—",.interfaces)
+        case "pps":
+            metric(blockTitle("metric.pps"), (model.dashboardLink.previous == nil ? nil : model.dashboardLink.points.last).map { String(Int($0.receivedPPS+$0.sentPPS)) } ?? "—",.interfaces)
+        default:
+            if let slice = snap.httpProtocolSlices.first(where: { $0.kind.rawValue == name }) {
+                metric(name,String(slice.count),.flows)
+            }
         }
     }
 
-    // MARK: - Layout Edit Mode Helpers
-
-    private var editLayoutBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "hand.draw")
-                .foregroundStyle(.blue)
-                .isprFont(.headline)
-            Text(model.localization.text("ドラッグまたは矢印ボタンでブロックやチャートの配置を自由に並べ替えられます。ヘッダー・緊急バナー・フィルターは最上部に固定されます。"))
-                .isprFont(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
+    private func blockTitle(_ id:String) -> String {
+        if id.hasPrefix("chart."), let chart = DashboardChartID(rawValue:String(id.dropFirst(6))) { return chartTitle(chart) }
+        switch id {
+        case "metric.packets": return t("パケット・プレビュー", "Packet preview")
+        case "metric.http": return t("HTTPフロー", "HTTP Flows")
+        case "metric.tls": return t("TLS失敗 / Pinning疑い", "TLS Issues / Pinning")
+        case "metric.rules": return t("有効ルール・障害", "Active Rules & Faults")
+        case "metric.storage": return t("SQLite ストレージ", "SQLite Storage")
+        case "metric.audit": return "AI & MCP"
+        case "metric.wifi": return t("Wi-Fi接続中の端末","Currently associated Wi-Fi clients")
+        case "metric.tcp": return t("プロキシ受入接続","Inbound proxy TCP")
+        case "metric.clients": return t("観測端末 / 通信先","Clients / hosts")
+        case "metric.bytes": return t("HTTP本文 ↑ / ↓","HTTP bodies ↑ / ↓")
+        case "metric.requests": return t("HTTPリクエスト（TLS失敗除外）","HTTP requests excluding TLS failures")
+        case "metric.faults": return t("障害設定","Active faults")
+        case "metric.errors": return "HTTP 4xx / 5xx"
+        case "metric.dns": return t("QUIC / DNS 候補","QUIC / DNS candidates")
+        case "metric.pcap": return "PCAP"
+        case "metric.warnings": return t("回線警告","Link warnings")
+        case "metric.pending": return t("承認待ち","Pending approvals")
+        case "metric.reports": return t("AI解析 / 端末レポート","AI analyses / device reports")
+        case "metric.tokens": return t("推定トークン","Estimated tokens")
+        case "metric.cost": return t("推定費用","Estimated cost")
+        case "metric.rate": return t("Mac回線速度","Mac link speed")
+        case "metric.pps": return "Mac PPS"
+        case "metric.anomalies": return t("異常候補数","Candidate count")
+        case "connection": return t("接続状態","Connection")
+        case "topology": return t("検証ネットワーク経路","Network topology")
+        case "operating": return t("動作モード","Operating mode")
+        case "guide": return t("簡易チェック","Quick check")
+        case "devices": return t("観測端末","Observed devices")
+        case "events": return t("アクティビティ","Activity")
+        case "operations": return t("MCP操作履歴","MCP operations")
+        case "analysis": return t("AI解析結果","AI analysis")
+        case "evidence": return t("異常候補","Candidates")
+        case "coverage": return t("解析状況","Coverage")
+        case "services": return t("サービス状態","Services")
+        default: return String(id.dropFirst(7))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.blue.opacity(0.30), lineWidth: 1))
     }
 
-    private func sectionTitle(_ section: DashboardSectionID) -> String {
-        switch section {
-        case .topology: return model.localization.text("検証ネットワーク経路")
-        case .kpi: return model.localization.text("KPIサマリー")
-        case .charts: return model.localization.text("ビジュアル分析チャート")
-        case .operatingMode: return model.localization.text("動作モード・操作パネル")
-        case .operationalPanels: return model.localization.text("解析状況・ランタイム")
-        case .devicesAndEvents: return model.localization.text("端末一覧・最近のイベント")
+    @ViewBuilder private func block(_ id: String, _ snap: DashboardMetricsSnapshot) -> some View {
+        if id.hasPrefix("metric.") { kpi(String(id.dropFirst(7)),snap) }
+        else if id.hasPrefix("chart."), let chart = DashboardChartID(rawValue:String(id.dropFirst(6))) {
+            chartContent(chart,snap:snap).contentShape(Rectangle()).onTapGesture {
+                switch chart {
+                case .httpProtocol,.httpStatus,.topHosts: model.destination = .flows
+                case .packetBreakdown: model.destination = .packets
+                case .speed: model.destination = model.uiMode == .simple ? .setup : .interfaces
+                default: break
+                }
+            }
+        } else {
+            switch id {
+            case "topology": topologyCard
+            case "operating": operatingModeCard
+            case "guide": SimpleDashboardView(model:model,metricsSnapshot:snap)
+            case "devices": deviceCard(snap)
+            case "events": eventCard(snap)
+            case "coverage": analysisStatusCard(snap)
+            case "services": servicesRuntimeCard
+            case "evidence": evidencePanel
+            case "connection":
+                ISPRCard(title:blockTitle(id)) {
+                    Text(model.snapshot?.primaryIPv4Interface ?? t("経路未確認","Route unknown"))
+                    Text(t("Wi-Fi接続台数は未取得。観測IP数 ","Wi-Fi associations unknown. Observed IPs ") + String(snap.devices.filter { $0.deviceID != "unknown" }.count))
+                }
+            case "analysis":
+                ISPRCard(title:blockTitle(id),subtitle:t("AIによる推測","AI interpretation")) {
+                    Text(model.dashboardLastAnalysis ?? t("未解析","Not analysed"))
+                }
+            case "operations":
+                ISPRCard(title:blockTitle(id)) {
+                    if model.mcpAuditEntries.isEmpty { Text(t("履歴なし","No history")) }
+                    ForEach(model.mcpAuditEntries.prefix(6)) { entry in
+                        Text(entry.timestamp.formatted() + " · " + entry.toolName + " · " + entry.decision.rawValue)
+                    }
+                }
+            default: EmptyView()
+            }
         }
     }
+
 
     private func chartTitle(_ chart: DashboardChartID) -> String {
         switch chart {
@@ -494,149 +508,6 @@ struct DashboardView: View {
     }
 
     @ViewBuilder
-    private func sectionContent(_ section: DashboardSectionID, snap: DashboardMetricsSnapshot) -> some View {
-        switch section {
-        case .topology:
-            topologyCard
-        case .kpi:
-            kpiGrid(snap, isSimple: false)
-            DisclosureGroup(t("追加KPI・AIは今回の直近200回","More KPIs · AI shows last 200 this session"), isExpanded:$extras) {
-                additionalMetrics(snap)
-            }
-        case .charts:
-            chartsSection(snap)
-        case .operatingMode:
-            operatingModeCard
-        case .operationalPanels:
-            evidencePanel
-            operationalPanelsGrid(snap)
-        case .devicesAndEvents:
-            devicesAndEventsGrid(snap)
-        }
-    }
-
-    @ViewBuilder
-    private func editableSectionContainer(_ section: DashboardSectionID, snap: DashboardMetricsSnapshot) -> some View {
-        let isHidden = model.hiddenDashboardSections.contains(section)
-        let isTargeted = (dropTargetSection == section)
-        let index = model.dashboardSectionOrder.firstIndex(of: section) ?? 0
-        let lastIndex = max(0, model.dashboardSectionOrder.count - 1)
-
-        let editBar = HStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal")
-                .foregroundStyle(.secondary)
-                .isprFont(.caption, weight: .semibold)
-            Text(sectionTitle(section))
-                .isprFont(.caption, weight: .semibold)
-            if isHidden {
-                ISPRStatusBadge(label: model.localization.text("非表示"), status: .standby, icon: "eye.slash")
-            }
-            Spacer()
-            Button {
-                withAnimation(.snappy) { model.shiftDashboardSection(section, by: -1) }
-            } label: {
-                Image(systemName: "arrow.up")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(index == 0)
-
-            Button {
-                withAnimation(.snappy) { model.shiftDashboardSection(section, by: 1) }
-            } label: {
-                Image(systemName: "arrow.down")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(index >= lastIndex)
-
-            Button {
-                withAnimation(.snappy) { model.toggleDashboardSectionVisibility(section) }
-            } label: {
-                Label(
-                    model.localization.text(isHidden ? "非表示" : "表示"),
-                    systemImage: isHidden ? "eye.slash" : "eye"
-                )
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color.blue.opacity(isTargeted ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 8))
-
-        let container = VStack(alignment: .leading, spacing: 8) {
-            if section == .charts {
-                editBar.draggable("section:\(section.rawValue)")
-            } else {
-                editBar
-            }
-
-            sectionContent(section, snap: snap)
-                .opacity(isHidden ? 0.42 : 1.0)
-                .allowsHitTesting(section == .charts)
-        }
-        .padding(8)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(isTargeted ? Color.blue.opacity(0.06) : Color.clear)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(
-                    isTargeted ? Color.blue : Color.secondary.opacity(0.30),
-                    style: StrokeStyle(lineWidth: isTargeted ? 2.5 : 1, dash: isTargeted ? [] : [5, 4])
-                )
-        )
-        .dropDestination(for: String.self) { items, _ in
-            guard let payload = items.first,
-                  payload.hasPrefix("section:"),
-                  let source = DashboardSectionID(rawValue: String(payload.dropFirst("section:".count))) else {
-                return false
-            }
-            withAnimation(.snappy) {
-                model.moveDashboardSection(source, to: section)
-            }
-            dropTargetSection = nil
-            return true
-        } isTargeted: { targeted in
-            if targeted {
-                dropTargetSection = section
-            } else if dropTargetSection == section {
-                dropTargetSection = nil
-            }
-        }
-
-        if section == .charts {
-            container
-        } else {
-            container.draggable("section:\(section.rawValue)")
-        }
-    }
-
-    // MARK: - Swift Charts Visual Analytics
-
-    private func chartsSection(_ snap: DashboardMetricsSnapshot) -> some View {
-        LazyVGrid(columns: twoColumnGrid, spacing: 14) {
-            ForEach(model.dashboardChartOrder) { chartID in
-                if isEditingLayout {
-                    editableChartContainer(chartID, snap: snap)
-                } else {
-                    chartContent(chartID, snap: snap)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            switch chartID {
-                            case .httpProtocol,.httpStatus,.topHosts: model.destination = .flows
-                            case .packetBreakdown: model.destination = .packets
-                            default: break
-                            }
-                        }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
     private func chartContent(_ chartID: DashboardChartID, snap: DashboardMetricsSnapshot) -> some View {
         switch chartID {
         case .httpProtocol:
@@ -649,78 +520,6 @@ struct DashboardView: View {
             packetBreakdownCard(snap)
         case .speed: speedChart
         default: additionalChart(chartID, snap)
-        }
-    }
-
-    private func editableChartContainer(_ chartID: DashboardChartID, snap: DashboardMetricsSnapshot) -> some View {
-        let isTargeted = (dropTargetChart == chartID)
-        let index = model.dashboardChartOrder.firstIndex(of: chartID) ?? 0
-        let lastIndex = max(0, model.dashboardChartOrder.count - 1)
-
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "line.3.horizontal")
-                    .foregroundStyle(.secondary)
-                    .isprFont(.caption2, weight: .semibold)
-                Text(chartTitle(chartID))
-                    .isprFont(.caption2, weight: .semibold)
-                    .lineLimit(1)
-                Spacer()
-                Button {
-                    withAnimation(.snappy) { model.shiftDashboardChart(chartID, by: -1) }
-                } label: {
-                    Image(systemName: "chevron.left")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .disabled(index == 0)
-
-                Button {
-                    withAnimation(.snappy) { model.shiftDashboardChart(chartID, by: 1) }
-                } label: {
-                    Image(systemName: "chevron.right")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .disabled(index >= lastIndex)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Color.blue.opacity(isTargeted ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 6))
-
-            chartContent(chartID, snap: snap)
-                .allowsHitTesting(false)
-        }
-        .padding(6)
-        .background(
-            RoundedRectangle(cornerRadius: 11)
-                .fill(isTargeted ? Color.blue.opacity(0.06) : Color.clear)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11)
-                .strokeBorder(
-                    isTargeted ? Color.blue : Color.secondary.opacity(0.28),
-                    style: StrokeStyle(lineWidth: isTargeted ? 2.5 : 1, dash: isTargeted ? [] : [4, 3])
-                )
-        )
-        .draggable("chart:\(chartID.rawValue)")
-        .dropDestination(for: String.self) { items, _ in
-            guard let payload = items.first,
-                  payload.hasPrefix("chart:"),
-                  let source = DashboardChartID(rawValue: String(payload.dropFirst("chart:".count))) else {
-                return false
-            }
-            withAnimation(.snappy) {
-                model.moveDashboardChart(source, to: chartID)
-            }
-            dropTargetChart = nil
-            return true
-        } isTargeted: { targeted in
-            if targeted {
-                dropTargetChart = chartID
-            } else if dropTargetChart == chartID {
-                dropTargetChart = nil
-            }
         }
     }
 
@@ -972,13 +771,6 @@ struct DashboardView: View {
 
     // MARK: - Operational Panels (Analysis Matrix + Services/Runtime)
 
-    private func operationalPanelsGrid(_ snap: DashboardMetricsSnapshot) -> some View {
-        LazyVGrid(columns: twoColumnGrid, spacing: 14) {
-            analysisStatusCard(snap)
-            servicesRuntimeCard
-        }
-    }
-
     private func analysisStatusCard(_ snap: DashboardMetricsSnapshot) -> some View {
         ISPRCard(
             title: t("解析状況（対応 / 稼働 / 検証）", "Analysis Status (Capability / Runtime)"),
@@ -1037,13 +829,13 @@ struct DashboardView: View {
                 Divider()
                 serviceRow(
                     "mitmproxy (mitmdump)",
-                    detail: model.proxyStatus.isRunning ? model.proxyStatus.listenAddress + " · \(model.proxyStatus.capturedFlowCount) flows · " + listenerText : (model.proxyStatus.binaryPath ?? t("未検出", "Not found")),
+                    detail: model.proxyStatus.isRunning ? model.proxyStatus.listenAddress + " · \(model.proxyStatus.capturedFlowCount) flows · " + listenerText : (model.proxyStatus.lastError ?? (model.proxyStatus.binaryPath == nil ? t("未検出", "Not found") : t("停止中","Stopped"))),
                     status: model.proxyStatus.isRunning ? .primary : (model.proxyStatus.lastError != nil ? .error : .standby),
                     destination: .flows
                 )
                 Divider()
-                serviceRow("XPC · Capture",detail:model.dashboardRuntime.xpc?.formatted() ?? t("応答未確認","No reply observed"),
-                           status:model.dashboardRuntime.xpc == nil ? .unverified : .active,destination:.security)
+                serviceRow(t("XPC · 最終取得応答","XPC · Last capture reply"),detail:model.dashboardRuntime.xpc?.formatted() ?? t("応答未確認","No reply observed"),
+                           status:.unverified,destination:.security)
                 serviceRow(
                     t("特権ヘルパー (SMAppService)", "Privileged Helper"),
                     detail: (model.helperRegistrationStatus?.localizedDescription ?? "—") + " · " + jobText,
@@ -1060,12 +852,18 @@ struct DashboardView: View {
                 Divider()
                 ForEach(AIProviderKind.allCases.filter(\.isLocal)) { kind in
                     let last = model.dashboardProviderContact[kind]
-                    serviceRow(kind.rawValue, detail: last.map { $0.0 + " · " + $0.1.formatted() } ?? t("応答未確認","No response observed"), status: last == nil ? .unverified : .primary, destination: .aiBaseline)
+                    let failed = model.providerFailure[kind]
+                    let busy = model.generatingProvider == kind
+                    let state = busy ? t("生成中","Generating") : failed != nil ? t("通信エラー","Request failed") :
+                        last == nil ? t("応答未確認","No reply observed") : t("前回応答","Last reply")
+                    let detail = [state, failed?.formatted(), last?.0, last?.1.formatted()].compactMap { $0 }.joined(separator: " · ")
+                    serviceRow(kind.rawValue, detail: detail,
+                               status: busy ? .primary : failed != nil ? .error : .unverified, destination: .aiBaseline)
                 }
                 serviceRow(
                     "AI Provider (\(model.aiConfig.kind.rawValue))",
-                    detail: model.aiConfig.model,
-                    status: model.dashboardProviderContact[model.aiConfig.kind] == nil ? .unverified : .primary,
+                    detail: t("設定モデル・読込未確認 ","Configured · residency unknown ") + model.aiConfig.model,
+                    status: model.generatingProvider == model.aiConfig.kind ? .primary : .unverified,
                     destination: .aiBaseline
                 )
                 Divider()
@@ -1081,8 +879,7 @@ struct DashboardView: View {
 
     // MARK: - Observed Devices & Recent Events
 
-    private func devicesAndEventsGrid(_ snap: DashboardMetricsSnapshot) -> some View {
-        LazyVGrid(columns: twoColumnGrid, spacing: 14) {
+    private func deviceCard(_ snap:DashboardMetricsSnapshot) -> some View {
             ISPRCard(
                 title: t("観測されたクライアント端末", "Observed Client Devices"),
                 subtitle: t("選択するとダッシュボードを該当端末で絞り込みます", "Select a device to scope dashboard metrics"),
@@ -1104,7 +901,8 @@ struct DashboardView: View {
                     }
                 }
             }
-
+    }
+    private func eventCard(_ snap:DashboardMetricsSnapshot) -> some View {
             ISPRCard(
                 title: t("最近のイベント・監査", "Recent Events & Audit"),
                 subtitle: t("MCP監査・TLS失敗・ネットワーク警告を時系列表示", "Chronological feed of MCP audit, TLS failures, and warnings"),
@@ -1149,7 +947,6 @@ struct DashboardView: View {
                     }
                 }
             }
-        }
     }
 
     // MARK: - Sub-controls & Helpers
@@ -1318,8 +1115,8 @@ private extension DashboardView {
     }
 
     @ViewBuilder var dates: some View {
-        DatePicker(t("開始","From"), selection: $from, in: ...through)
-        DatePicker(t("終了","To"), selection: $through, in: from...)
+        DatePicker(t("開始","From"), selection: $model.dashboardFrom, in: ...model.dashboardThrough)
+        DatePicker(t("終了","To"), selection: $model.dashboardThrough, in: model.dashboardFrom...)
     }
 
     var controls: some View {
@@ -1334,45 +1131,48 @@ private extension DashboardView {
     var target: some View {
         HStack {
             Text(model.mode.rawValue).isprFont(.headline)
+            ISPRStatusBadge(label: model.capture.isRunning ? t("取得中","Capturing") :
+                model.proxyStatus.isRunning ? t("プロキシ稼働中","Proxy running") :
+                model.analysisRunning ? t("処理中","Working") : t("待機中","Standby"),
+                status:model.analysisRunning ? .primary : .standby)
             Text(model.mode == .intercept ? (model.proxyStatus.isRunning ? model.proxyStatus.listenAddress : "\(model.proxyListenHost):\(model.proxyListenPort)") :
                  (model.mode == .gateway ? model.selectedUplink : model.selectedInterface + " " + model.captureClientIPv4))
                 .isprFont(.caption).lineLimit(1)
+            if let warnings = model.snapshot?.warnings, !warnings.isEmpty {
+                Button { model.destination = .setup } label: {
+                    Label(String(warnings.count), systemImage:"exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }.buttonStyle(.plain).help(warnings.joined(separator:"\n"))
+                .accessibilityLabel(t("回線警告","Network warnings") + " " + String(warnings.count))
+            }
             if let date = model.dashboardStarted { Text(date, style:.timer).monospacedDigit() }
         }
     }
-
-    var running: Bool { model.dashboardStarting || model.capture.isRunning || model.isProbingUplink || model.isStartingProxy || model.proxyStatus.isRunning }
 
     var actions: some View {
         HStack(spacing: 8) {
             Button(t("開始","Start")) { Task { await model.start() } }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.isBusy || running || (model.mode == .capture && (!model.authorized || model.selectedInterface.isEmpty)))
-            Button(t("停止","Stop")) {
-                Task {
-                    if model.proxyStatus.isRunning || model.isStartingProxy { await model.stopProxy() }
-                    else { await model.stop() }
-                }
-            }.disabled(!running)
+                .disabled(!model.canStartAnalysis)
+                .help(t("解析開始","Start analysis") + " ⌥⌘R")
+            Button(t("停止","Stop")) { Task { await model.stopAnalysis() } }
+                .disabled(!model.analysisRunning || model.stoppingAll)
+                .help(t("解析停止","Stop analysis") + " ⌘.")
             Button {
-                Task {
-                    if model.trafficRules.faultSimulation.enabled { model.disableAllFaultSimulations() }
-                    await model.stopProxy()
-                    await model.stop()
-                    await model.stopActiveScan()
-                    await model.stopIntruder()
-                }
-            } label: { Label(t("緊急停止","Emergency stop"),systemImage:"stop.circle.fill") }.buttonStyle(.borderedProminent).tint(.red)
-                .help(t("取得・プロキシ・検証・障害を停止。共有は維持","Stop capture, proxy, tests and faults. Keep sharing."))
+                Task { await model.emergencyStop() }
+            } label: { Label(t("緊急停止","Emergency stop"),systemImage:"stop.circle.fill") }.buttonStyle(.plain)
+                .padding(.horizontal,8).padding(.vertical,3)
+                .foregroundStyle(.white).background(Color(red:0.77,green:0.12,blue:0.13),in:Capsule())
+                .disabled(model.stoppingAll)
+                .help(t("取得・プロキシ・検証・障害・AIを停止。共有は維持","Stop capture, proxy, tests, faults and AI. Keep sharing.") + " ⇧⌘.")
             Button(t("障害解除","Clear faults")) { model.disableAllFaultSimulations() }
                 .disabled(!model.trafficRules.faultSimulation.enabled)
             Menu {
-                Button(t("更新","Refresh")) { Task { await model.refresh(); await model.refreshFlows(); refreshID += 1 } }
+                Button(t("更新","Refresh")) { Task { await model.refresh(); await model.refreshFlows(); model.dashboardRefresh += 1 } }
                 Button(t("セットアップ","Setup")) { model.destination = .setup }
                 Picker(t("回線の更新間隔","Link interval"),selection:$interval) {
                     ForEach([1,2,5,10],id: \.self) { Text("\($0) s").tag($0) }
                 }
-                Toggle(t("追加KPI","More KPIs"),isOn:$extras)
             } label: { Image(systemName:"ellipsis.circle") }.fixedSize()
         }.controlSize(.small)
     }
@@ -1423,28 +1223,9 @@ private extension DashboardView {
         }
     }
 
-    func additionalMetrics(_ snap: DashboardMetricsSnapshot) -> some View {
-        LazyVGrid(columns:[GridItem(.adaptive(minimum:185 * model.fontScale))]) {
-            metric(t("プロキシ受入接続","Inbound proxy TCP"), model.dashboardRuntime.connections.map(String.init) ?? "—", .flows)
-            metric(t("観測端末 / 通信先","Clients / hosts"),"\(snap.devices.filter { $0.deviceID != "unknown" }.count) / \(history?.destinations ?? 0)",.flows)
-            metric(t("HTTP本文 ↑ / ↓","HTTP bodies ↑ / ↓"), units(Double(history?.sent ?? 0)) + " / " + units(Double(history?.received ?? 0)),.flows)
-            metric(t("HTTPリクエスト（TLS失敗除外）","HTTP requests excluding TLS failures"),String(snap.filteredFlowCount-snap.tlsFailureCount),.flows)
-            metric(t("障害設定","Active faults"),snap.faultSimulationActive ? "1" : "0",.rules)
-            metric("HTTP 4xx / 5xx",String(history?.errors ?? 0),.flows)
-            ForEach(snap.httpProtocolSlices) { item in metric(item.kind.rawValue,String(item.count),.flows) }
-            metric(t("QUIC / DNS 候補","QUIC / DNS candidates"), model.rows.isEmpty ? "—" : "\(snap.packetBreakdown.quicCandidateCount) / \(snap.packetBreakdown.dnsCandidateCount)",.packets)
-            metric("PCAP",model.capture.files.isEmpty ? "—" : units(Double(model.capture.storedBytes)),.packets)
-            metric(t("回線警告","Link warnings"),model.snapshot.map { String($0.warnings.count) } ?? "—",.setup)
-            metric(t("承認待ち","Pending approvals"),model.pendingApprovalShortcut == nil ? "—" : "1",.security)
-            metric(t("AI解析 / 端末レポート","AI analyses / device reports"),"\(model.dashboardUsage.count) / \(model.dashboardReports)",.aiBaseline)
-            metric(t("推定トークン","Estimated tokens"),model.dashboardUsage.isEmpty ? "—" : String(model.dashboardUsage.reduce(0){$0+$1.usage.promptTokens+$1.usage.completionTokens}),.aiBaseline)
-            metric(t("推定費用","Estimated cost"),model.dashboardUsage.isEmpty ? "—" : String(format:"$%.5f",model.dashboardUsage.reduce(0){$0+$1.usage.estimatedUSD}),.aiBaseline)
-        }
-    }
-
     func metric(_ title: String, _ value: String, _ destination: Destination) -> some View {
         ISPRSummaryKPICard(title:title,value:value,detail: value == "—" ? t("未取得","Unavailable") : model.localization.text(destination.rawValue),
-                           icon:destination.symbol,color:.teal,action:{model.destination = destination})
+                           icon:destination.symbol,color:.teal,action:{model.destination = model.uiMode == .simple && !model.visibleDestinations.contains(destination) ? .setup : destination})
     }
 
     var candidates: [AnomalyCandidate] {
@@ -1465,7 +1246,7 @@ private extension DashboardView {
                 if evaluation.evaluationTruncated { Text(t("部分評価","Partial evaluation")) }
                 ForEach(candidates.prefix(6)) { item in
                     Button { Task { await model.inspectEvidence(item) } } label: {
-                        Text(item.kind.rawValue + " · " + item.observedFact + " · Flow " + item.flowID)
+                        Text(item.kind.rawValue + " · " + item.observedFact + " · Flow " + item.flowID).fixedSize(horizontal:false,vertical:true)
                     }.buttonStyle(.link)
                 }
             } else { Text(t("未評価","Not evaluated")) }
@@ -1515,6 +1296,6 @@ private extension DashboardView {
                     }.frame(height:150 * model.fontScale)
                 }
             }
-        }.contentShape(Rectangle()).onTapGesture { if !isEditingLayout { model.destination = target } }
+        }.contentShape(Rectangle()).onTapGesture { model.destination = target }
     }
 }

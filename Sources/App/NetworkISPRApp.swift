@@ -85,6 +85,38 @@ struct NetworkISPRApp: App {
                     .keyboardShortcut("o")
                     .disabled(model.capture.isRunning || model.isBusy)
             }
+            CommandMenu(model.localization.resolvedLanguage == .japanese ? "解析" : "Analysis") {
+                let ja = model.localization.resolvedLanguage == .japanese
+                Button(ja ? "解析開始" : "Start analysis") { Task { await model.start() } }
+                    .keyboardShortcut("r", modifiers: [.command, .option])
+                    .disabled(!model.canStartAnalysis || model.destination != .dashboard)
+                Button(ja ? "解析停止" : "Stop analysis") { Task { await model.stopAnalysis() } }
+                    .keyboardShortcut(".")
+                    .disabled(!model.analysisRunning || model.stoppingAll)
+                Button(ja ? "緊急停止" : "Emergency stop") { Task { await model.emergencyStop() } }
+                    .keyboardShortcut(".", modifiers: [.command, .shift])
+                    .disabled(model.stoppingAll)
+                Divider()
+                Button(String(ja ? "更新" : "Refresh")) {
+                    Task { await model.refresh(); await model.refreshFlows(); model.dashboardRefresh += 1 }
+                }.keyboardShortcut("r")
+                Button(ja ? "HTTP検索" : "Find HTTP flows") {
+                    model.requestSearch = true
+                    model.destination = .flows
+                }.keyboardShortcut("f")
+                Button(ja ? "期間・端末フィルター" : "Range and client filters") {
+                    model.requestFilters = true
+                    model.destination = .dashboard
+                }.keyboardShortcut("f", modifiers: [.command, .option])
+                Button(ja ? "HAR出力…" : "Export HAR…") { model.exportHAR() }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(model.destination != .flows || model.flows.isEmpty)
+                Divider()
+                ForEach(Array(model.visibleDestinations.prefix(9).enumerated()), id: \.element.id) { index, item in
+                    Button(model.localization.text(item.rawValue)) { model.destination = item }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                }
+            }
             CommandGroup(after: .toolbar) {
                 Divider()
                 Button(model.localization.text("文字を大きく")) {

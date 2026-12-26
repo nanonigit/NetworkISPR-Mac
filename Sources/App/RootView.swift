@@ -114,7 +114,7 @@ struct RootView: View {
                     if model.capture.isRunning {
                         Button(role: .destructive) { Task { await model.stop() } } label: {
                             Label("解析を停止", systemImage: "stop.fill")
-                        }.keyboardShortcut(".", modifiers: [.command])
+                        }
                     }
                 }
             }
@@ -149,7 +149,6 @@ struct RootView: View {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 await model.poll()
-                await model.sampleDashboardLink()
                 ticks += 1
                 if ticks % 10 == 0 { await model.refresh() }
             }

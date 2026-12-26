@@ -3,6 +3,7 @@ import NetworkISPRCore
 
 struct HTTPFlowsView: View {
     @Bindable var model: AppModel
+    @FocusState private var searchFocused: Bool
     private var selectedFlowID: String? {
         get { model.inspectedFlowID }
         nonmutating set { model.inspectedFlowID = newValue }
@@ -198,6 +199,13 @@ struct HTTPFlowsView: View {
             .frame(width: 170)
 
             TextField("ホスト・パス・メソッドで検索", text: $model.flowSearchText)
+                .focused($searchFocused)
+                .onChange(of: model.requestSearch, initial: true) {
+                    if model.requestSearch {
+                        searchFocused = true
+                        model.requestSearch = false
+                    }
+                }
                 .textFieldStyle(.roundedBorder)
                 .onChange(of: model.flowSearchText) {
                     Task { await model.refreshFlows() }

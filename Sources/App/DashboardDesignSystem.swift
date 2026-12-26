@@ -85,14 +85,14 @@ struct ISPRCard<Content: View>: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(title)
-                            .isprFont(.headline)
+                            .isprFont(.headline).fixedSize(horizontal:false, vertical:true)
                         if let badgeText {
                             ISPRStatusBadge(label: badgeText, status: badgeStatus)
                         }
                     }
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .isprFont(.caption)
+                            .isprFont(.caption).fixedSize(horizontal:false, vertical:true)
                             .foregroundStyle(.secondary)
                     }
                 }

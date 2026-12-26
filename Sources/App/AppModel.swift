@@ -111,71 +111,6 @@ final class AppModel {
         fontScale = UIPreferences.defaultFontScale
     }
 
-    // MARK: - Advanced Dashboard Layout Persistence
-    var dashboardSectionOrder: [DashboardSectionID] = UIPreferences().dashboardSectionOrder {
-        didSet { UIPreferences().setDashboardSectionOrder(dashboardSectionOrder) }
-    }
-    var hiddenDashboardSections: Set<DashboardSectionID> = UIPreferences().hiddenDashboardSections {
-        didSet { UIPreferences().setHiddenDashboardSections(hiddenDashboardSections) }
-    }
-    var dashboardChartOrder: [DashboardChartID] = UIPreferences().dashboardChartOrder {
-        didSet { UIPreferences().setDashboardChartOrder(dashboardChartOrder) }
-    }
-
-    func moveDashboardSection(_ source: DashboardSectionID, to target: DashboardSectionID) {
-        guard source != target,
-              let fromIndex = dashboardSectionOrder.firstIndex(of: source),
-              let toIndex = dashboardSectionOrder.firstIndex(of: target) else { return }
-        var updated = dashboardSectionOrder
-        let moved = updated.remove(at: fromIndex)
-        updated.insert(moved, at: toIndex)
-        dashboardSectionOrder = updated
-    }
-
-    func shiftDashboardSection(_ section: DashboardSectionID, by delta: Int) {
-        guard let index = dashboardSectionOrder.firstIndex(of: section) else { return }
-        let targetIndex = index + delta
-        guard dashboardSectionOrder.indices.contains(targetIndex) else { return }
-        var updated = dashboardSectionOrder
-        updated.swapAt(index, targetIndex)
-        dashboardSectionOrder = updated
-    }
-
-    func toggleDashboardSectionVisibility(_ section: DashboardSectionID) {
-        var updated = hiddenDashboardSections
-        if updated.contains(section) {
-            updated.remove(section)
-        } else {
-            updated.insert(section)
-        }
-        hiddenDashboardSections = updated
-    }
-
-    func moveDashboardChart(_ source: DashboardChartID, to target: DashboardChartID) {
-        guard source != target,
-              let fromIndex = dashboardChartOrder.firstIndex(of: source),
-              let toIndex = dashboardChartOrder.firstIndex(of: target) else { return }
-        var updated = dashboardChartOrder
-        let moved = updated.remove(at: fromIndex)
-        updated.insert(moved, at: toIndex)
-        dashboardChartOrder = updated
-    }
-
-    func shiftDashboardChart(_ chart: DashboardChartID, by delta: Int) {
-        guard let index = dashboardChartOrder.firstIndex(of: chart) else { return }
-        let targetIndex = index + delta
-        guard dashboardChartOrder.indices.contains(targetIndex) else { return }
-        var updated = dashboardChartOrder
-        updated.swapAt(index, targetIndex)
-        dashboardChartOrder = updated
-    }
-
-    func resetDashboardLayout() {
-        UIPreferences().resetDashboardLayout()
-        dashboardSectionOrder = DashboardSectionID.defaultOrder
-        hiddenDashboardSections = []
-        dashboardChartOrder = DashboardChartID.defaultOrder
-    }
     var preferredColorScheme: ColorScheme? {
         switch appearanceMode {
         case .system: return nil
@@ -455,27 +390,89 @@ final class AppModel {
     }
 
     // MARK: - Phase 5: AI Providers & Device Baseline (G10-G12, G20)
+    var requestSearch = false
+    var requestFilters = false
+    var dashboardRange = DashboardTimeRange.all
+    var dashboardClient = ""
+    var dashboardFrom = Date().addingTimeInterval(-3600)
+    var dashboardThrough = Date()
+    var dashboardRefresh = 0
+    private(set) var emergencyGeneration = UUID()
+    private(set) var stoppingAll = false
+    private(set) var stopNotice: String?
+    var generatingProvider: AIProviderKind?
+    var providerFailure: [AIProviderKind: Date] = [:]
+
+    var analysisRunning: Bool {
+        dashboardStarting || capture.isRunning || isProbingUplink || isStartingProxy || proxyStatus.isRunning
+    }
+
+    var canStartAnalysis: Bool {
+        !stoppingAll && !isBusy && !analysisRunning && !isStoppingProxy &&
+            (mode != .capture || (authorized && !selectedInterface.isEmpty))
+    }
+
+    func stopAnalysis() async {
+        if proxyStatus.isRunning || isStartingProxy { await stopProxy() }
+        else { await stop() }
+    }
+
+    func emergencyStop() async {
+        guard !stoppingAll else { return }
+        stoppingAll = true
+        defer { stoppingAll = false }
+        let ja = localization.resolvedLanguage == .japanese
+        stopNotice = ja ? "停止処理中…" : "Stopping…"
+        emergencyGeneration = UUID()
+        startGeneration = UUID()
+        proxyStartRequest = nil
+        uplinkTask?.cancel()
+        let faults = trafficRules.faultSimulation.enabled || persistedTrafficRules.faultSimulation.enabled
+        if faults { disableAllFaultSimulations() }
+        async let proxy: Void = stopProxy()
+        async let scan: Void = stopActiveScan()
+        async let batch: Void = stopIntruder()
+        await stop()
+        _ = await (proxy, scan, batch)
+        if faults { await trafficRuleSaveTask?.value }
+        await poll()
+        if analysisRunning || isStoppingProxy || trafficRules.faultSimulation.enabled ||
+            persistedTrafficRules.faultSimulation.enabled || errorMessage != nil {
+            stopNotice = ja ? "停止未確認。エラーと稼働状態を確認してください" : "Stop unconfirmed. Check errors and running services."
+        } else {
+            stopNotice = ja ? "取得・プロキシ停止中。検証・AIに停止要求済み。共有は維持" :
+                "Capture and proxy idle. Tests and AI asked to stop. Sharing unchanged."
+        }
+    }
+
     var dashboardEvaluation: BaselineEvaluationReport?
     var dashboardUsage: [(date: Date, usage: AIUsageEstimate)] = []
     var dashboardReports = 0
     var dashboardProviderContact: [AIProviderKind: (String,Date)] = [:]
     var dashboardLink = LinkHistory()
-    @ObservationIgnored var dashboardInterval = 1
-    @ObservationIgnored var dashboardVisible = false
+    @ObservationIgnored var dashboardInterval = 1 {
+        didSet {
+            // Include intervals selected and changed again between two readings.
+            lastLinkInterval = max(lastLinkInterval, oldValue, dashboardInterval)
+        }
+    }
     @ObservationIgnored private var lastLinkPoll = 0.0
+    @ObservationIgnored private var lastLinkInterval = 1
     private var startGeneration = UUID()
     private(set) var dashboardStarting = false
 
     func sampleDashboardLink() async {
-        guard dashboardVisible, destination == .dashboard else { return }
+        guard destination == .dashboard, !NSApp.isHidden, !Task.isCancelled else { return }
         let name = selectedInterface.isEmpty ? snapshot?.primaryIPv4Interface ?? "" : selectedInterface
         let now = ProcessInfo.processInfo.systemUptime
         let gap = now - lastLinkPoll
         guard gap >= Double(dashboardInterval) || dashboardLink.previous?.name != name else { return }
+        let interrupted = gap > Double(max(lastLinkInterval, dashboardInterval)) + 2
+        lastLinkInterval = dashboardInterval
         lastLinkPoll = now
         let reading = await Task.detached(priority:.utility) { LinkReading.read(name) }.value
-        guard dashboardVisible, !Task.isCancelled else { return }
-        if gap > Double(dashboardInterval) + 2 { dashboardLink = LinkHistory() }
+        guard destination == .dashboard, !Task.isCancelled else { return }
+        if interrupted { dashboardLink = LinkHistory() }
         dashboardLink.sample(reading)
     }
 
@@ -645,7 +642,13 @@ final class AppModel {
 
     func listLocalAIModels() async throws -> [String] {
         let config = aiConfig
-        let models = try await aiClient.listLocalModels(config: config)
+        let models: [String]
+        do { models = try await aiClient.listLocalModels(config: config) }
+        catch {
+            if !Task.isCancelled { providerFailure[config.kind] = Date() }
+            throw error
+        }
+        providerFailure[config.kind] = nil
         dashboardProviderContact[config.kind] = (config.model, Date())
         return models
     }
@@ -676,12 +679,23 @@ final class AppModel {
             language: localization.resolvedLanguage, question: question,
             maskSensitive: configuration.maskSensitiveBeforeSend
         )
-        let result = try await aiClient.complete(
-            systemPrompt: AITrafficReportGenerator.promptInjectionSafeSystemPrompt,
-            userPrompt: prompt,
-            config: configuration,
-            onTextChunk: onTextChunk
-        )
+        try Task.checkCancellation()
+        generatingProvider = configuration.kind
+        defer { generatingProvider = nil }
+        let result: AICompletionResult
+        do {
+            result = try await aiClient.complete(
+                systemPrompt: AITrafficReportGenerator.promptInjectionSafeSystemPrompt,
+                userPrompt: prompt,
+                config: configuration,
+                onTextChunk: onTextChunk
+            )
+            try Task.checkCancellation()
+        } catch {
+            if !Task.isCancelled { providerFailure[configuration.kind] = Date() }
+            throw error
+        }
+        providerFailure[configuration.kind] = nil
         dashboardProviderContact[configuration.kind] = (configuration.model, Date())
         dashboardLastAnalysis = String(result.text.prefix(320))
         dashboardUsage.append((Date(),result.usage))
@@ -981,8 +995,9 @@ final class AppModel {
     }
 
     func startProxy() async {
-        guard proxyStartRequest == nil, !isStoppingProxy, !proxyStatus.isRunning else { return }
+        guard !stoppingAll, proxyStartRequest == nil, !isStoppingProxy, !proxyStatus.isRunning else { return }
         let config = MitmproxyConfig(mode: proxyMode, listenHost: proxyListenHost, listenPort: proxyListenPort)
+        stopNotice = nil
         let request = UUID()
         proxyStartRequest = request
         defer { if proxyStartRequest == request { proxyStartRequest = nil } }
@@ -1408,7 +1423,8 @@ final class AppModel {
     }
 
     func start() async {
-        guard !dashboardStarting else { return }
+        guard !dashboardStarting, !stoppingAll else { return }
+        stopNotice = nil
         let generation = UUID()
         startGeneration = generation
         dashboardStarting = true
