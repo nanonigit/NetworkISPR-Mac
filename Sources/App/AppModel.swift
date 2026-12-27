@@ -399,7 +399,20 @@ final class AppModel {
     var dashboardRefresh = 0
     private(set) var emergencyGeneration = UUID()
     private(set) var stoppingAll = false
-    private(set) var stopNotice: String?
+    private enum StopResult { case requested, unconfirmed }
+    private var stopResult: StopResult?
+    var stopNotice: String? {
+        let ja = localization.resolvedLanguage == .japanese
+        if stoppingAll { return ja ? "停止処理中…" : "Stopping…" }
+        switch stopResult {
+        case .unconfirmed:
+            return ja ? "停止未確認。エラーと稼働状態を確認してください" : "Stop unconfirmed. Check errors and running services."
+        case .requested:
+            return ja ? "取得・プロキシ停止中。検証・AIに停止要求済み。共有は維持" :
+                "Capture and proxy idle. Tests and AI asked to stop. Sharing unchanged."
+        case nil: return nil
+        }
+    }
     var generatingProvider: AIProviderKind?
     var providerFailure: [AIProviderKind: Date] = [:]
 
@@ -421,8 +434,6 @@ final class AppModel {
         guard !stoppingAll else { return }
         stoppingAll = true
         defer { stoppingAll = false }
-        let ja = localization.resolvedLanguage == .japanese
-        stopNotice = ja ? "停止処理中…" : "Stopping…"
         emergencyGeneration = UUID()
         startGeneration = UUID()
         proxyStartRequest = nil
@@ -438,10 +449,9 @@ final class AppModel {
         await poll()
         if analysisRunning || isStoppingProxy || trafficRules.faultSimulation.enabled ||
             persistedTrafficRules.faultSimulation.enabled || errorMessage != nil {
-            stopNotice = ja ? "停止未確認。エラーと稼働状態を確認してください" : "Stop unconfirmed. Check errors and running services."
+            stopResult = .unconfirmed
         } else {
-            stopNotice = ja ? "取得・プロキシ停止中。検証・AIに停止要求済み。共有は維持" :
-                "Capture and proxy idle. Tests and AI asked to stop. Sharing unchanged."
+            stopResult = .requested
         }
     }
 
@@ -474,6 +484,11 @@ final class AppModel {
         guard destination == .dashboard, !Task.isCancelled else { return }
         if interrupted { dashboardLink = LinkHistory() }
         dashboardLink.sample(reading)
+        #if NETWORKISPR_VERIFICATION
+        if ProcessInfo.processInfo.environment["NETWORKISPR_DASH_TIMING"] == "1" {
+            NSLog("Dashboard sample uptime %.3f", now)
+        }
+        #endif
     }
 
     var dashboardStarted: Date?
@@ -512,6 +527,14 @@ final class AppModel {
         var connected = 0
         for server in externalMCPServers where await externalClient.isConnected(to: server) { connected += 1 }
         dashboardConnections = connected
+        #if NETWORKISPR_VERIFICATION
+        let started = ProcessInfo.processInfo.systemUptime
+        defer {
+            if ProcessInfo.processInfo.environment["NETWORKISPR_DASH_TIMING"] == "1" {
+                NSLog("Dashboard query ms %.2f", (ProcessInfo.processInfo.systemUptime - started) * 1000)
+            }
+        }
+        #endif
         return try await database.dashboard(base: base, from: low, through: high,
             baselines: Set(profiles.map(\.deviceIdentifier)), evidence: ids)
     }
@@ -997,7 +1020,7 @@ final class AppModel {
     func startProxy() async {
         guard !stoppingAll, proxyStartRequest == nil, !isStoppingProxy, !proxyStatus.isRunning else { return }
         let config = MitmproxyConfig(mode: proxyMode, listenHost: proxyListenHost, listenPort: proxyListenPort)
-        stopNotice = nil
+        stopResult = nil
         let request = UUID()
         proxyStartRequest = request
         defer { if proxyStartRequest == request { proxyStartRequest = nil } }
@@ -1424,7 +1447,7 @@ final class AppModel {
 
     func start() async {
         guard !dashboardStarting, !stoppingAll else { return }
-        stopNotice = nil
+        stopResult = nil
         let generation = UUID()
         startGeneration = generation
         dashboardStarting = true

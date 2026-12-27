@@ -2,6 +2,20 @@ import XCTest
 @testable import NetworkISPRCore
 
 final class DashboardBoardTests: XCTestCase {
+    func testLinkSamplingRequiresVisibleConsumer() {
+        var board = DashboardBoard(blocks: [DashboardBlock("chart.speed", hidden: false),
+                                            DashboardBlock("metric.http", hidden: false)])
+        XCTAssertTrue(board.needsLinkReadings)
+        board.blocks[0].collapsed = true
+        XCTAssertFalse(board.needsLinkReadings)
+        for id in ["metric.pps", "metric.rate"] {
+            board.blocks.append(DashboardBlock(id, hidden: false))
+            XCTAssertTrue(board.needsLinkReadings)
+            board.blocks[board.blocks.count - 1].hidden = true
+            XCTAssertFalse(board.needsLinkReadings)
+        }
+    }
+
     func testMigrationCrossSectionMovementAndModeIsolation() throws {
         let suite = "board-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName:suite))

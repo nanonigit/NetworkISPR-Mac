@@ -33,9 +33,9 @@ struct SimpleDashboardView: View {
         let summary = auditSummary
         VStack(alignment: .leading, spacing: 18) {
             goalPickerSection
-            actionStepSection
+            actionStepSection.environment(\.boardControls, false)
             Text(t("簡易判定は最新の取得分のみ", "Quick assessment uses the loaded preview only") + " · HTTP \(model.allFlows.count) / PCAP \(model.rows.count)").isprFont(.caption)
-            trafficLightResultSection(summary)
+            trafficLightResultSection(summary).environment(\.boardControls, false)
         }
         .onAppear {
             if model.mode == .capture { selectedGoal = .externalDevice }
@@ -342,7 +342,7 @@ struct SimpleDashboardView: View {
                         label: t("主な通信先", "Top Destinations"),
                         value: summary.topDestinations.isEmpty
                             ? t("まだ観測されていません", "None observed yet")
-                            : summary.topDestinations.map { "\($0.host) (\($0.count))" }.joined(separator: "、")
+                            : summary.topDestinations.map { "\($0.host) (\($0.count))" }.joined(separator: t("、", ", "))
                     )
                     Divider()
                     summaryLine(

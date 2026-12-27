@@ -47,6 +47,8 @@ private struct BoardFrames: PreferenceKey {
 }
 
 struct DashboardBoardView<Content: View>: View {
+    let monitor: Bool
+    let sample: () async -> Void
     let mode: UIComplexityMode
     let scale: CGFloat
     let ja: Bool
@@ -60,6 +62,8 @@ struct DashboardBoardView<Content: View>: View {
     @State private var draft = ""
     @State private var editing = false
     @State private var reset = false
+    @State private var optionsID: String?
+    @State private var hoveredMetric: String?
     @State private var hover: String?
     @State private var drag: String?
     @State private var target: String?
@@ -71,8 +75,10 @@ struct DashboardBoardView<Content: View>: View {
     @GestureState private var moving = false
     private var visible: [DashboardBlock] { board.blocks.filter { !$0.hidden } }
 
-    init(mode: UIComplexityMode, scale: CGFloat, ja: Bool, title: @escaping (String)->String,
+    init(monitor: Bool, sample: @escaping () async -> Void, mode: UIComplexityMode, scale: CGFloat, ja: Bool, title: @escaping (String)->String,
          @ViewBuilder card: @escaping (String)->Content) {
+        self.monitor = monitor
+        self.sample = sample
         self.mode = mode
         self.scale = scale
         self.ja = ja
@@ -160,6 +166,13 @@ struct DashboardBoardView<Content: View>: View {
             .help(t("⋮⋮ をドラッグ、矢印キーで移動、Escで取消","Drag ⋮⋮ or use arrows. Esc cancels."))
             BoardGrid(items:visible,scale:scale) {
                 ForEach(visible) { item in block(item) }
+            }
+            .task(id: monitor && board.needsLinkReadings) {
+                guard monitor && board.needsLinkReadings else { return }
+                while !Task.isCancelled {
+                    await sample()
+                    do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                }
             }
             .onPreferenceChange(BoardFrames.self) { frames = $0 }
             .onChange(of:board.locked) { clearDrag(); cancelled = false }
@@ -278,7 +291,7 @@ struct DashboardBoardView<Content: View>: View {
 
     private func handle(_ id:String) -> some View {
         Text("⋮⋮").font(.system(size:17,weight:.bold)).frame(width:34,height:23)
-            .foregroundStyle(hover == id || focused == id ? Color.accentColor : Color.secondary)
+            .foregroundStyle(editing || hover == id || focused == id ? Color.accentColor : Color.secondary)
             .background(.quaternary.opacity(hover == id ? 1 : 0),in:RoundedRectangle(cornerRadius:5))
             .contentShape(Rectangle()).focusable()
             .focused($focused,equals:id)
@@ -314,19 +327,13 @@ struct DashboardBoardView<Content: View>: View {
 
     private func block(_ item: DashboardBlock) -> some View {
         let id = item.id
-        return VStack(alignment:.leading,spacing:3) {
-            HStack(spacing:4) {
-                if !board.locked { handle(id) }
-                if editing || item.collapsed { Text(title(id)).isprFont(.caption).lineLimit(2) }
-                Spacer(minLength:0)
-                if !board.locked {
-                    Menu { options(item) } label: { Image(systemName:"ellipsis") }
-                        .menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize()
-                        .accessibilityLabel(t("配置 ","Layout ") + title(id))
-                }
-            }
-            .frame(height: board.locked && !item.collapsed && !editing ? 0 : nil)
-            if !item.collapsed {
+        let showControls = optionsID == id || !item.isMetric || editing || hoveredMetric == id || focused == id || drag == id
+        return Group {
+            if item.collapsed {
+                BoardHeader { Text(title(id)).isprFont(.headline).fixedSize(horizontal:false, vertical:true) }
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            } else {
                 card(id).frame(maxWidth:.infinity,minHeight:CGFloat(item.height),alignment:.topLeading)
                     .overlay(alignment:.bottomTrailing) {
                         if editing && !board.locked {
@@ -338,7 +345,7 @@ struct DashboardBoardView<Content: View>: View {
                                     let w = (frame.width+value.translation.width)*12/max(1,full)
                                     edit(id) {
                                         $0.width = DashboardBlock.widths.min { abs(CGFloat($0)-w)<abs(CGFloat($1)-w) } ?? 12
-                                        $0.height = Int(max(0,min(900,frame.height-26+value.translation.height)))
+                                        $0.height = Int(max(0,min(900,frame.height+value.translation.height)))
                                     }
                                 })
                         }
@@ -346,6 +353,33 @@ struct DashboardBoardView<Content: View>: View {
             }
         }
         .frame(maxWidth:.infinity,alignment:.topLeading)
+        .environment(\.boardControls, !board.locked)
+        .overlayPreferenceValue(BoardHeaderBounds.self) { anchor in
+            if !board.locked, let anchor {
+                GeometryReader { geometry in
+                    HStack(spacing: 0) {
+                        handle(id)
+                        Spacer(minLength: 0)
+                        BlockOptionsButton(label: t("配置 ", "Layout ") + title(id),
+                                           presented: Binding(get: { optionsID == id }, set: { value in
+                            if value { optionsID = id }
+                            else if optionsID == id { optionsID = nil }
+                        })) {
+                            options(item)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .offset(y: geometry[anchor].midY - 14)
+                    .opacity(showControls ? 1 : 0.01)
+                }
+            }
+        }
+        .onHover { inside in
+            guard item.isMetric else { return }
+            if inside { hoveredMetric = id }
+            else if hoveredMetric == id { hoveredMetric = nil }
+        }
         .background(GeometryReader { geo in
             Color.clear.preference(key:BoardFrames.self,value:[id:geo.frame(in:.global)])
         })
@@ -356,17 +390,21 @@ struct DashboardBoardView<Content: View>: View {
                 Capsule().fill(Color.accentColor).frame(width:item.width == 12 ? nil : 4,height:item.width == 12 ? 4 : nil)
             }
         }
-        .contextMenu { if !board.locked { options(item) } }
+        .overlay {
+            if !board.locked {
+                BlockRightClick { optionsID = id }
+            }
+        }
     }
 
     @ViewBuilder private func options(_ item:DashboardBlock) -> some View {
         let id = item.id
-        Menu(t("幅","Width")) {
+        SizeOptions(label: t("幅","Width")) {
             ForEach(DashboardBlock.widths,id:\.self) { width in
                 Button("\(width*100/12)%") { edit(id) { $0.width = width } }
             }
         }
-        Menu(t("最小の高さ","Minimum height")) {
+        SizeOptions(label: t("最小の高さ","Minimum height")) {
             ForEach([0,180,300,450,600],id:\.self) { height in
                 Button(height == 0 ? t("自動","Auto") : "\(height) pt") { edit(id) { $0.height = height } }
             }
@@ -379,5 +417,90 @@ struct DashboardBoardView<Content: View>: View {
         Button(t("前へ","Move earlier")) { shift(id,-1) }
         Button(t("次へ","Move later")) { shift(id,1) }
         Button(t("最下部へ","Move to bottom")) { shift(id,visible.count) }
+    }
+}
+
+// Keep presentation state local to the stable block. Moving the pointer across
+// another row must not replace an expanded size choice during live updates.
+private struct BlockOptionsButton<Options: View>: View {
+    let label: String
+    @Binding var presented: Bool
+    @ViewBuilder let options: () -> Options
+
+    var body: some View {
+        Button { presented = true } label: {
+            Image(systemName: "ellipsis")
+                .frame(width: 26, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .popover(isPresented: $presented, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 3) { options() }
+                .buttonStyle(OptionRowStyle { presented = false })
+                .frame(width: 205)
+                .padding(8)
+                .onExitCommand { presented = false }
+        }
+    }
+}
+
+private struct SizeOptions<Choices: View>: View {
+    let label: String
+    @ViewBuilder let choices: () -> Choices
+    @State private var expanded = false
+
+    var body: some View {
+        Button { expanded.toggle() } label: {
+            HStack {
+                Text(label)
+                Spacer()
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+            }
+        }
+        .buttonStyle(OptionRowStyle(close: {}))
+        if expanded {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 2) {
+                choices()
+            }.padding(.leading, 8)
+        }
+    }
+}
+
+// Intercept only a secondary click inside this block. Other events go to
+// SwiftUI so chart clicks, selection, scrolling and handle drags keep working.
+private struct BlockRightClick: NSViewRepresentable {
+    let open: () -> Void
+
+    final class Target: NSView {
+        var open: (() -> Void)?
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent,
+                  event.type == .rightMouseDown ||
+                    (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+            else { return nil }
+            return super.hitTest(point)
+        }
+        override func rightMouseDown(with event: NSEvent) { open?() }
+        override func mouseDown(with event: NSEvent) { open?() }
+    }
+
+    func makeNSView(context: Context) -> Target { Target() }
+    func updateNSView(_ view: Target, context: Context) { view.open = open }
+}
+
+private struct OptionRowStyle: PrimitiveButtonStyle {
+    let close: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            close()
+            configuration.trigger()
+        } label: {
+            configuration.label
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6).padding(.vertical, 4)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 }

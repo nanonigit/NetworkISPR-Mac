@@ -19,6 +19,8 @@ struct DashboardView: View {
     @State private var history: DashboardHistory?
     @State private var loadFailed = false
     @AppStorage("NetworkISPR.dashboardInterval") private var interval = 1
+    @State private var appHidden = NSApp.isHidden
+    private var monitoring: Bool { !appHidden && phase != .background }
     @State private var showLast = false
     @Environment(\.scenePhase) private var phase
 
@@ -27,7 +29,7 @@ struct DashboardView: View {
 
     private var query: Query {
         Query(range: timeRange, device: selectedDevice, start: model.dashboardFrom, end: model.dashboardThrough,
-              refresh: model.dashboardRefresh, active: phase != .background, mode: model.uiMode)
+              refresh: model.dashboardRefresh, active: monitoring, mode: model.uiMode)
     }
 
     private struct Query: Equatable {
@@ -87,7 +89,7 @@ struct DashboardView: View {
                     filterBar(snap).id("filterBar")
                 }
                 if let snap {
-                    DashboardBoardView(mode:model.uiMode,scale:model.fontScale,ja:ja,title:blockTitle) { id in
+                    DashboardBoardView(monitor: monitoring, sample: { await model.sampleDashboardLink() }, mode:model.uiMode,scale:model.fontScale,ja:ja,title:blockTitle) { id in
                         block(id,snap)
                     }.id(model.uiMode)
                 } else {
@@ -124,20 +126,15 @@ struct DashboardView: View {
         .task(id: model.uiMode) {
             if model.uiMode == .simple { await model.refreshFlows() }
         }
-        .task(id: phase != .background) {
-            guard phase != .background else { return }
+        .task(id: monitoring) {
+            guard monitoring else { return }
             while !Task.isCancelled {
                 await model.refreshDashboardRuntime()
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }
-        .task(id: phase != .background) {
-            guard phase != .background else { return }
-            while !Task.isCancelled {
-                await model.sampleDashboardLink()
-                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            }
-        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in appHidden = true }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didUnhideNotification)) { _ in appHidden = false }
         .task(id: query) { await update(query) }
         .onChange(of: interval, initial:true) { _, value in
             model.dashboardInterval = [1,2,5,10].contains(value) ? value : 1

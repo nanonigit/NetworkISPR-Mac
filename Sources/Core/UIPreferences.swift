@@ -211,6 +211,13 @@ public struct DashboardBoard: Codable, Equatable, Sendable {
     public var blocks: [DashboardBlock]
     public var locked = false
 
+    public var needsLinkReadings: Bool {
+        blocks.contains {
+            !$0.hidden && !$0.collapsed &&
+                ($0.id == "chart.speed" || $0.id == "metric.rate" || $0.id == "metric.pps")
+        }
+    }
+
     public static func members(_ section: DashboardSectionID, charts: [DashboardChartID]) -> [String] {
         switch section {
         case .topology: return ["topology","connection"]

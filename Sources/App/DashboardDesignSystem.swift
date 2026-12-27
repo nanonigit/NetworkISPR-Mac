@@ -70,6 +70,39 @@ struct ISPRFilterBar<Content: View>: View {
     }
 }
 
+// Report only the first header in a composite block. The controls remain
+// outside the card button and the chart's tap gesture.
+struct BoardHeaderBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
+private struct BoardControlsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var boardControls: Bool {
+        get { self[BoardControlsKey.self] }
+        set { self[BoardControlsKey.self] = newValue }
+    }
+}
+
+struct BoardHeader<Content: View>: View {
+    @Environment(\.boardControls) private var controls
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .padding(.leading, controls ? 32 : 0)
+            .padding(.trailing, controls ? 28 : 0)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .anchorPreference(key: BoardHeaderBounds.self, value: .bounds) { $0 }
+    }
+}
+
 struct ISPRCard<Content: View>: View {
     let title: String
     var subtitle: String? = nil
@@ -79,33 +112,44 @@ struct ISPRCard<Content: View>: View {
     var action: (() -> Void)? = nil
     @ViewBuilder let content: () -> Content
 
+    private var heading: some View {
+        Text(title).isprFont(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(subtitle ?? title)
+            .accessibilityHint(subtitle ?? "")
+    }
+
+    @ViewBuilder private var status: some View {
+        if let badgeText { ISPRStatusBadge(label: badgeText, status: badgeStatus) }
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let actionTitle, let action {
+            Button(actionTitle, action: action).buttonStyle(.link).isprFont(.caption)
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Text(title)
-                            .isprFont(.headline).fixedSize(horizontal:false, vertical:true)
-                        if let badgeText {
-                            ISPRStatusBadge(label: badgeText, status: badgeStatus)
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            BoardHeader {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        heading.fixedSize()
+                        Spacer(minLength: 0)
+                        status.fixedSize()
+                        detail.fixedSize()
                     }
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .isprFont(.caption).fixedSize(horizontal:false, vertical:true)
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        heading
+                        HStack(spacing: 6) { status; detail }
                     }
-                }
-                Spacer(minLength: 8)
-                if let actionTitle, let action {
-                    Button(actionTitle, action: action)
-                        .buttonStyle(.link)
-                        .isprFont(.caption)
                 }
             }
-            content()
+            content().environment(\.boardControls, false)
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45), lineWidth: 1))
@@ -138,17 +182,11 @@ struct ISPRSummaryKPICard: View {
 
     private var cardBody: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            BoardHeader {
                 Label(title, systemImage: icon)
                     .isprFont(.caption, weight: .semibold)
                     .foregroundStyle(color)
-                    .lineLimit(2)
-                Spacer()
-                if action != nil {
-                    Image(systemName: "chevron.right")
-                        .isprFont(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text(value)
                 .isprFont(.title2, weight: .bold)
@@ -161,7 +199,7 @@ struct ISPRSummaryKPICard: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
+        .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 12)
         .frame(maxWidth: .infinity, minHeight: 102, alignment: .topLeading)
         .background(
             Color(nsColor: .controlBackgroundColor)

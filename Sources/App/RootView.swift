@@ -11,6 +11,8 @@ struct RootView: View {
                     .isprFont(.body)
                     .tag(item)
             }
+            // The two modes have different row sets and ordering.
+            .id(model.uiMode)
             .listStyle(.sidebar)
             .navigationTitle("NetworkISPR Mac")
             .safeAreaInset(edge: .top, spacing: 0) {
