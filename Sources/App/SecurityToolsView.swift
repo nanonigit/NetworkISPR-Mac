@@ -60,7 +60,7 @@ struct SecurityToolsView: View {
         VStack(spacing: 0) {
             Picker("検証ツール", selection: $selectedTab) {
                 ForEach(ToolTab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
+                    Text(model.localization.text(tab.rawValue)).tag(tab)
                 }
             }
             .labelsHidden()

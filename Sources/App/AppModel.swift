@@ -200,7 +200,21 @@ final class AppModel {
     }
     var localization: Localization { Localization(language: language) }
     var destination: Destination? = .dashboard
-    var snapshot: NetworkSnapshot?
+    @ObservationIgnored private var latestNetwork: NetworkSnapshot?
+    private(set) var networkObservedAt: Date?
+    var snapshot: NetworkSnapshot? {
+        access(keyPath: \.snapshot)
+        return latestNetwork
+    }
+
+    private func publishNetwork(_ observed: NetworkSnapshot) {
+        if latestNetwork?.hasSameNetwork(as: observed) == true {
+            latestNetwork = observed
+        } else {
+            withMutation(keyPath: \.snapshot) { latestNetwork = observed }
+        }
+        networkObservedAt = observed.observedAt
+    }
     var capture = CaptureStatus()
     var helperRegistrationStatus: HelperRegistrationStatus?
     var rows: [PacketRow] = []
@@ -1341,7 +1355,8 @@ final class AppModel {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
-        helperRegistrationStatus = HelperRegistrationStatus.read()
+        let registration = HelperRegistrationStatus.read()
+        if registration != helperRegistrationStatus { helperRegistrationStatus = registration }
         do {
             let previousWiFi = snapshot?.wifiInterfaces
             let observed = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
@@ -1372,8 +1387,8 @@ final class AppModel {
                !observed.stillContainsCaptureInterface(selected) {
                 authorized = false
             }
-            snapshot = observed
-            if !capture.isRunning, !((snapshot?.interfaces ?? []).contains { $0.name == selectedInterface }) {
+            publishNetwork(observed)
+            if !capture.isRunning, (!selectedInterface.isEmpty || authorized), !((snapshot?.interfaces ?? []).contains { $0.name == selectedInterface }) {
                 selectedInterface = ""
                 authorized = false
             }

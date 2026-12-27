@@ -2,6 +2,32 @@ import XCTest
 @testable import NetworkISPRCore
 
 final class LocalizationTests: XCTestCase {
+    func testLanguageMenuKeepsAutonymsInBothLocales() {
+        for language in [InterfaceLanguage.japanese, .english] {
+            let ui = Localization(language: language)
+            let system = language == .japanese ? "システム言語に従う" : "Follow system language"
+            XCTAssertEqual(InterfaceLanguage.allCases.map { $0.menuName(using: ui) }, [system, "日本語", "English"])
+        }
+    }
+
+    func testDynamicErrorsPreserveRawArguments() {
+        let ja = Localization(language: .japanese)
+        let en = Localization(language: .english)
+        let detail = "raw 原文 50% %@"
+        let ai = AIProviderError.httpError(503, detail)
+        XCTAssertEqual(ai.localizedErrorDescription(using: en), "AI provider returned HTTP 503: " + detail)
+        XCTAssertEqual(ai.localizedErrorDescription(using: ja), "AIがHTTP 503を返しました: " + detail)
+        XCTAssertEqual(AIProviderError.invalidResponse("Incomplete report").localizedErrorDescription(using: ja),
+                       "AIの応答が不正です: レポートが未完成です。")
+        XCTAssertEqual(FlowDatabaseError.openFailed(detail).localizedErrorDescription(using: ja), "SQLiteを開けませんでした: " + detail)
+        XCTAssertEqual(HARCodecError.invalidJSON.localizedErrorDescription(using: ja), "HARのJSONが不正です。")
+        XCTAssertEqual(ExternalMCPError.toolNotAllowed(server: "S", tool: "T").localizedErrorDescription(using: ja),
+                       "ツール「T」はサーバー「S」の許可リストにありません。")
+        XCTAssertEqual(HTTPTransportError.invalidURL(detail).localizedErrorDescription(using: ja), "URLが不正です: " + detail)
+        XCTAssertEqual(ActiveScanError.outOfScope(host: detail).localizedErrorDescription(using: en),
+                       "Target host '" + detail + "' is outside the approved scan scope.")
+    }
+
     func testDynamicEvidenceLabelsKeepOriginalValues() {
         let key = "検出指標: %@"
         let raw = "ID-42 / 原文"

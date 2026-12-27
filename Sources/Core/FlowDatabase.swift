@@ -13,16 +13,18 @@ public enum FlowDatabaseError: Error, LocalizedError, Sendable {
     case storageFull
     case retentionPreviewChanged
 
-    public var errorDescription: String? {
+    public var errorDescription: String? { localizedErrorDescription(using: .current) }
+
+    func localizedErrorDescription(using localization: Localization) -> String? {
         switch self {
-        case .openFailed(let message): return "SQLite open failed: \(message)"
-        case .executeFailed(let message): return "SQLite execute failed: \(message)"
-        case .prepareFailed(let message): return "SQLite prepare failed: \(message)"
-        case .stepFailed(let message): return "SQLite step failed: \(message)"
-        case .corruptRecord(let message): return "Corrupt flow record: \(message)"
-        case .payloadProtection(let message): return "Flow payload protection: \(message)"
-        case .storageFull: return Localization.current.text("Flow storage has reached its limit or the disk is full.")
-        case .retentionPreviewChanged: return Localization.current.text("削除対象のフローが変わりました。件数を確認し直してください。")
+        case .openFailed(let message): return localization.format("SQLite open failed: %@", message)
+        case .executeFailed(let message): return localization.format("SQLite execute failed: %@", message)
+        case .prepareFailed(let message): return localization.format("SQLite prepare failed: %@", message)
+        case .stepFailed(let message): return localization.format("SQLite step failed: %@", message)
+        case .corruptRecord(let message): return localization.format("Corrupt flow record: %@", message)
+        case .payloadProtection(let message): return localization.format("Flow payload protection: %@", message)
+        case .storageFull: return localization.text("Flow storage has reached its limit or the disk is full.")
+        case .retentionPreviewChanged: return localization.text("削除対象のフローが変わりました。件数を確認し直してください。")
         }
     }
 }

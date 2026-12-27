@@ -32,23 +32,6 @@ struct AIBaselineView: View {
         var id: String { rawValue }
     }
 
-    // Translate generated reasons at display time. Preserve stored profiles and user notes.
-    private func baselineReason(_ reason: String) -> String {
-        guard model.localization.resolvedLanguage == .english else { return reason }
-        return reason.components(separatedBy: "、").map { part in
-            if let m = part.wholeMatch(of: /サンプル件数不足（([0-9]+)\/([0-9]+)件）/) {
-                return "Insufficient samples (\(m.1)/\(m.2))"
-            }
-            if let m = part.wholeMatch(of: /観測時間不足（([0-9]+)秒\/([0-9]+)秒）/) {
-                return "Observation too short (\(m.1) s / \(m.2) s)"
-            }
-            if let m = part.wholeMatch(of: /通信記録の空白が観測幅の半分超（最大約([0-9]+)秒）。待機中か観測が途切れたかを確認してください/) {
-                return "A gap exceeds half the observation window (about \(m.1) s). Check for idle time or interrupted collection."
-            }
-            return model.localization.text(part)
-        }.joined(separator: ", ")
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             Picker("機能切替", selection: $tab) {
@@ -139,7 +122,7 @@ struct AIBaselineView: View {
                                         .isprFont(.caption).foregroundStyle(.secondary)
                                     BaselineVersionView(profile: profile, profiles: model.baselineProfiles, localization: model.localization)
                                     if let reason = profile.insufficiencyReason {
-                                        Text(baselineReason(reason)).isprFont(.caption2).foregroundStyle(.orange)
+                                        Text(model.localization.baselineReason(reason)).isprFont(.caption2).foregroundStyle(.orange)
                                     }
                                 }
                                 Spacer()
@@ -167,7 +150,7 @@ struct AIBaselineView: View {
                         Text("\(report.profile.deviceIdentifier) • \(report.profile.id)").isprFont(.caption, design: .monospaced)
                         Text(model.localization.text("Candidates are changes to review, not confirmed incidents."))
                         if let warn = report.insufficientBaselineWarning {
-                            Text(warn).isprFont(.caption).foregroundStyle(.orange)
+                            Text(model.localization.baselineWarning(warn)).isprFont(.caption).foregroundStyle(.orange)
                         }
                         if report.evaluationTruncated {
                             Text("Only the 500 most recent matching flows were evaluated. Frequency comparison was skipped.")
@@ -183,10 +166,11 @@ struct AIBaselineView: View {
                                         Button("Flow ID: \(c.flowID)") { Task { await model.inspectEvidence(c) } }
                                             .buttonStyle(.link).isprFont(.caption, design: .monospaced)
                                     }
-                                    Text("観測事実: \(c.observedFact)").isprFont(.caption)
-                                    Text(c.baselineReference).isprFont(.caption)
+                                    let evidence = c.displayEvidence(using: model.localization)
+                                    Text("観測事実: \(evidence.fact)").isprFont(.caption)
+                                    Text(evidence.reference).isprFont(.caption)
                                     CandidateExplanation(model: model, candidate: c)
-                                    Text("推測候補: \(c.hypothesisNote)").isprFont(.caption2).foregroundStyle(.secondary)
+                                    Text("推測候補: \(evidence.note)").isprFont(.caption2).foregroundStyle(.secondary)
                                 }
                                 .padding(8)
                                 .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
@@ -206,7 +190,7 @@ struct AIBaselineView: View {
                     HStack {
                         Picker("Provider", selection: $model.aiConfig.kind) {
                             ForEach(AIProviderKind.allCases) { kind in
-                                Text("\(kind.rawValue) (\(kind.isLocal ? "Local" : "Cloud"))").tag(kind)
+                                Text("\(kind.rawValue) (\(model.localization.text(kind.isLocal ? "Local" : "Cloud")))").tag(kind)
                             }
                         }
                         .onChange(of: model.aiConfig.kind) { _, newKind in
@@ -373,20 +357,20 @@ private struct BaselineVersionView: View {
         VStack(alignment: .leading) {
             Text("\(profile.id.prefix(8)) • \(profile.conditionsNote)")
             if let start = profile.trainingStartedAt, let end = profile.trainingEndedAt {
-                Text("\(start.formatted()) → \(end.formatted())")
+                Text("\(start.formatted(.dateTime.locale(localization.locale))) → \(end.formatted(.dateTime.locale(localization.locale)))")
             }
             if let change = BaselineChange(current: profile, profiles: profiles) {
                 let old = change.previous
                 DisclosureGroup("\(localization.text("Compare versions")) • \(old.id.prefix(8)) → \(profile.id.prefix(8))") {
                     VStack(alignment: .leading) {
-                        Text("Host + \(change.addedHosts.joined(separator: ", "))")
-                        Text("Host − \(change.removedHosts.joined(separator: ", "))")
-                        Text("Protocol + \(change.addedProtocols.joined(separator: ", "))")
-                        Text("Protocol − \(change.removedProtocols.joined(separator: ", "))")
+                        Text(localization.text("Host") + " + \(change.addedHosts.joined(separator: ", "))")
+                        Text(localization.text("Host") + " − \(change.removedHosts.joined(separator: ", "))")
+                        Text(localization.text("Protocol") + " + \(change.addedProtocols.joined(separator: ", "))")
+                        Text(localization.text("Protocol") + " − \(change.removedProtocols.joined(separator: ", "))")
                         Text("HTTP \(old.knownMethods.joined(separator: ", ")) → \(profile.knownMethods.joined(separator: ", "))")
-                        Text("Flows/min \(old.flowsPerMinute.formatted()) → \(profile.flowsPerMinute.formatted())")
-                        Text("B/flow \(old.averageBytesPerFlow.formatted()) → \(profile.averageBytesPerFlow.formatted())")
-                        Text("Max B \(old.maxObservedBytes) → \(profile.maxObservedBytes)")
+                        Text(localization.text("Flows/min") + " \(old.flowsPerMinute.formatted()) → \(profile.flowsPerMinute.formatted())")
+                        Text(localization.text("B/flow") + " \(old.averageBytesPerFlow.formatted()) → \(profile.averageBytesPerFlow.formatted())")
+                        Text(localization.text("Max B") + " \(old.maxObservedBytes) → \(profile.maxObservedBytes)")
                     }.textSelection(.enabled)
                 }
             }
@@ -435,7 +419,40 @@ private struct EvidencePanel: View {
     @State private var end = Date()
     @State private var japanese = true
     @State private var report: DeviceEvidenceReport?
-    @State private var status = ""
+    private enum ReportStatus { case saved, cancelled, failed(Error) }
+    @State private var status: ReportStatus?
+
+    private var statusText: String {
+        switch status {
+        case nil: return ""
+        case .saved: return label("保存済み", "Saved")
+        case .cancelled: return label("停止・未完了", "Stopped — incomplete")
+        case .failed(let error):
+            if let policy = error as? SecurityPolicyError {
+                return policy.localizedErrorDescription(using: model.localization)
+            }
+            if error is DecodingError {
+                return label("レポートを読み込めません。形式とバックアップを確認してください。",
+                             "Cannot read the report. Check its format and backup.")
+            }
+            if let file = error as? CocoaError {
+                switch file.code {
+                case .fileReadNoSuchFile, .fileNoSuchFile:
+                    return label("保存済みレポートがありません。生成して保存してください。",
+                                 "No saved report. Generate and save one first.")
+                case .fileReadNoPermission, .fileWriteNoPermission:
+                    return label("レポートの保存先のアクセス権を確認してください。",
+                                 "Check access permissions for the report folder.")
+                default: break
+                }
+            }
+            if let connection = error as? URLError, connection.code == .cannotConnectToHost {
+                return label("ローカルAIに接続できません。起動状態と接続先を確認してください。",
+                             "Cannot connect to local AI. Check the server and endpoint.")
+            }
+            return error.localizedDescription
+        }
+    }
     @State private var limit = 0
     @State private var work: Task<Void, Never>?
 
@@ -457,8 +474,8 @@ private struct EvidencePanel: View {
                     }
                 }
                 Picker(label("出力言語", "Output language"), selection: $japanese) {
-                    Text("日本語").tag(true)
-                    Text("English").tag(false)
+                    Text(verbatim: InterfaceLanguage.japanese.menuName(using: model.localization)).tag(true)
+                    Text(verbatim: InterfaceLanguage.english.menuName(using: model.localization)).tag(false)
                 }.pickerStyle(.segmented)
             }
             HStack {
@@ -487,7 +504,7 @@ private struct EvidencePanel: View {
                     TextField("Tokens", value: $limit, format: .number).frame(width: 65)
                     Text(label("上限（0で既定）", "Limit (0 default)"))
                     Button(label("最新1件を保存", "Save latest (replace)")) {
-                        run { try await model.saveDeviceReport(report); status = label("保存済み", "Saved") }
+                        run { try await model.saveDeviceReport(report); status = .saved }
                     }
                     Button(label("Markdownをコピー", "Copy Markdown")) {
                         Task { await model.copyTrafficReport(report.markdown) }
@@ -510,18 +527,18 @@ private struct EvidencePanel: View {
         .safeAreaInset(edge: .top) {
             HStack {
                 if work != nil { Button(label("停止", "Stop")) { work?.cancel() } }
-                Text(status)
+                Text(statusText)
             }
         }
     }
 
     private func run(_ action: @escaping @MainActor () async throws -> Void) {
         guard work == nil else { return }
-        status = ""
+        status = nil
         work = Task { @MainActor in
             defer { work = nil }
             do { try await action() }
-            catch { status = Task.isCancelled ? label("停止・未完了", "Stopped — incomplete") : error.localizedDescription }
+            catch { status = Task.isCancelled || error is CancellationError ? .cancelled : .failed(error) }
         }
     }
 }

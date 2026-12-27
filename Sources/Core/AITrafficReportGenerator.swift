@@ -122,18 +122,20 @@ public enum AITrafficReportGenerator {
 
             lines.append("")
             lines.append("## 2. Hypotheses / Anomaly Candidates (Unverified)")
+            let english = Localization(language: .english)
             if let report = baselineReport {
                 if report.evaluationTruncated {
                     lines.append("- Only the \(report.evaluatedFlowCount) most recent matching flows were evaluated. Frequency comparison was skipped.")
                 }
                 if let warn = report.insufficientBaselineWarning {
-                    lines.append("- Warning: \(warn)")
+                    lines.append("- Warning: \(english.baselineWarning(warn))")
                 }
                 if report.candidates.isEmpty {
                     lines.append("- No anomaly candidates detected against baseline for device `\(report.profile.deviceIdentifier)`.")
                 } else {
                     for c in report.candidates.prefix(20) {
-                        lines.append("- [\(c.severity.rawValue.uppercased())] Flow ID: `\(c.flowID)` | Fact: \(c.observedFact) | Candidate: \(c.hypothesisNote)")
+                        let evidence = c.displayEvidence(using: english)
+                        lines.append("- [\(c.severity.rawValue.uppercased())] Flow ID: `\(c.flowID)` | Fact: \(evidence.fact) | Candidate: \(evidence.note)")
                     }
                 }
             } else {
@@ -216,10 +218,10 @@ public struct DeviceEvidenceReport: Codable, Sendable {
             if let d = BaselineChange(current: pair[0], profiles: pair) {
                 lines += ["## " + l("新旧基準","Baseline changes"),
                           "\(d.previous.id) → \(d.current.id)",
-                          "Host +\(d.addedHosts) −\(d.removedHosts)",
-                          "Protocol +\(d.addedProtocols) −\(d.removedProtocols)",
-                          "Max B \(d.previous.maxObservedBytes) → \(d.current.maxObservedBytes)",
-                          "Flows/min \(d.previous.flowsPerMinute) → \(d.current.flowsPerMinute)"]
+                          l("ホスト", "Host") + " +\(d.addedHosts) −\(d.removedHosts)",
+                          l("プロトコル", "Protocol") + " +\(d.addedProtocols) −\(d.removedProtocols)",
+                          l("最大バイト数", "Max B") + " \(d.previous.maxObservedBytes) → \(d.current.maxObservedBytes)",
+                          l("毎分のフロー数", "Flows/min") + " \(d.previous.flowsPerMinute) → \(d.current.flowsPerMinute)"]
             }
         }
         lines.append("## " + l("観測事実","Observed facts"))

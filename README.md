@@ -195,3 +195,5 @@ Drag the dotted grip to move an individual chart or KPI across sections. Use the
 Move a dashboard block using its title handle. Click the ellipsis or right-click the block, then click Width or Minimum height to expand the choices. Moving across rows keeps the choices open. Hover over a KPI or edit the layout to reveal its controls. Unlock the layout before editing.
 
 For protected setup, rollback and recovery, see the [personal installation guide](Docs/USER_GUIDE.en.md). Clean installation is pending verification. On macOS run `python3 Scripts/check-localization.py` for static label coverage. Dynamic messages still need a bilingual UI check.
+
+Language choices always read **日本語** and **English**. Choose **Follow system language** to use the system preference. The selected menu item is checked. See the [setup and recovery guide](Docs/USER_GUIDE.en.md), also bundled under Contents/Resources/Guides.

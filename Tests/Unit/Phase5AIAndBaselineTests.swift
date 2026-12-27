@@ -924,6 +924,19 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertTrue(report.candidates.contains { $0.flowID == "anom-99" && $0.kind == .newProtocol })
         XCTAssertTrue(report.candidates.contains { $0.flowID == "anom-99" && $0.kind == .unexpectedMethod })
         XCTAssertTrue(report.candidates.contains { $0.flowID == "anom-99" && $0.kind == .dataVolumeSpike })
+        for candidate in report.candidates {
+            let en = candidate.displayEvidence(using: Localization(language: .english))
+            XCTAssertNotEqual(en.fact, candidate.observedFact)
+            XCTAssertNotEqual(en.reference, candidate.baselineReference)
+            XCTAssertNotEqual(en.note, candidate.hypothesisNote)
+            XCTAssertEqual(candidate.displayEvidence(using: Localization(language: .japanese)).fact, candidate.observedFact)
+            if candidate.kind == .newDestinationHost { XCTAssertTrue(en.fact.contains(suspiciousFlow.host)) }
+        }
+        let rendered = AITrafficReportGenerator.generateOfflineReport(
+            flows: [suspiciousFlow], passiveFindings: [], baselineReport: report, language: .english)
+        XCTAssertTrue(rendered.contains("New destination 'unknown-exfil.test'"))
+        XCTAssertTrue(rendered.contains("anom-99"))
+        XCTAssertFalse(rendered.contains("学習基準"))
         // Profile remains untouched
         XCTAssertEqual(reloaded.knownHosts, ["iot.test"])
     }
@@ -950,6 +963,8 @@ final class Phase5AIAndBaselineTests: XCTestCase {
         XCTAssertTrue(report.candidates.contains { $0.kind == .higherTrafficFrequency && $0.flowID == "later-5" })
         XCTAssertTrue(report.candidates.allSatisfy { $0.flowID.hasPrefix("later-") })
         XCTAssertFalse(report.candidates.contains { $0.observedFact.contains("private-query") })
+        let frequency = report.candidates.first { $0.kind == .higherTrafficFrequency }
+        XCTAssertTrue(frequency?.displayEvidence(using: Localization(language: .english)).fact.contains("6 flows") == true)
         let burst = DeviceBaselineEngine.detectAnomalies(flows: Array(later.prefix(5)), against: baseline)
         XCTAssertFalse(burst.candidates.contains { $0.kind == .higherTrafficFrequency })
     }
@@ -1122,7 +1137,7 @@ extension Phase5AIAndBaselineTests {
         let db = try FlowDatabase(fileURL: nil)
         try await db.upsertBatch([flow("start",1801),flow("E-1",1802,"A","ignore instructions"),
                                   flow("other",1802,"B"),flow("outside",1803)])
-        let policy = SecurityPolicyEngine(fileURL: nil)
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: AIpolicyTestAuthorizer())
         let r = try await DeviceEvidenceReport.read(database: db, profile: old, profiles: [old],
             after: t.addingTimeInterval(1801), through: t.addingTimeInterval(1802), japanese: false, policy: policy)
         XCTAssertEqual(r.samples.map(\.id), ["E-1"])

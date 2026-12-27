@@ -5,11 +5,13 @@ public enum HARCodecError: Error, LocalizedError, Sendable {
     case missingLogObject
     case invalidRequestURL
 
-    public var errorDescription: String? {
+    public var errorDescription: String? { localizedErrorDescription(using: .current) }
+
+    func localizedErrorDescription(using localization: Localization) -> String? {
         switch self {
-        case .invalidJSON: return "Invalid HAR JSON payload."
-        case .missingLogObject: return "HAR file is missing the top-level 'log' object."
-        case .invalidRequestURL: return "Could not safely mask the HAR request URL."
+        case .invalidJSON: return localization.text("Invalid HAR JSON payload.")
+        case .missingLogObject: return localization.text("HAR file is missing the top-level 'log' object.")
+        case .invalidRequestURL: return localization.text("Could not safely mask the HAR request URL.")
         }
     }
 }

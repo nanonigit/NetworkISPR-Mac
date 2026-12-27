@@ -95,22 +95,14 @@ struct RootView: View {
 
                     Menu {
                         Picker("言語", selection: $model.language) {
-                            Text("システムに合わせる").tag(InterfaceLanguage.system)
-                            Text("日本語").tag(InterfaceLanguage.japanese)
-                            Text("English").tag(InterfaceLanguage.english)
+                            ForEach(InterfaceLanguage.allCases) { language in
+                                Text(verbatim: language.menuName(using: model.localization)).tag(language)
+                            }
                         }
                         .pickerStyle(.inline)
                         .labelsHidden()
                     } label: { Text(model.localization.text("言語")) }
-                    let isWorking = model.isBusy || model.isRefreshing
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(width: 18, height: 18)
-                        .opacity(isWorking ? 1 : 0)
-                        .accessibilityLabel(Text(model.localization.text(model.isBusy ? "処理中" : "再検出中")))
-                        .accessibilityHidden(!isWorking)
-                    Button { Task { await model.refresh() } } label: { Label("再検出", systemImage: "arrow.clockwise") }
-                        .disabled(model.isRefreshing)
+                    DiscoveryControls(model: model)
                     Button { model.choosePCAP() } label: { Label("PCAPを開く", systemImage: "folder") }
                         .disabled(model.isBusy || model.capture.isRunning)
                     if model.capture.isRunning {
@@ -193,7 +185,7 @@ struct InterfaceListView: View {
                 TableColumn("リンク") { Text(LocalizedStringKey($0.isUp ? "稼働" : "停止")) }.width(60)
                 TableColumn("IPアドレス") { Text($0.addresses.joined(separator: ", ")).textSelection(.enabled) }
             }
-            if let date = model.snapshot?.observedAt {
+            if let date = model.networkObservedAt {
                 Text(model.localization.format("最終観測: %@", date.formatted(.dateTime.locale(model.localization.locale))))
                     .isprFont(.caption).foregroundStyle(.secondary)
             }
@@ -218,6 +210,24 @@ struct DevelopmentView: View {
                 Text("ホストのネットワーク設定・OSキーチェーン・特権ヘルパー登録は自動変更しません。")
                     .foregroundStyle(.secondary)
             }.padding(28)
+        }
+    }
+}
+
+// Keep automatic discovery progress independent of the navigation and dashboard trees.
+private struct DiscoveryControls: View {
+    let model: AppModel
+
+    var body: some View {
+        HStack {
+            ZStack {
+                if model.isBusy || model.isRefreshing {
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel(Text(model.localization.text(model.isBusy ? "処理中" : "再検出中")))
+                }
+            }.frame(width: 18, height: 18)
+            Button { Task { await model.refresh() } } label: { Label("再検出", systemImage: "arrow.clockwise") }
+                .disabled(model.isRefreshing)
         }
     }
 }

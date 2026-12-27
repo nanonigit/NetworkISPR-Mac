@@ -404,3 +404,33 @@ public enum DeviceBaselineEngine {
         return flows.filter { ($0.clientAddress ?? "unknown") == deviceIdentifier }
     }
 }
+
+extension AnomalyCandidate {
+    /// Render only the known generated templates. Never rewrite stored evidence or captured fields.
+    public func displayEvidence(using localization: Localization) -> (fact: String, reference: String, note: String) {
+        let original = (observedFact, baselineReference, hypothesisNote)
+        guard localization.resolvedLanguage == .english else { return original }
+        switch kind {
+        case .newDestinationHost:
+            guard let f = observedFact.wholeMatch(of: /学習基準に含まれない通信先ホスト '(.+)' への通信を観測（(.+)）/),
+                  let b = baselineReference.wholeMatch(of: /学習済みホスト数: ([0-9]+)/) else { return original }
+            return ("New destination '\(f.1)' (\(f.2))", "Hosts in baseline: \(b.1)", localization.text(hypothesisNote))
+        case .newProtocol:
+            guard let f = observedFact.wholeMatch(of: /基準外プロトコル '(.+)' を観測（host: (.+)）/),
+                  let b = baselineReference.wholeMatch(of: /学習済みプロトコル: (.*)/) else { return original }
+            return ("New protocol '\(f.1)' (host: \(f.2))", "Baseline protocols: \(b.1)", localization.text(hypothesisNote))
+        case .unexpectedMethod:
+            guard let f = observedFact.wholeMatch(of: /基準外HTTPメソッド '(.+)' を観測（(.+)）/),
+                  let b = baselineReference.wholeMatch(of: /学習済みメソッド: (.*)/) else { return original }
+            return ("New HTTP method '\(f.1)' (\(f.2))", "Baseline methods: \(b.1)", localization.text(hypothesisNote))
+        case .dataVolumeSpike:
+            guard let f = observedFact.wholeMatch(of: /単一フローのデータ量 ([0-9]+) bytes が基準最大値 ([0-9]+) bytes の ([0-9]+) 倍を超過/),
+                  let b = baselineReference.wholeMatch(of: /基準平均: ([0-9]+) B \/ 最大: ([0-9]+) B/) else { return original }
+            return ("Flow size \(f.1) B exceeds \(f.3) × \(f.2) B", "Mean: \(b.1) B / Maximum: \(b.2) B", localization.text(hypothesisNote))
+        case .higherTrafficFrequency:
+            guard let f = observedFact.wholeMatch(of: /評価範囲で ([0-9]+) 件、約 ([0-9]+) 分間、毎分 (.+) 件を観測/),
+                  let b = baselineReference.wholeMatch(of: /学習時は毎分 (.+) 件/) else { return original }
+            return ("\(f.1) flows in about \(f.2) minutes (\(f.3)/min)", "Baseline: \(b.1)/min", localization.text(hypothesisNote))
+        }
+    }
+}

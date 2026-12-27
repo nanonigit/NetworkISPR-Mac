@@ -6,7 +6,7 @@
 
 ## 起動と表示言語
 
-`Scripts/build-app.sh --personal`で生成した`build/Personal/NetworkISPR Mac.app`を開きます。言語リソースを含む梱包版を使ってください。画面右上の地球儀メニュー、またはアプリの設定で「システムに合わせる / 日本語 / English」を選べます。変更はすぐに反映され、次回起動時も保持されます。macOS自身の言語は変えません。OS標準メニューや外部ライブラリの診断文は、それぞれの言語のままです。
+`Scripts/build-app.sh --personal`で生成した`build/Personal/NetworkISPR Mac.app`を開きます。言語リソースを含む梱包版を使ってください。画面右上の地球儀メニュー、またはアプリの設定で「システム言語に従う / 日本語 / English」を選べます。変更はすぐに反映され、次回起動時も保持されます。macOS自身の言語は変えません。OS標準メニューや外部ライブラリの診断文は、それぞれの言語のままです。
 
 ## iPhone USBの確認
 
@@ -66,3 +66,13 @@ Dashboardで取得回線を明示的に選び、対象機器の管理・検証�
 | 初期化・削除 | 配置だけなら配置編集で初期配置を確認して復元。全設定の一括消去は行いません。削除時は停止後、対応する設置版で承認済み登録解除を先に行い、解除確認後に対象アプリを取り除きます。固定値、データ、鍵、端末の信頼設定の削除は個別判断です。 |
 
 通常版の `~/Library/Application Support/NetworkISPR Mac` と設定を検証先に使わないでください。検証版は `--verification` でビルドし、両実行ファイルの `--verify-storage` と作業前後の `bash Scripts/test-isolated.sh --fingerprint` を照合します。不一致なら書込を止め、無断復元しません。
+
+### 配置前の確認と復旧の予行
+Finderでアプリの「パッケージの内容を表示」を選択すると、`Contents/Resources/Guides` に日英ガイドとヘルパー手順があります。言語メニューは「システム言語に従う」「日本語」「English」の順です。レポートの出力言語は別に選べます。
+
+1. 初回は空の作業先でビルドし、`codesign --verify --deep --strict "build/PersonalProtected/NetworkISPR Mac.app"` を実行します。署名検証だけでは常駐開始を確認できません。
+2. 設置前に、書き込みのない隔離先でアプリと対応する `pins.json` を組にして退避します。復旧の予行では別の空フォルダにこの組をコピーし、再度署名、固定値3件、ガイドを照合します。異なる版の組合せや管理者以外が変更可能なファイルを設置しないでください。
+3. 実機での復旧は[ヘルパー手順](HELPER_TRUST.md)に従い別途承認を得ます。既存DB・鍵・監査履歴・保護ポリシーを旧版で上書きしません。復旧後はアプリとMCP双方から実際のXPC応答を確認するまで利用再開を保留します。
+
+### 個人ビルドの依存物
+SwiftPMの外部パッケージはありません。macOS提供の[libpcap（BSD）](https://github.com/the-tcpdump-group/libpcap/blob/master/LICENSE)と[SQLite（パブリックドメイン）](https://www.sqlite.org/copyright.html)を動的に利用します。[mitmproxy（MIT）](https://github.com/mitmproxy/mitmproxy/blob/main/LICENSE)は別途導入する外部プログラムです。アプリにはその実行ファイル、Python環境、AIサーバー、モデルを含めません。モデルと追加ツールは個別に利用条件を確認してください。個人ビルドの確認範囲に再配布の許諾や第三者資産の権利審査は含みません。

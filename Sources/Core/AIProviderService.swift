@@ -141,20 +141,22 @@ public enum AIProviderError: Error, LocalizedError, Sendable, Equatable {
     case httpError(Int, String)
     case keychainError(OSStatus)
 
-    public var errorDescription: String? {
+    public var errorDescription: String? { localizedErrorDescription(using: .current) }
+
+    func localizedErrorDescription(using localization: Localization) -> String? {
         switch self {
         case .outputLimitReached:
-            return Localization.current.text("The model reached its output limit. The report is incomplete.")
+            return localization.text("The model reached its output limit. The report is incomplete.")
         case .approvalRequired:
-            return "Explicit user approval is required before sending traffic data to a cloud AI provider."
+            return localization.text("Explicit user approval is required before sending traffic data to a cloud AI provider.")
         case .missingAPIKey(let kind):
-            return "API key is not configured for \(kind.rawValue)."
+            return localization.format("API key is not configured for %@.", kind.rawValue)
         case .invalidResponse(let detail):
-            return "Invalid AI provider response: \(detail)"
+            return localization.format("Invalid AI provider response: %@", localization.text(detail))
         case .httpError(let status, let snippet):
-            return "AI provider returned HTTP \(status): \(snippet)"
+            return localization.format("AI provider returned HTTP %@: %@", String(status), snippet)
         case .keychainError(let code):
-            return "Keychain error (OSStatus \(code))."
+            return localization.format("Keychain error (OSStatus %@).", String(code))
         }
     }
 }
@@ -643,7 +645,7 @@ public actor AIClient {
                 return content
             }
         }
-        throw AIProviderError.invalidResponse("Expected text field not found for \(kind.rawValue).")
+        throw AIProviderError.invalidResponse(Localization.current.format("Expected text field not found for %@.", kind.rawValue))
     }
 }
 

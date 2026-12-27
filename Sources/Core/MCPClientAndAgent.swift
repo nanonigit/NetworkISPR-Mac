@@ -67,16 +67,18 @@ public enum ExternalMCPError: Error, LocalizedError, Sendable, Equatable {
     case approvalRequired(server: String, tool: String)
     case executionFailed(String)
 
-    public var errorDescription: String? {
+    public var errorDescription: String? { localizedErrorDescription(using: .current) }
+
+    func localizedErrorDescription(using localization: Localization) -> String? {
         switch self {
         case .invalidRegistration:
-            return Localization.current.text("Enter a server name and an absolute executable path without launch arguments.")
+            return localization.text("Enter a server name and an absolute executable path without launch arguments.")
         case .registrationChanged:
-            return Localization.current.text("The MCP registration changed or was removed. Review the current settings.")
-        case .serverDisabled(let name): return "External MCP server '\(name)' is disabled."
-        case .toolNotAllowed(let server, let tool): return "Tool '\(tool)' is not in allowlist for server '\(server)'."
-        case .approvalRequired(let server, let tool): return "Human approval is required before calling '\(server).\(tool)'."
-        case .executionFailed(let detail): return "External MCP execution failed: \(detail)"
+            return localization.text("The MCP registration changed or was removed. Review the current settings.")
+        case .serverDisabled(let name): return localization.format("External MCP server '%@' is disabled.", name)
+        case .toolNotAllowed(let server, let tool): return localization.format("Tool '%@' is not in allowlist for server '%@'.", tool, server)
+        case .approvalRequired(let server, let tool): return localization.format("Human approval is required before calling '%@.%@'.", server, tool)
+        case .executionFailed(let detail): return localization.format("External MCP execution failed: %@", detail)
         }
     }
 }

@@ -67,6 +67,12 @@ public struct InterfaceObservation: Identifiable, Codable, Sendable, Equatable {
 }
 
 public struct NetworkSnapshot: Codable, Sendable {
+    /// Compare discovery results without treating a new observation time as a network change.
+    public func hasSameNetwork(as other: NetworkSnapshot) -> Bool {
+        interfaces == other.interfaces && primaryIPv4Interface == other.primaryIPv4Interface &&
+            primaryIPv4Router == other.primaryIPv4Router && warnings == other.warnings
+    }
+
     public let observedAt: Date
     public let interfaces: [InterfaceObservation]
     public let primaryIPv4Interface: String?

@@ -3,6 +3,14 @@ import XCTest
 
 @MainActor
 final class DiscoveryCaptureTests: XCTestCase {
+    func testDiscoveryIgnoresOnlyObservationTime() {
+        let first = NetworkSnapshot(interfaces: [], observedAt: .distantPast)
+        XCTAssertTrue(first.hasSameNetwork(as: NetworkSnapshot(interfaces: [], observedAt: .distantFuture)))
+        XCTAssertFalse(first.hasSameNetwork(as: NetworkSnapshot(interfaces: [], primaryIPv4Router: "192.0.2.1")))
+        XCTAssertFalse(first.hasSameNetwork(as: NetworkSnapshot(interfaces: [], primaryIPv4Interface: "test")))
+        XCTAssertFalse(first.hasSameNetwork(as: NetworkSnapshot(interfaces: [], warnings: ["changed"])))
+    }
+
     func testCaptureStatusDetectsChangesWithoutNewPackets() {
         let idle = CaptureStatus()
         var updated = idle

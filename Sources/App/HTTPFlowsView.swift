@@ -191,7 +191,7 @@ struct HTTPFlowsView: View {
         HStack(spacing: 12) {
             Picker("表示形式", selection: $viewMode) {
                 ForEach(FlowViewMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
+                    Text(model.localization.text(mode.rawValue)).tag(mode)
                 }
             }
             .labelsHidden()

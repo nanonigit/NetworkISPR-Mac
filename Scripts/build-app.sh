@@ -52,6 +52,9 @@ fi
 if [[ "${1:-}" == --personal-protected ]]; then
     /usr/bin/plutil -insert NetworkISPRLivePolicyCheck -bool YES "$app_dir/Contents/Info.plist"
 fi
+guides="$app_dir/Contents/Resources/Guides"
+mkdir -p "$guides"
+cp Docs/USER_GUIDE.md Docs/USER_GUIDE.en.md Docs/HELPER_TRUST.md "$guides/"
 bash Scripts/build-icon.sh "$app_dir/Contents/Resources/AppIcon.icns"
 cp -R "$binary_dir/NetworkISPR_NetworkISPRCore.bundle" "$app_dir/Contents/Resources/"
 for locale in en ja; do

@@ -25,6 +25,10 @@ struct DashboardView: View {
     @Environment(\.scenePhase) private var phase
 
     private var ja: Bool { model.localization.resolvedLanguage == .japanese }
+    private func flowLabel(_ count: Int) -> String {
+        let value = count.formatted(.number.locale(model.localization.locale))
+        return ja ? "\(value)フロー" : "\(value) " + (count == 1 ? "flow" : "flows")
+    }
     private func t(_ j: String, _ e: String) -> String { ja ? j : e }
 
     private var query: Query {
@@ -255,7 +259,7 @@ struct DashboardView: View {
                 ForEach(net.interfaces.filter { $0.name == link || $0.name == model.observedBridge || $0.kind == .wifi || $0.name == model.selectedUplink }) { item in
                     Label(item.name + " · " + (item.addresses.isEmpty ? "—" : item.addresses.joined(separator: " · ")), systemImage: item.isUp ? "network" : "pause.circle").isprFont(.caption).textSelection(.enabled)
                 }
-                Text(t("DNS・NAT・DHCPの個別疎通は未確認", "DNS, NAT and DHCP not independently verified") + " · " + net.observedAt.formatted()).isprFont(.caption)
+                NetworkCheckTime(model: model, title: t("DNS・NAT・DHCPの個別疎通は未確認", "DNS, NAT and DHCP not independently verified"))
             }
             if model.sharingObservation != nil {
                 Divider()
@@ -826,7 +830,7 @@ struct DashboardView: View {
                 Divider()
                 serviceRow(
                     "mitmproxy (mitmdump)",
-                    detail: model.proxyStatus.isRunning ? model.proxyStatus.listenAddress + " · \(model.proxyStatus.capturedFlowCount) flows · " + listenerText : (model.proxyStatus.lastError ?? (model.proxyStatus.binaryPath == nil ? t("未検出", "Not found") : t("停止中","Stopped"))),
+                    detail: model.proxyStatus.isRunning ? model.proxyStatus.listenAddress + " · \(flowLabel(Int(model.proxyStatus.capturedFlowCount))) · " + listenerText : (model.proxyStatus.lastError ?? (model.proxyStatus.binaryPath == nil ? t("未検出", "Not found") : t("停止中","Stopped"))),
                     status: model.proxyStatus.isRunning ? .primary : (model.proxyStatus.lastError != nil ? .error : .standby),
                     destination: .flows
                 )
@@ -842,7 +846,7 @@ struct DashboardView: View {
                 Divider()
                 serviceRow(
                     "SQLite Flow Store",
-                    detail: model.flowDBStats.map { "\($0.flowCount) flows · \(ByteCountFormatter.string(fromByteCount: $0.databaseBytes, countStyle: .file))" + (history?.encrypted == true ? t(" · 本文暗号化"," · Encrypted bodies") : t(" · 平文"," · Plain")) } ?? t("未取得", "Not loaded"),
+                    detail: model.flowDBStats.map { "\(flowLabel(Int($0.flowCount))) · \(ByteCountFormatter.string(fromByteCount: $0.databaseBytes, countStyle: .file))" + (history?.encrypted == true ? t(" · 本文暗号化"," · Encrypted bodies") : t(" · 平文"," · Plain")) } ?? t("未取得", "Not loaded"),
                     status: model.flowDBStats != nil ? .active : .standby,
                     destination: .flows
                 )
@@ -951,7 +955,7 @@ struct DashboardView: View {
     private var interceptControls: some View {
         let mode = model.proxyStatus.isRunning ? model.proxyStatus.mode : model.proxyMode
         let configuredPort = max(1024, min(model.proxyListenPort, 65535))
-        let address = model.proxyStatus.isRunning ? model.proxyStatus.listenAddress + " · \(model.proxyStatus.capturedFlowCount) flows · " + listenerText : "\(model.proxyListenHost):\(configuredPort)"
+        let address = model.proxyStatus.isRunning ? model.proxyStatus.listenAddress + " · \(flowLabel(Int(model.proxyStatus.capturedFlowCount))) · " + listenerText : "\(model.proxyListenHost):\(configuredPort)"
         return VStack(alignment: .leading, spacing: 10) {
             StatusRow(title: "HTTP/HTTPSプロキシ", value: model.proxyStatusTitle, symbol: "dot.radiowaves.left.and.right")
             StatusRow(title: "待受アドレス", value: address, symbol: "network")
@@ -1008,7 +1012,7 @@ struct DashboardView: View {
                     ISPRStatusBadge(label: "TLS: \(dev.tlsFailureCount)", status: .warning)
                 }
                 Spacer()
-                Text("\(dev.flowCount) flows · \(bytesText)")
+                Text("\(flowLabel(Int(dev.flowCount))) · \(bytesText)")
                     .isprFont(.caption2, monospacedDigit: true)
                     .foregroundStyle(.secondary)
             }
@@ -1235,15 +1239,15 @@ private extension DashboardView {
                  subtitle:t("ルール判定。攻撃の確定ではありません。","Rule findings, not confirmed attacks."),
                  actionTitle:t("AI解析","AI analysis"),action:{model.destination = .aiBaseline}) {
             if let latest = model.dashboardEvaluation?.profile ?? model.baselineProfiles.max(by: { $0.createdAt < $1.createdAt }) {
-                Text(latest.deviceIdentifier + " · " + latest.createdAt.formatted() + " · \(latest.sampleFlowCount) flows")
+                Text(latest.deviceIdentifier + " · " + latest.createdAt.formatted(.dateTime.locale(model.localization.locale)) + " · \(flowLabel(Int(latest.sampleFlowCount)))")
             } else { Text(t("未学習","No baseline")) }
             if let evaluation = model.dashboardEvaluation {
-                Text("\(candidates.count) " + t("候補","candidates") + " · \(evaluation.evaluatedFlowCount) flows")
+                Text("\(candidates.count) " + t("候補","candidates") + " · \(flowLabel(Int(evaluation.evaluatedFlowCount)))")
                 if let warning = evaluation.insufficientBaselineWarning { Text(warning) }
                 if evaluation.evaluationTruncated { Text(t("部分評価","Partial evaluation")) }
                 ForEach(candidates.prefix(6)) { item in
                     Button { Task { await model.inspectEvidence(item) } } label: {
-                        Text(item.kind.rawValue + " · " + item.observedFact + " · Flow " + item.flowID).fixedSize(horizontal:false,vertical:true)
+                        Text(item.displayEvidence(using: model.localization).fact + " · Flow " + item.flowID).fixedSize(horizontal:false,vertical:true)
                     }.buttonStyle(.link)
                 }
             } else { Text(t("未評価","Not evaluated")) }
@@ -1294,5 +1298,16 @@ private extension DashboardView {
                 }
             }
         }.contentShape(Rectangle()).onTapGesture { model.destination = target }
+    }
+}
+
+private struct NetworkCheckTime: View {
+    let model: AppModel
+    let title: String
+
+    var body: some View {
+        if let date = model.networkObservedAt {
+            Text(title + " · " + date.formatted(.dateTime.locale(model.localization.locale))).isprFont(.caption)
+        }
     }
 }

@@ -277,9 +277,9 @@ struct LanguageSettingsView: View {
     var body: some View {
         Form {
             Picker(model.localization.text("言語"), selection: $model.language) {
-                Text(model.localization.text("システムに合わせる")).tag(InterfaceLanguage.system)
-                Text("日本語").tag(InterfaceLanguage.japanese)
-                Text("English").tag(InterfaceLanguage.english)
+                ForEach(InterfaceLanguage.allCases) { language in
+                    Text(verbatim: language.menuName(using: model.localization)).tag(language)
+                }
             }
             Text(model.localization.text("変更はすぐに反映され、次回起動時も保持されます。"))
                 .isprFont(.callout).foregroundStyle(.secondary)

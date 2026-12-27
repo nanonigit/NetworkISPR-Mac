@@ -34,14 +34,16 @@ public enum ActiveScanError: Error, LocalizedError, Sendable, Equatable {
     case invalidTargetURL(String)
     case outOfScope(host: String)
 
-    public var errorDescription: String? {
+    public var errorDescription: String? { localizedErrorDescription(using: .current) }
+
+    func localizedErrorDescription(using localization: Localization) -> String? {
         switch self {
         case .scannerDisabled:
-            return "Active Scanner is disabled by default. Explicitly enable it and confirm authorized scope first."
+            return localization.text("Active Scanner is disabled by default. Explicitly enable it and confirm authorized scope first.")
         case .invalidTargetURL(let url):
-            return "Invalid scan target URL: \(url)"
+            return localization.format("Invalid scan target URL: %@", url)
         case .outOfScope(let host):
-            return "Target host '\(host)' is outside the approved scan scope."
+            return localization.format("Target host '%@' is outside the approved scan scope.", host)
         }
     }
 }

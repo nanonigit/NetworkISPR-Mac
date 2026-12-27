@@ -66,3 +66,13 @@ Stop analysis or press ⌘. to finish capture and save. This build's capture pat
 | Reset or uninstall | Use Edit Layout and confirm Reset layout for layout-only recovery. Avoid global resets. For uninstall, stop work and use the supported installed version to unregister the helper with approval first. Verify removal before removing the app. Decide separately whether to remove pins, data, keys and client trust. |
 
 Keep `~/Library/Application Support/NetworkISPR Mac` and ordinary preferences out of testing. Build with `--verification`, check `--verify-storage` on both binaries and compare `bash Scripts/test-isolated.sh --fingerprint` before and after. Stop writes on mismatch and preserve evidence.
+
+### Staging and recovery rehearsal
+In Finder choose Show Package Contents. Both guides and the helper procedure are under `Contents/Resources/Guides`. The language menu lists Follow system language, 日本語 and English in order. Report language is independent.
+
+1. Build in an empty workspace and run `codesign --verify --deep --strict "build/PersonalProtected/NetworkISPR Mac.app"`. Service startup requires separate verification.
+2. Before installation keep the app and its matching `pins.json` together in isolated storage with no active writers. Rehearse by copying the pair into another empty directory. Recheck the signature, all three pins and the guides. Stop if versions differ or the installed files could be modified by a non-administrator.
+3. For live recovery obtain separate approval and follow the [helper procedure](HELPER_TRUST.md). Never roll back the database, keys, audit history or protected policy with the binary. Resume only after checking real XPC replies from both the app and MCP.
+
+### Personal build dependencies
+SwiftPM has no external packages. The app links macOS system libraries [libpcap (BSD)](https://github.com/the-tcpdump-group/libpcap/blob/master/LICENSE) and [SQLite (public domain)](https://www.sqlite.org/copyright.html). [mitmproxy (MIT)](https://github.com/mitmproxy/mitmproxy/blob/main/LICENSE) runs separately. Its executable, Python environment, AI servers and models are not bundled. Check the terms of each model and optional tool separately. Personal build checks do not establish redistribution rights or third-party asset clearance.
