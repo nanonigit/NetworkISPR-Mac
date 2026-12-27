@@ -75,7 +75,6 @@ struct NetworkISPRApp: App {
             RootView(model: model)
                 .frame(minWidth: 960, minHeight: 680)
                 .environment(\.locale, model.localization.locale)
-                .id(model.language)
         }
         .defaultSize(width: 1160, height: 800)
         .windowToolbarStyle(.unifiedCompact)
@@ -143,7 +142,6 @@ struct NetworkISPRApp: App {
                 .environment(\.locale, model.localization.locale)
                 .environment(\.isprFontScale, model.fontScale)
                 .preferredColorScheme(model.preferredColorScheme)
-                .id(model.language)
         }
     }
 }

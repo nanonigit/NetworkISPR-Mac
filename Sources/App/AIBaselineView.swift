@@ -8,7 +8,8 @@ struct AIBaselineView: View {
     // Baseline form
     @State private var deviceIdentifier = "ALL"
     @State private var targetMinutes = 30
-    @State private var conditionsNote = "通常待機・基本操作"
+    @State private var editedConditions: String?
+    private var conditionsNote: String { editedConditions ?? model.localization.text("通常待機・基本操作") }
     @State private var selectedProfileID: String?
     @State private var evaluationReport: BaselineEvaluationReport?
 
@@ -31,11 +32,28 @@ struct AIBaselineView: View {
         var id: String { rawValue }
     }
 
+    // Translate generated reasons at display time. Preserve stored profiles and user notes.
+    private func baselineReason(_ reason: String) -> String {
+        guard model.localization.resolvedLanguage == .english else { return reason }
+        return reason.components(separatedBy: "、").map { part in
+            if let m = part.wholeMatch(of: /サンプル件数不足（([0-9]+)\/([0-9]+)件）/) {
+                return "Insufficient samples (\(m.1)/\(m.2))"
+            }
+            if let m = part.wholeMatch(of: /観測時間不足（([0-9]+)秒\/([0-9]+)秒）/) {
+                return "Observation too short (\(m.1) s / \(m.2) s)"
+            }
+            if let m = part.wholeMatch(of: /通信記録の空白が観測幅の半分超（最大約([0-9]+)秒）。待機中か観測が途切れたかを確認してください/) {
+                return "A gap exceeds half the observation window (about \(m.1) s). Check for idle time or interrupted collection."
+            }
+            return model.localization.text(part)
+        }.joined(separator: ", ")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Picker("機能切替", selection: $tab) {
                 ForEach(SectionTab.allCases) { item in
-                    Text(item.rawValue).tag(item)
+                    Text(model.localization.text(item.rawValue)).tag(item)
                 }
             }
             .labelsHidden()
@@ -76,7 +94,7 @@ struct AIBaselineView: View {
                         }
                     }
                     HStack {
-                        TextField("観測条件メモ（待機・操作・再起動など）", text: $conditionsNote)
+                        TextField("観測条件メモ（待機・操作・再起動など）", text: Binding(get: { conditionsNote }, set: { editedConditions = $0 }))
                         Button("Learn from saved flows") {
                             let identifier = deviceIdentifier
                             let minutes = targetMinutes
@@ -121,7 +139,7 @@ struct AIBaselineView: View {
                                         .isprFont(.caption).foregroundStyle(.secondary)
                                     BaselineVersionView(profile: profile, profiles: model.baselineProfiles, localization: model.localization)
                                     if let reason = profile.insufficiencyReason {
-                                        Text(reason).isprFont(.caption2).foregroundStyle(.orange)
+                                        Text(baselineReason(reason)).isprFont(.caption2).foregroundStyle(.orange)
                                     }
                                 }
                                 Spacer()

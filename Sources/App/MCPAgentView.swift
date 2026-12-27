@@ -131,7 +131,7 @@ struct MCPAgentView: View {
                                 .isprFont(.caption2, design: .monospaced)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(tool.category == .activeAction ? Color.orange.opacity(0.2) : Color.blue.opacity(0.15), in: Capsule())
-                            Text(tool.description).isprFont(.caption).foregroundStyle(.secondary)
+                            Text(model.localization.text(tool.description)).isprFont(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }.padding(8)

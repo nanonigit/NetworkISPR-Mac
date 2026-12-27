@@ -504,13 +504,14 @@ final class AppModel {
         let observed = await Task.detached(priority:.utility) {
             DashboardRuntime.read(pid:pid,port:port,lastReply:reply)
         }.value
-        if !Task.isCancelled { dashboardRuntime = observed }
+        if !Task.isCancelled, dashboardRuntime != observed { dashboardRuntime = observed }
     }
 
 
     func dashboardHistory(range: DashboardTimeRange, client: String, start: Date?, end: Date?) async throws -> DashboardHistory {
         let (database, _) = try await ensureFlowServices()
-        flowDBStats = try await database.statistics()
+        let stats = try await database.statistics()
+        if stats != flowDBStats { flowDBStats = stats }
         let packets = rows.map(\.packet)
         let rules = trafficRules, profiles = baselineProfiles, audit = mcpAuditEntries
         let network = snapshot
@@ -526,7 +527,7 @@ final class AppModel {
         try Task.checkCancellation()
         var connected = 0
         for server in externalMCPServers where await externalClient.isConnected(to: server) { connected += 1 }
-        dashboardConnections = connected
+        if dashboardConnections != connected { dashboardConnections = connected }
         #if NETWORKISPR_VERIFICATION
         let started = ProcessInfo.processInfo.systemUptime
         defer {
@@ -1409,9 +1410,11 @@ final class AppModel {
                 dashboardStarted = nil
             }
         }
-        observationTime = Date()
+        // Keep polling the engine even when hidden. Only publish a changed snapshot.
+        if uplinkEvidence != nil { observationTime = Date() }
         let previous = capture
-        capture = await engine.status()
+        let latest = await engine.status()
+        if latest != previous { capture = latest }
         if capture.isRunning || previous.isRunning || capture.packetCount != previous.packetCount {
             if capture.preview.last?.number != lastPreviewNumber {
                 rows = capture.preview.map(PacketRow.init)

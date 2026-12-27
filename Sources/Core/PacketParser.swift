@@ -121,7 +121,7 @@ public enum PacketParser {
     }
 }
 
-public struct CapturedPacket: Identifiable, Sendable {
+public struct CapturedPacket: Identifiable, Sendable, Equatable {
     public var id: Int { number }
     public let number: Int
     public let timestamp: Date

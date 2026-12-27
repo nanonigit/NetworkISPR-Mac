@@ -2,7 +2,7 @@ import Foundation
 import CPcap
 import Darwin
 
-public struct CaptureStatus: Sendable {
+public struct CaptureStatus: Sendable, Equatable {
     public var isRunning = false
     public var packetCount = 0
     public var byteCount: UInt64 = 0

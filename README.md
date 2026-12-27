@@ -193,3 +193,5 @@ The USB IPv4 action requests macOS Network settings after interface, configurati
 Drag the dotted grip to move an individual chart or KPI across sections. Use the block menu to collapse, hide or set its width. Edit Layout exposes resize grips, section actions, presets, saved copies, undo and reset. Simple and Advanced keep separate layouts. Lock layout prevents accidental moves. Use the HTTP count for scope details. The Analysis menu lists shortcuts including ⇧⌘. for emergency stop. The speed graph measures one Mac link. Associated Wi-Fi clients remain unknown even when HTTP clients are observed.
 
 Move a dashboard block using its title handle. Click the ellipsis or right-click the block, then click Width or Minimum height to expand the choices. Moving across rows keeps the choices open. Hover over a KPI or edit the layout to reveal its controls. Unlock the layout before editing.
+
+For protected setup, rollback and recovery, see the [personal installation guide](Docs/USER_GUIDE.en.md). Clean installation is pending verification. On macOS run `python3 Scripts/check-localization.py` for static label coverage. Dynamic messages still need a bilingual UI check.

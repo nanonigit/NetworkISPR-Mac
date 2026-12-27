@@ -2,6 +2,13 @@ import XCTest
 @testable import NetworkISPRCore
 
 final class LocalizationTests: XCTestCase {
+    func testDynamicEvidenceLabelsKeepOriginalValues() {
+        let key = "検出指標: %@"
+        let raw = "ID-42 / 原文"
+        XCTAssertEqual(Localization(language: .english).format(key, raw), "Indicators: " + raw)
+        XCTAssertEqual(Localization(language: .japanese).format(key, raw), "検出指標: " + raw)
+    }
+
     func testFaultControlsUseBothLanguagesWithoutChangingWireModes() {
         let ja = Localization(language: .japanese)
         let en = Localization(language: .english)

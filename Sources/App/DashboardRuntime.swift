@@ -2,7 +2,7 @@ import Foundation
 import NetworkISPRCore
 
 /// Passive observation only. Never connect to a socket or launch the registered service.
-struct DashboardRuntime: Sendable {
+struct DashboardRuntime: Sendable, Equatable {
     enum Job: Sendable { case running, idle, failed, unknown }
     var helper: Job = .unknown
     var connections: Int?

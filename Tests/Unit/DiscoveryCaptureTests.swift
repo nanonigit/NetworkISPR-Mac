@@ -3,6 +3,20 @@ import XCTest
 
 @MainActor
 final class DiscoveryCaptureTests: XCTestCase {
+    func testCaptureStatusDetectsChangesWithoutNewPackets() {
+        let idle = CaptureStatus()
+        var updated = idle
+        XCTAssertEqual(updated, idle)
+        updated.kernelDrops = 0
+        XCTAssertNotEqual(updated, idle)
+        updated = idle
+        updated.warning = "disk"
+        XCTAssertNotEqual(updated, idle)
+        updated = idle
+        updated.isRunning = true
+        XCTAssertNotEqual(updated, idle)
+    }
+
     func testLiveDiscoveryReturnsUniqueCurrentInterfaces() throws {
         let snapshot = try NetworkDiscovery.snapshot()
         XCTAssertFalse(snapshot.interfaces.isEmpty)
