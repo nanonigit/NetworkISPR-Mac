@@ -11,9 +11,20 @@ candidate=${1:-"$PWD/build/PersonalProtected"}
 app_id=com.nanonigit.NetworkISPRMac
 plist=Contents/Library/LaunchDaemons/$app_id.Helper.plist
 fail() { echo "$1" >&2; exit 78; }
-[[ $# -le 1 && $candidate = /* ]] || fail 'Use an absolute build directory.'
-[[ ! -L "$pins" && -f "$pins" && $(stat -f '%u:%Lp:%l' "$pins") = 0:644:1 ]] ||
-    fail 'Installed signature pins are missing or unsafe.'
+if [[ ${1:-} == --verify-backup ]]; then
+    [[ $live == false && $# == 3 && $2 = /* && $3 = /* ]] ||
+        fail 'Use --verify-backup ABSOLUTE_DIRECTORY TRUSTED_PRE_UPDATE_PINS.'
+    backup="$2/NetworkISPR Mac.app"
+    [[ -f "$3" && ! -L "$3" && -f "$2/pins.json" && ! -L "$2/pins.json" &&
+       ! "$3" -ef "$2/pins.json" && -d "$backup" && ! -L "$backup" ]] ||
+        fail 'Use a separate pre-update pin file and a local backup. 独立した更新前の署名記録が必要です。'
+    cmp -s "$2/pins.json" "$3" || fail 'Backup pins differ from the pre-update copy. 復元を中止してください。'
+    # An ad hoc signature alone does not establish identity. Check against separate trusted pins.
+    verify_backup=true
+else
+    verify_backup=false
+fi
+[[ $verify_backup == true ]] || [[ $# -le 1 && $candidate = /* ]] || fail 'Use an absolute build directory.'
 verify_bundle() {
     local app=$1 manifest=$2 role target expected hash
     codesign --verify --deep --strict "$app" || fail 'Invalid bundle signature.'
@@ -29,6 +40,15 @@ verify_bundle() {
             fail "Signature mismatch for $role."
     done
 }
+if [[ $verify_backup == true ]]; then
+    verify_bundle "$backup" "$3"
+    plutil -lint "$backup/$plist"
+    [[ $(plutil -extract Label raw "$backup/$plist") == "$app_id.Helper" ]] || fail 'Unexpected launchd label.'
+    echo 'Backup matches trusted app, MCP and helper pins. 退避版の署名一致。起動とXPCは未確認です。'
+    exit 0
+fi
+[[ ! -L "$pins" && -f "$pins" && $(stat -f '%u:%Lp:%l' "$pins") = 0:644:1 ]] ||
+    fail 'Installed signature pins are missing or unsafe.'
 verify_bundle "$installed" "$pins"
 verify_bundle "$candidate/NetworkISPR Mac.app" "$candidate/pins.json"
 cmp -s "$installed/$plist" "$candidate/NetworkISPR Mac.app/$plist" ||

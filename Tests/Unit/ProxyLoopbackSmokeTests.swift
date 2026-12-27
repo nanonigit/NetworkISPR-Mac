@@ -411,7 +411,9 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
             let tlsFlow = try XCTUnwrap(flows.first { $0.path == "/verify-tls" })
             XCTAssertEqual(tlsFlow.statusCode, 200)
             switch tlsFlow.tlsState {
-            case .decrypted: break
+            case .decrypted(_, let version, let chain):
+                XCTAssertNotNil(version)
+                XCTAssertEqual(chain?.first?.sha256.count, 64)
             default: XCTFail("The HTTPS response must be recorded as decrypted.")
             }
             let wsFlow = try XCTUnwrap(flows.first { $0.path == "/verify-wss" })
@@ -425,7 +427,7 @@ final class ProxyLoopbackSmokeTests: XCTestCase {
                 XCTAssertEqual(h2Flow.statusCode, 200)
                 XCTAssertTrue(h2Flow.httpVersion.hasPrefix("HTTP/2"))
                 switch h2Flow.tlsState {
-                case .decrypted(let alpn, _): XCTAssertEqual(alpn, "h2")
+                case .decrypted(let alpn, _, _): XCTAssertEqual(alpn, "h2")
                 default: XCTFail("The HTTP/2 response must be recorded as decrypted.")
                 }
             }

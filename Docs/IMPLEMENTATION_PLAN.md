@@ -134,3 +134,7 @@ B8 G27 2026-12-20 承認変更。直接構成2件を標準共有の再利用2件
 1. 分離版のアプリ・MCPの識別子と保存先、通常版SHAを再確認。Phase6MCPAndAgentTests.testLiveMCPStdioSessionAndPolicy の合成端末A/B、E-1と期間外行を使用する。管理画面から検証用の同梱stdioだけを登録しlist_flowsとget_latest_reportに限定。Askで接続・1回の呼出を正規承認し、同じ引数で再利用不可、期限・取消、監査ID、再起動後の設定を照合。専用登録と承認を戻す。
 2. 別の承認範囲でCaptureとローカルProxyを起動、モード切替・画面遷移・二重停止・保存・再開と監査、既存共有維持を実画面確認。支援機能のOS変更は別途許可後。B8の6件はiPhone USBと子機が揃うときにまとめる。
 3. 正式アイコンは ~/Downloads/NetworkISPR.png のSHA-256が 8fc537cce0d459598ce5a3675046099679743344abf09b90d4d8839b9fab1d09 と一致し、PNG 1024×1024を確認後、分離コピーの Resources/Branding/NetworkISPR-Icon.png に反映。Scripts/build-icon.sh は縮小とiconutil変換だけを行う。角丸・背景・外枠を再合成しない。Scripts/build-app.sh --verification でAppIcon.icnsとInfo.plistのCFBundleIconFile=AppIcon、Finder・Dockの明暗と小サイズを確認。署名後の資産上書き禁止。保護版は再署名後に3者のCDHashとpins.jsonを照合し、更新承認後に実XPCを確認。
+
+### 主要通信機能の残件（56c96f1後）
+
+ローカル受入結果はTEST_RESULTS、分類はFEATURE_COMPLETION_MATRIX参照。次はG15の専用pf適用・復旧とG06の透過経路を既存要件に沿って扱う。実変更は別途承認後。実機ではまず共有と選択対象を確認し、USB再接続、3モード、限定取得・PCAPとHAR、停止後疎通を同じ構成で記録する。G16の8時間判定は別途行う。B9は開始しない。

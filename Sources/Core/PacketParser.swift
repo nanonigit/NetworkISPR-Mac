@@ -138,7 +138,9 @@ public struct CapturedPacket: Identifiable, Sendable, Equatable {
         self.linkType = linkType
     }
 
-    public var hexDump: String {
+    public var hexDump: String { Self.hexPreview(data) }
+
+    static func hexPreview(_ data: Data) -> String {
         let bytes = Array(data.prefix(4096))
         let lines = stride(from: 0, to: bytes.count, by: 16).map { offset in
             String(format: "%04x  ", offset) + bytes[offset..<min(offset + 16, bytes.count)]

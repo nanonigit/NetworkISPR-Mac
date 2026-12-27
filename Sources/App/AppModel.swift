@@ -256,7 +256,15 @@ final class AppModel {
         suggestedBridge = bridge
         selectedInterface = bridge
     }
-    var mode: OperatingMode = .capture
+    private var preferredMode = UIPreferences().operatingModeName.flatMap(OperatingMode.init(rawValue:)) ?? .capture
+    var mode: OperatingMode {
+        get { preferredMode }
+        set {
+            guard !analysisRunning, !isBusy, !stoppingAll, !isStoppingProxy else { return }
+            preferredMode = newValue
+            UIPreferences().operatingModeName = newValue.rawValue
+        }
+    }
     var pcapLimitMode: PCAPStorageLimitMode = .stopAtLimit
     var authorized = false
     var isBusy = false
@@ -269,7 +277,9 @@ final class AppModel {
     }
     var importedFile: URL?
     var revision = 0
-    var wizardStep = 0
+    var wizardStep = UIPreferences().setupStep {
+        didSet { UIPreferences().setupStep = wizardStep }
+    }
     var sharingUserConfirmed = false {
         didSet {
             if !sharingUserConfirmed {
@@ -283,6 +293,7 @@ final class AppModel {
     var selectedUplink = "" {
         didSet {
             guard selectedUplink != oldValue else { return }
+            authorized = false
             dhcpRetryMessage = nil
             pendingSharingCheck = selectedUplink.isEmpty ? nil : selectedUplink
             sharingObservation = nil
@@ -1354,6 +1365,17 @@ final class AppModel {
             .appendingPathComponent("Captures", isDirectory: true)
     }
 
+    func invalidatePathEvidence() {
+        sharingUserConfirmed = false
+        sharingObservation = nil
+        pendingSharingCheck = selectedUplink.isEmpty ? nil : selectedUplink
+        uplinkTask?.cancel()
+        uplinkEvidence = nil
+        authorized = false
+        clientUserConfirmed = false
+        dhcpConfirmed = false
+    }
+
     func resumeSharingCheck() async {
         guard pendingSharingCheck != nil else { return }
         await refresh(returnedFromSettings: true)
@@ -1366,14 +1388,9 @@ final class AppModel {
         let registration = HelperRegistrationStatus.read()
         if registration != helperRegistrationStatus { helperRegistrationStatus = registration }
         do {
-            let previousWiFi = snapshot?.wifiInterfaces
             let observed = try await Task.detached(priority: .utility) { try NetworkDiscovery.snapshot() }.value
-            let changed = snapshot?.iPhoneCandidates != observed.iPhoneCandidates ||
-                previousWiFi != observed.wifiInterfaces || snapshot?.bridgeCandidates != observed.bridgeCandidates ||
-                snapshot?.primaryIPv4Interface != observed.primaryIPv4Interface
-            if changed {
-                sharingUserConfirmed = false
-                sharingObservation = nil
+            if snapshot?.hasSameSharingPath(as: observed) != true {
+                invalidatePathEvidence()
                 if selectedInterface == suggestedBridge, !capture.isRunning, !isBusy {
                     selectedInterface = ""
                     authorized = false
@@ -1392,7 +1409,7 @@ final class AppModel {
                 }
             }
             if let selected = snapshot?.interfaces.first(where: { $0.name == selectedInterface }),
-               !observed.stillContainsCaptureInterface(selected) {
+               !observed.interfaces.contains(selected) {
                 authorized = false
             }
             publishNetwork(observed)
@@ -1416,10 +1433,9 @@ final class AppModel {
                 }
             }
         } catch {
-            sharingUserConfirmed = false
-            sharingObservation = nil
-            uplinkEvidence = nil
-            uplinkTask?.cancel()
+            invalidatePathEvidence()
+            withMutation(keyPath: \.snapshot) { latestNetwork = nil }
+            networkObservedAt = nil
             errorMessage = error.localizedDescription
         }
     }
@@ -1472,7 +1488,7 @@ final class AppModel {
     }
 
     func start() async {
-        guard !dashboardStarting, !stoppingAll else { return }
+        guard canStartAnalysis else { return }
         stopResult = nil
         let generation = UUID()
         startGeneration = generation
@@ -1504,9 +1520,9 @@ final class AppModel {
             await engine.setStorageLimitMode(pcapLimitMode)
             let observed = try await Task.detached(priority: .userInitiated) { try NetworkDiscovery.snapshot() }.value
             guard generation == startGeneration else { return }
-            guard authorized, selectedInterface == selected.name, captureClientIPv4 == client,
+            guard authorized, snapshot?.hasSameSharingPath(as: observed) == true, selectedInterface == selected.name, captureClientIPv4 == client,
                   suggestedBridge != selected.name || observed.clientBridge(client) == selected.name,
-                  observed.stillContainsCaptureInterface(selected) else {
+                  observed.interfaces.contains(selected) else {
                 authorized = false
                 throw CaptureFileError.invalid("Capture selection changed. Refresh and confirm the intended interface and device.")
             }

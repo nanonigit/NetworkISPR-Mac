@@ -108,3 +108,63 @@ final class DashboardHistoryTests: XCTestCase {
         print("live IFMIB=\(observed.name)")
     }
 }
+
+extension DashboardHistoryTests {
+    func testChangingEncryptedHistoryAndWindowExpiry() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("synthetic.sqlite")
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: DashboardTestAdmin())
+        try await policy.setDisposition(.allow, for: .deleteTrafficData, in: .secure)
+        let key = SymmetricKey(size: .bits256)
+        let db = try FlowDatabase(fileURL: url, payloadKey: key, securityPolicy: policy)
+        let writer = try FlowDatabase(fileURL: url, payloadKey: key, securityPolicy: policy)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        var reader: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(url.path, &reader, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(reader) }
+        func verify(_ range: DashboardTimeRange, _ elapsed: Double, _ expected: Int) async throws {
+            let end = now.addingTimeInterval(elapsed)
+            let start = end.addingTimeInterval(-(try XCTUnwrap(range.intervalSeconds)))
+            let base = DashboardMetricsAggregator.build(flows: [], packets: [], rules: .init(), baselines: [],
+                mcpAudit: [], timeRange: range, now: end)
+            let result = try await db.dashboard(base: base, from: start, through: end, baselines: [])
+            var stmt: OpaquePointer?
+            let sql = "SELECT count(*) FROM http_flows WHERE started_at BETWEEN ? AND ?"
+            XCTAssertEqual(sqlite3_prepare_v2(reader, sql, -1, &stmt, nil), SQLITE_OK)
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_double(stmt, 1, start.timeIntervalSince1970)
+            sqlite3_bind_double(stmt, 2, end.timeIntervalSince1970)
+            XCTAssertEqual(sqlite3_step(stmt), SQLITE_ROW)
+            XCTAssertEqual(Int(sqlite3_column_int(stmt, 0)), expected)
+            XCTAssertTrue(result.encrypted)
+            XCTAssertEqual(result.snapshot.filteredFlowCount, expected)
+            XCTAssertEqual(result.volume.values.reduce(0,+), expected * 3)
+        }
+        for batch in 0..<20 {
+            let flows = (0..<50).map { index in
+                HTTPFlow(id: String(batch * 50 + index), startedAt: now, method: "GET", scheme: "https",
+                    host: "fixture.test", port: 443, path: "/", statusCode: 200,
+                    responseBody: Data([1,2,3]), tlsState: .unverified)
+            }
+            try await writer.upsertBatch(flows)
+            try await verify(.last1m, 0, (batch + 1) * 50)
+        }
+        try await writer.deleteFlow(id: "0")
+        try await verify(.last1m, 0, 999)
+        // A separate SQLite process edits only this disposable fixture's time metadata.
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        process.arguments = [url.path, "UPDATE http_flows SET started_at=started_at-100 WHERE id='1'"]
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        try await verify(.last1m, 0, 998)
+        try await verify(.last1m, 60, 998)
+        try await verify(.last1m, 61, 0)
+        try await verify(.last5m, 0, 999)
+        try await verify(.last5m, 300, 998)
+        try await verify(.last5m, 301, 0)
+    }
+}

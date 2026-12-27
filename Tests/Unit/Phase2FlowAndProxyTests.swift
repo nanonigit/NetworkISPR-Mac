@@ -985,7 +985,9 @@ final class Phase2FlowAndProxyTests: XCTestCase {
                 HTTPHeader(name: "Content-Type", value: "application/json")
             ],
             responseBody: Data(#"{"status":"ok"}"#.utf8),
-            tlsState: .decrypted(alpn: "h2", tlsVersion: "TLSv1.3")
+            tlsState: .decrypted(alpn: "h2", tlsVersion: "TLSv1.3", certificates: [
+                .init(subject: "secret-cert", issuer: "private-ca", sha256: "fixture", expires: "2030")
+            ])
         )
 
         let exportPolicy = try await policyAllowing(.exportTrafficData)
@@ -995,6 +997,7 @@ final class Phase2FlowAndProxyTests: XCTestCase {
             maskSensitive: true
         )
         let harString = try XCTUnwrap(String(data: maskedHAR, encoding: .utf8))
+        XCTAssertFalse(harString.contains("secret-cert"))
         XCTAssertFalse(harString.contains("top-secret-token"))
         XCTAssertFalse(harString.contains("secret123"))
         XCTAssertFalse(harString.contains("session=xyz"))
@@ -1014,6 +1017,15 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertEqual(roundTripped.path, "/api/login?mode=fast")
         XCTAssertEqual(roundTripped.statusCode, 200)
         XCTAssertEqual(roundTripped.tlsState, .decrypted(alpn: "h2", tlsVersion: "TLSv1.3"))
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: maskedHAR) as? [String: Any])
+        var log = try XCTUnwrap(root["log"] as? [String: Any])
+        var entries = try XCTUnwrap(log["entries"] as? [[String: Any]])
+        entries[0].removeValue(forKey: "_networkisprTLS")
+        log["entries"] = entries
+        root["log"] = log
+        try JSONSerialization.data(withJSONObject: root).write(to: url)
+        let external = try await HARCodec.importHAR(from: url, securityPolicy: exportPolicy)
+        XCTAssertEqual(external.first?.tlsState, .unverified)
     }
 
     func testHARImportChecksPolicyBeforeOpeningAFileAndAuditsOnlyFixedScope() async throws {
@@ -1906,5 +1918,24 @@ extension Phase2FlowAndProxyTests {
         try await restored.saveEncryptedDatabaseSelection(at: nil, securityPolicy: policy)
         let cleared = await policy.snapshot().encryptedFlowDatabasePath
         XCTAssertNil(cleared)
+    }
+}
+
+extension Phase2FlowAndProxyTests {
+    func testHTTPPreviewKeepsRawEvidenceAndBoundsBinary() throws {
+        let raw = Data(#"{"ok":true,"ids":[1,2]}"#.utf8)
+        let bytes = Data(repeating: 0, count: 5000)
+        let flow = HTTPFlow(id: "preview", startedAt: Date(), method: "POST", scheme: "http",
+            host: "preview.test", port: 80, path: "/", requestBody: raw, responseBody: bytes)
+        let formatted = try XCTUnwrap(HTTPFlow.formattedJSONPreview(raw))
+        XCTAssertTrue(formatted.contains("\n"))
+        XCTAssertEqual(flow.requestBodyPreview, String(decoding: raw, as: UTF8.self))
+        XCTAssertNil(HTTPFlow.formattedJSONPreview(Data("{bad}".utf8)))
+        XCTAssertTrue(flow.responseBodyPreview.contains("0ff0  00 00"))
+        XCTAssertFalse(flow.responseBodyPreview.contains("1000  00"))
+        XCTAssertEqual(flow.responseBody, bytes)
+        let old = Data(#"{"decrypted":{"alpn":"h2","tlsVersion":"TLSv1.3"}}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(TLSInspectionState.self, from: old),
+                       .decrypted(alpn: "h2", tlsVersion: "TLSv1.3"))
     }
 }

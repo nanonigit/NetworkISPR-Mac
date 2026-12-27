@@ -81,3 +81,30 @@ extension DiscoveryCaptureTests {
         XCTAssertFalse(NetworkSnapshot(interfaces: []).stillContainsCaptureInterface(selected))
     }
 }
+
+extension DiscoveryCaptureTests {
+    func testResumePreferencesAndInvalidateChangedRoute() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = UIPreferences(defaults: defaults)
+        prefs.setupStep = 2
+        prefs.operatingModeName = "Gateway Only"
+        let restored = UIPreferences(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        XCTAssertEqual(restored.setupStep, 2)
+        XCTAssertEqual(restored.operatingModeName, "Gateway Only")
+        prefs.setupStep = 40
+        XCTAssertEqual(restored.setupStep, 0)
+
+        func path(_ ip: String, _ router: String, _ name: String = "bridge-test") -> NetworkSnapshot {
+            NetworkSnapshot(interfaces: [.init(name: name, displayName: "Test", kind: .bridge,
+                addresses: [ip], isUp: true)], primaryIPv4Router: router)
+        }
+        let original = path("192.0.2.2", "192.0.2.1")
+        XCTAssertTrue(original.hasSameSharingPath(as: path("192.0.2.2", "192.0.2.1")))
+        XCTAssertFalse(original.hasSameSharingPath(as: path("192.0.2.2", "192.0.2.3")))
+        XCTAssertFalse(original.hasSameSharingPath(as: path("192.0.2.4", "192.0.2.1")))
+        XCTAssertFalse(original.hasSameSharingPath(as: path("192.0.2.2", "192.0.2.1", "other")))
+        XCTAssertFalse(original.hasSameSharingPath(as: NetworkSnapshot(interfaces: [])))
+    }
+}

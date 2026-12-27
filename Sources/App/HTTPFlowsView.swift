@@ -319,9 +319,9 @@ struct HTTPFlowsView: View {
                             case .overview:
                                 overviewSection(flow)
                             case .request:
-                                headersAndBodySection(headers: flow.requestHeaders, body: flow.requestBodyPreview)
+                                headersAndBodySection(headers: flow.requestHeaders, body: flow.requestBodyPreview, bytes: flow.requestBody)
                             case .response:
-                                headersAndBodySection(headers: flow.responseHeaders, body: flow.responseBodyPreview)
+                                headersAndBodySection(headers: flow.responseHeaders, body: flow.responseBodyPreview, bytes: flow.responseBody)
                             case .websocket:
                                 webSocketSection(flow.webSocketFrames)
                             }
@@ -348,6 +348,26 @@ struct HTTPFlowsView: View {
             LabeledContent("TLS") {
                 Text(flow.tlsState.label)
                     .foregroundStyle(tlsColor(flow.tlsState))
+            }
+            let ja = model.localization.resolvedLanguage == .japanese
+            if case .unverified = flow.tlsState {
+                Text(verbatim: ja ? "TLSの復号は未確認です" : "TLS decryption unverified")
+            }
+            if case .decrypted(_, _, let chain) = flow.tlsState {
+                DisclosureGroup(ja ? "上流サーバーが提示した証明書" : "Certificates presented by upstream") {
+                    if let chain, !chain.isEmpty {
+                        ForEach(Array(chain.enumerated()), id: \.offset) { index, cert in
+                            VStack(alignment: .leading) {
+                                Text(verbatim: "#\(index + 1)  \(cert.subject)")
+                                Text(verbatim: (ja ? "発行者 " : "Issuer ") + cert.issuer)
+                                Text(verbatim: (ja ? "有効期限 " : "Expires ") + cert.expires)
+                                Text(verbatim: "SHA-256 " + cert.sha256)
+                            }.textSelection(.enabled)
+                        }
+                    } else {
+                        Text(verbatim: ja ? "未取得" : "Not collected")
+                    }
+                }
             }
             if case .failed(let reason) = flow.tlsState {
                 Text("復号制約: \(reason)")
@@ -392,7 +412,7 @@ struct HTTPFlowsView: View {
         }
     }
 
-    private func headersAndBodySection(headers: [HTTPHeader], body: String) -> some View {
+    private func headersAndBodySection(headers: [HTTPHeader], body: String, bytes: Data) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Headers (\(headers.count))").isprFont(.headline)
             if headers.isEmpty {
@@ -413,7 +433,12 @@ struct HTTPFlowsView: View {
             if body.isEmpty {
                 Text("ボディなし").isprFont(.caption).foregroundStyle(.secondary)
             } else {
-                Text(body)
+                if let formatted = HTTPFlow.formattedJSONPreview(bytes) {
+                    DisclosureGroup(model.localization.resolvedLanguage == .japanese ? "JSON整形表示" : "Formatted JSON") {
+                        Text(verbatim: formatted).isprFont(.caption, design: .monospaced).textSelection(.enabled)
+                    }
+                }
+                Text(verbatim: body)
                     .isprFont(.caption, design: .monospaced)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -578,7 +603,7 @@ struct HTTPFlowsView: View {
         switch state {
         case .plaintext: return .secondary
         case .decrypted: return .green
-        case .passthrough: return .orange
+        case .passthrough, .unverified: return .orange
         case .failed: return .red
         }
     }

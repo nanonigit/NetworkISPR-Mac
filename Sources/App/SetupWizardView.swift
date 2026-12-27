@@ -93,7 +93,7 @@ struct SetupWizardView: View {
                         Text("パケット取得の準備を確認します").isprFont(.headline)
                         StatusRow(title: "libpcap", value: CaptureEngine.libraryVersion, symbol: "waveform.path")
                         StatusRow(title: "特権ヘルパー", value: model.helperRegistrationStatus?.localizedDescription ?? model.localization.text("検出中"), symbol: "lock.shield")
-                        StatusRow(title: "透過プロキシ", value: "Phase 2で追加予定", symbol: "arrow.left.arrow.right")
+                        StatusRow(title: "透過プロキシ", value: "pfによる自動転送は未実装", symbol: "arrow.left.arrow.right")
                         Text("現在のビルドは取得権限がある回線でCaptureを実行します。権限がない場合は理由を表示し、設定を変更せず停止します。")
                         Text("pfの適用・CA証明書の生成・共有設定の自動変更はまだ実行しません。")
                             .foregroundStyle(.secondary)
@@ -121,7 +121,7 @@ struct SetupWizardView: View {
                 Spacer()
                 Text("\(model.wizardStep + 1) / 4").isprFont(.caption).foregroundStyle(.secondary)
                 Button(LocalizedStringKey(model.wizardStep == 3 ? "ダッシュボードへ" : "次の手順")) {
-                    if model.wizardStep < 3 { model.wizardStep += 1 } else { model.destination = .dashboard }
+                    if model.wizardStep < 3 { model.wizardStep += 1 } else { model.wizardStep = 0; model.destination = .dashboard }
                 }.keyboardShortcut(.defaultAction)
             }
         }.padding(28)

@@ -148,3 +148,31 @@ final class PCAPTests: XCTestCase {
         try writer.close()
     }
 }
+
+extension PCAPTests {
+    func testInterruptedSessionIsNotReportedAsComplete() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("first.pcap")
+        let writer = try PCAPWriter(url: file, linkType: 1)
+        for i in 1...2 {
+            try writer.append(CapturedPacket(number: i, timestamp: Date(timeIntervalSince1970: Double(i)),
+                wireLength: 4, data: Data([0,1,2,3]), linkType: 1))
+        }
+        try writer.close()
+        let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
+        XCTAssertEqual((attrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        let preview = try PCAPReader.read(url: file, limit: 1)
+        XCTAssertTrue(preview.hasMore)
+        XCTAssertEqual(preview.packets.count, 1)
+        let bytes = try Data(contentsOf: file)
+        let damaged = dir.appendingPathComponent("interrupted.pcap")
+        for n in [1, 12] {
+            try bytes.dropLast(n).write(to: damaged)
+            XCTAssertThrowsError(try PCAPReader.read(url: damaged))
+        }
+        XCTAssertThrowsError(try PCAPWriter(url: file, linkType: 1))
+        XCTAssertEqual(try PCAPReader.read(url: file).packets.map(\.timestamp.timeIntervalSince1970), [1,2])
+    }
+}

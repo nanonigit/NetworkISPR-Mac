@@ -115,7 +115,9 @@ public enum HARCodec {
             switch state {
             case .failed: return .failed(reason: SensitiveDataMasker.redactedPlaceholder)
             case .passthrough: return .passthrough(reason: SensitiveDataMasker.redactedPlaceholder)
-            case .plaintext, .decrypted: return state
+            case .plaintext, .unverified: return state
+            case .decrypted(let alpn, let version, _):
+                return .decrypted(alpn: alpn, tlsVersion: version)
             }
         }
 
@@ -279,7 +281,7 @@ public enum HARCodec {
             if let saved = entry._networkisprTLS {
                 tlsState = saved
             } else if scheme == "https" || scheme == "wss" {
-                tlsState = .decrypted(alpn: nil, tlsVersion: nil)
+                tlsState = .unverified
             } else {
                 tlsState = .plaintext
             }

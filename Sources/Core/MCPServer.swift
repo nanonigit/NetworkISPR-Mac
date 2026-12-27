@@ -226,7 +226,7 @@ public actor MCPServer {
         switch state {
         case .failed: return "TLS Failed"
         case .passthrough: return "TLS Passthrough"
-        case .plaintext, .decrypted: return state.label
+        case .plaintext, .decrypted, .unverified: return state.label
         }
     }
 

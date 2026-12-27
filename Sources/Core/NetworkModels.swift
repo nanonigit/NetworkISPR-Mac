@@ -88,6 +88,12 @@ public struct NetworkSnapshot: Codable, Sendable {
         self.warnings = warnings
     }
 
+    public func hasSameSharingPath(as other: NetworkSnapshot) -> Bool {
+        primaryIPv4Interface == other.primaryIPv4Interface && primaryIPv4Router == other.primaryIPv4Router &&
+            iPhoneCandidates == other.iPhoneCandidates && wifiInterfaces == other.wifiInterfaces &&
+            bridgeCandidates == other.bridgeCandidates
+    }
+
     /// Detect observable adapter changes without treating a DHCP renewal as replacement.
     public func stillContainsCaptureInterface(_ selected: InterfaceObservation) -> Bool {
         interfaces.contains {

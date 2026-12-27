@@ -220,6 +220,7 @@ public enum MitmproxyEventParser {
         let tls_state: String?
         let tls_alpn: String?
         let tls_version: String?
+        let certificates: [TLSCertificateSummary]?
         let tls_reason: String?
         let ws_direction: String?
         let ws_opcode: String?
@@ -247,14 +248,14 @@ public enum MitmproxyEventParser {
             let tls: TLSInspectionState
             switch raw.tls_state {
             case "decrypted":
-                tls = .decrypted(alpn: raw.tls_alpn, tlsVersion: raw.tls_version)
+                tls = .decrypted(alpn: raw.tls_alpn, tlsVersion: raw.tls_version, certificates: raw.certificates)
             case "passthrough":
                 tls = .passthrough(reason: raw.tls_reason ?? "passthrough")
             case "failed":
                 tls = .failed(reason: raw.tls_reason ?? "TLS handshake failed")
             default:
                 tls = (scheme == "https" || scheme == "wss")
-                    ? .decrypted(alpn: raw.tls_alpn, tlsVersion: raw.tls_version)
+                    ? .unverified
                     : .plaintext
             }
             let flow = HTTPFlow(
@@ -593,11 +594,19 @@ class NetworkISPRBridge:
         duration_ms = max(0.0, (ended - started) * 1000.0)
         is_tls = req.scheme in ("https", "wss")
         alpn = None
+        certificates = []
         tls_ver = None
         if flow.server_conn and flow.server_conn.tls_established:
             if flow.server_conn.alpn:
                 alpn = flow.server_conn.alpn.decode("utf-8", errors="replace")
             tls_ver = flow.server_conn.tls_version
+            for cert in getattr(flow.server_conn, "certificate_list", ()) or ():
+                try:
+                    certificates.append({"subject": str(cert.subject), "issuer": str(cert.issuer),
+                                         "sha256": cert.fingerprint().hex(), "expires": cert.notafter.isoformat()})
+                except (ValueError, AttributeError, TypeError):
+                    certificates = []
+                    break
         _emit({
             "type": "http_flow",
             "flow_id": flow.id,
@@ -620,6 +629,7 @@ class NetworkISPRBridge:
             "tls_state": "decrypted" if is_tls else "plaintext",
             "tls_alpn": alpn,
             "tls_version": tls_ver,
+            "certificates": certificates,
         })
 
     def websocket_message(self, flow: http.HTTPFlow) -> None:

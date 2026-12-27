@@ -725,7 +725,7 @@ struct DashboardView: View {
                         ForEach(OperatingMode.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .disabled(model.capture.isRunning || model.isBusy)
+                    .disabled(model.analysisRunning || model.isBusy || model.stoppingAll || model.isStoppingProxy)
 
                     if model.mode == .capture {
                         Picker("取得インターフェース", selection: $model.selectedInterface) {

@@ -85,6 +85,20 @@ public struct UIPreferences {
     public static let fontScaleStep: Double = 0.05
     private let defaults: UserDefaults
 
+    // Navigation only. Never restore authorization, a device address or readiness.
+    public var setupStep: Int {
+        get {
+            let step = defaults.integer(forKey: "setup.step")
+            return (0...3).contains(step) ? step : 0
+        }
+        nonmutating set { defaults.set((0...3).contains(newValue) ? newValue : 0, forKey: "setup.step") }
+    }
+
+    public var operatingModeName: String? {
+        get { defaults.string(forKey: "analysis.mode") }
+        nonmutating set { defaults.set(newValue, forKey: "analysis.mode") }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }

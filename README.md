@@ -201,3 +201,11 @@ Language choices always read **日本語** and **English**. Choose **Follow syst
 ### Local analysis and MCP
 
 Use `list_flows` with optional `device_id`, `from` and `through` (inclusive ISO 8601 timestamps). Filters precede the result limit. `get_latest_report` reads the latest saved device report under both MCP and analysis policy. It returns evidence IDs, change categories, period, device and a verified follow-up code when available. It excludes free-form model output and packet bodies. Local report explanations use recorded IDs and constrained follow-up suggestions. They cannot establish causation. See [acceptance results](Docs/TEST_RESULTS.md).
+
+### Setup and offline checks
+
+Reopening Setup restores the last unfinished step. The selected operating mode survives relaunch. Neither restores consent or starts capture. Recheck the target after waking or changing networks. The wizard does not install transparent pf forwarding.
+
+Flow details keep the original body alongside optional formatted JSON. Binary previews show up to 4,096 bytes. HTTPS without inspection evidence is unverified. Captured upstream certificates describe the presented chain, not a trust verdict. Masked HAR omits certificate details.
+
+For a staged personal backup, run `bash Scripts/check-personal-update.sh --verify-backup /absolute/backup /absolute/separate/trusted-pins.json`. Use independently preserved pre-update pins. This does not install, register or prove live XPC. See [test evidence](Docs/TEST_RESULTS.md).

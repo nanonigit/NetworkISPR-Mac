@@ -94,7 +94,7 @@
 "特権ヘルパー" = "Privileged helper";
 "未導入・署名と承認が必要" = "Not installed; signing and approval required";
 "透過プロキシ" = "Transparent proxy";
-"Phase 2で追加予定" = "Planned for Phase 2";
+"pfによる自動転送は未実装" = "Automatic forwarding via pf is not implemented";
 "現在のビルドは取得権限がある回線でCaptureを実行します。権限がない場合は理由を表示し、設定を変更せず停止します。" = "This build captures interfaces accessible with your current permissions. If access is denied, it shows the reason without changing settings.";
 "pfの適用・CA証明書の生成・共有設定の自動変更はまだ実行しません。" = "Applying pf rules, generating a CA, and automatically changing sharing settings are not implemented yet.";
 "検証機器をMacのWi-Fiへ接続します" = "Connect the test device to this Mac's Wi-Fi";

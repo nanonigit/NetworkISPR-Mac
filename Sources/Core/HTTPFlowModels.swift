@@ -48,9 +48,14 @@ public struct WebSocketFrameRecord: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
+public struct TLSCertificateSummary: Codable, Sendable, Equatable {
+    public let subject, issuer, sha256, expires: String
+}
+
 public enum TLSInspectionState: Codable, Sendable, Equatable {
     case plaintext
-    case decrypted(alpn: String?, tlsVersion: String?)
+    case decrypted(alpn: String?, tlsVersion: String?, certificates: [TLSCertificateSummary]? = nil)
+    case unverified
     case passthrough(reason: String)
     case failed(reason: String)
 
@@ -68,7 +73,8 @@ public enum TLSInspectionState: Codable, Sendable, Equatable {
         switch self {
         case .plaintext:
             return "Plaintext"
-        case .decrypted(let alpn, let version):
+        case .unverified: return "TLS ?"
+        case .decrypted(let alpn, let version, _):
             let parts = [version, alpn].compactMap { $0 }.filter { !$0.isEmpty }
             return parts.isEmpty ? "TLS Decrypted" : "TLS (\(parts.joined(separator: "/")))"
         case .passthrough(let reason):
@@ -226,13 +232,23 @@ public struct HTTPFlow: Identifiable, Codable, Sendable, Equatable {
         "'\(value.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 
+    /// Display only. The original bytes remain authoritative for replay and export.
+    public static func formattedJSONPreview(_ data: Data) -> String? {
+        guard data.count <= 65_536, let first = data.first(where: { ![9, 10, 13, 32].contains($0) }),
+              first == 123 || first == 91,
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let formatted = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+              formatted.count <= 262_144 else { return nil }
+        return String(data: formatted, encoding: .utf8)
+    }
+
     private static func decodeBodyPreview(_ data: Data, maxBytes: Int = 65_536) -> String {
         guard !data.isEmpty else { return "" }
         let slice = data.prefix(maxBytes)
-        if let text = String(data: slice, encoding: .utf8) {
+        if !slice.contains(0), let text = String(data: slice, encoding: .utf8) {
             return data.count > maxBytes ? text + "\n... (\(data.count) bytes total)" : text
         }
-        return "<binary \(data.count) bytes>"
+        return "<binary \(data.count) bytes>\n" + CapturedPacket.hexPreview(data)
     }
 }
 

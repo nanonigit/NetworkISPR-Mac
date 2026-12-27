@@ -134,6 +134,10 @@ struct RootView: View {
             }
             Button("閉じる", role: .cancel) { model.clearActionableError() }
         } message: { Text(model.errorMessage ?? "") }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            model.invalidatePathEvidence()
+            Task { await model.refresh() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.resumeSharingCheck() }
         }

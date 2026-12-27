@@ -103,7 +103,9 @@ final class HelperPipelineTests: XCTestCase {
         let source = PipelineSource([frame()])
         let rpc = FailureAfterFirstRPC(source: source, failed: failed)
         let client = HelperCaptureClient(transport: rpc)
-        let pipeline = HelperCapturePipeline(clientFactory: { client })
+        let replacement = HelperCaptureClient(transport: LoopbackHelperRPC(source: PipelineSource([frame(), frame()])))
+        let pool = HelperClientPool([client, replacement])
+        let pipeline = HelperCapturePipeline(clientFactory: { try pool.next() })
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try await pipeline.start(interface: "lo0", directory: directory, authorized: true)
@@ -116,6 +118,19 @@ final class HelperPipelineTests: XCTestCase {
         XCTAssertNotNil(status.failure)
         XCTAssertEqual(try PCAPReader.read(url: XCTUnwrap(status.files.first)).packets.count, 1)
         try await pipeline.stop()
+        let original = try XCTUnwrap(status.files.first)
+        let originalBytes = try Data(contentsOf: original)
+        try await pipeline.start(interface: "lo0", directory: directory, authorized: true)
+        try await pipeline.stop()
+        try await pipeline.stop()
+        let recovered = await pipeline.status()
+        XCTAssertFalse(recovered.isRunning)
+        XCTAssertNil(recovered.failure)
+        XCTAssertEqual(recovered.packetCount, 2)
+        let next = try XCTUnwrap(recovered.files.first)
+        XCTAssertNotEqual(original, next)
+        XCTAssertEqual(try Data(contentsOf: original), originalBytes)
+        XCTAssertEqual(try PCAPReader.read(url: next).packets.count, 2)
     }
 
     func testOldStopCannotCloseNewCaptureOrMixItsFiles() async throws {
