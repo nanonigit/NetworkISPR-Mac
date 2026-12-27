@@ -34,6 +34,26 @@ private actor RoutingBackend: CaptureBackend {
 
 final class CaptureServiceTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
+    func testEmergencyStopResultsAreAuditedWithoutGrantingAccess() async throws {
+        let folder = directory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("test.json")
+        let policy = SecurityPolicyEngine(fileURL: url, administratorAuthorizer: CaptureServicePolicyAuthorizer())
+        let before = await policy.snapshot()
+        try await policy.recordEmergencyStop(unconfirmed: true)
+        try await policy.recordEmergencyStop(unconfirmed: false)
+        let after = await SecurityPolicyEngine(fileURL: url).snapshot()
+        XCTAssertEqual(after.auditEvents.suffix(2).compactMap(\.scope), ["emergency-stop.unconfirmed", "emergency-stop.requested"])
+        XCTAssertEqual(before.approvals, after.approvals)
+        XCTAssertEqual(before.profileRules, after.profileRules)
+        try await policy.setDisposition(.allow, for: .manageAuditLog, in: .secure)
+        try await policy.setAuditLoggingEnabled(false)
+        let count = await policy.snapshot().auditEvents.count
+        try await policy.recordEmergencyStop(unconfirmed: true)
+        let disabled = await policy.snapshot()
+        XCTAssertEqual(disabled.auditEvents.count, count)
+    }
+
     func testLateStartCompletionCannotReopenCaptureAfterStop() async throws {
         let entered = expectation(description: "slow local start")
         let backend = RoutingBackend(gate: HelperRPCReply(), entered: entered, finishAfterStop: true)

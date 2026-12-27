@@ -92,6 +92,17 @@ public struct FlowDatabaseStats: Sendable, Equatable {
 }
 
 public actor FlowDatabase {
+    // One aggregate only. Local writes and commits by other SQLite connections
+    // have separate counters. Never cache a moving time window by range name.
+    private struct DashboardKey: Equatable {
+        let changes: Int64
+        let version: Int
+        let from, through: Date?
+        let device: String?
+        let evidence: Set<String>
+    }
+    private var lastDashboard: (DashboardKey, DashboardHistory)?
+
     public static let defaultRetentionDays = 30
     private static let currentSchemaVersion: Int32 = 4
     private static let transientDestructor = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -561,7 +572,7 @@ public actor FlowDatabase {
         }
     }
 
-    public func fetchFlows(query: FlowQuery = FlowQuery()) throws -> [HTTPFlow] {
+    public func fetchFlows(query: FlowQuery = FlowQuery(), device: String? = nil, from: Date? = nil, through: Date? = nil) throws -> [HTTPFlow] {
         guard let db else { return [] }
         var clauses: [String] = []
         var textBindings: [String] = []
@@ -575,6 +586,11 @@ public actor FlowDatabase {
                 textBindings.append(pattern)
                 bindOrder.append(true)
             }
+        }
+        if let device {
+            clauses.append("client_address = ?")
+            textBindings.append(device)
+            bindOrder.append(true)
         }
         if let host = query.host, !host.isEmpty {
             clauses.append("host = ?")
@@ -599,6 +615,8 @@ public actor FlowDatabase {
         if query.decryptedOnly {
             clauses.append("is_decrypted = 1")
         }
+        if from != nil { clauses.append("started_at >= ?") }
+        if through != nil { clauses.append("started_at <= ?") }
         let whereClause = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
         let sql = """
         SELECT id, started_at, duration_ms, method, scheme, host, port, path, http_version,
@@ -630,11 +648,16 @@ public actor FlowDatabase {
             }
             paramIndex += 1
         }
+        for date in [from, through].compactMap({ $0 }) {
+            sqlite3_bind_double(stmt, paramIndex, date.timeIntervalSince1970)
+            paramIndex += 1
+        }
         sqlite3_bind_int(stmt, paramIndex, Int32(query.limit))
         sqlite3_bind_int(stmt, paramIndex + 1, Int32(query.offset))
 
         var flows: [HTTPFlow] = []
         while true {
+            try Task.checkCancellation()
             let result = sqlite3_step(stmt)
             if result == SQLITE_DONE { return flows }
             guard result == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(db)) }
@@ -1452,7 +1475,7 @@ public actor FlowDatabase {
             throw FlowDatabaseError.prepareFailed(Self.lastError(db))
         }
         defer { sqlite3_finalize(stmt) }
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(db)) }
         return Int(sqlite3_column_int64(stmt, 0))
     }
 
@@ -1545,6 +1568,16 @@ extension FlowDatabase {
     public func dashboard(base: DashboardMetricsSnapshot, from: Date?, through: Date?,
                           baselines: Set<String>, evidence: Set<String> = []) throws -> DashboardHistory {
         let db = connection.pointer
+        try Task.checkCancellation()
+        let key = DashboardKey(changes: sqlite3_total_changes64(db),
+                               version: try scalarInt(db: db, sql: "PRAGMA data_version"),
+                               from: from, through: through, device: base.selectedDevice, evidence: evidence)
+        if let (previous, aggregate) = lastDashboard, previous == key {
+            var current = aggregate
+            current.snapshot = base
+            current.finish(baselines)
+            return current
+        }
         let sql = """
         SELECT id,started_at,coalesce(nullif(client_address,''),'unknown'),host,scheme,http_version,
                is_websocket,status_code,tls_state_json,length(request_body),length(response_body),
@@ -1604,6 +1637,7 @@ extension FlowDatabase {
             guard sqlite3_step(bounds) == SQLITE_ROW else { throw FlowDatabaseError.stepFailed(Self.lastError(db)) }
             history.bounds(bounds, offset: 0)
         }
+        lastDashboard = (key, history)
         history.finish(baselines)
         return history
     }

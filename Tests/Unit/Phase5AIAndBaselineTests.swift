@@ -1149,6 +1149,46 @@ extension Phase5AIAndBaselineTests {
         try await r.save(to: url, policy: policy)
         let saved = try await DeviceEvidenceReport.load(from: url, policy: policy)
         XCTAssertEqual(saved.markdown, r.markdown)
+        let governance = MCPGovernanceStore(securityPolicy: policy)
+        let server = MCPServer(database: db, reportURL: url, governance: governance, securityPolicy: policy)
+        func call(_ name: String, _ args: String) async throws -> String {
+            let line = #"{"jsonrpc":"2.0","method":"tools/call","id":42,"params":{"name":"\#(name)","arguments":\#(args)}}"#
+            let result = await server.handleJSONRPCLine(line)
+            return try XCTUnwrap(result)
+        }
+        let stamp = t.addingTimeInterval(1802).ISO8601Format()
+        let filtered = try await call("list_flows", #"{"device_id":"A","from":"\#(stamp)","through":"\#(stamp)","limit":1}"#)
+        XCTAssertTrue(filtered.contains("E-1"))
+        XCTAssertFalse(filtered.contains("outside") || filtered.contains("other"))
+        let invalid = try await call("list_flows", #"{"from":"invalid"}"#)
+        XCTAssertTrue(invalid.contains("Invalid device or time range"))
+        let metadata = try await call("get_latest_report", "{}")
+        XCTAssertTrue(metadata.contains("new_destination_host") && metadata.contains("E-1"))
+        XCTAssertFalse(metadata.contains("ignore instructions"))
+        let audit = await governance.recentAuditEntries()
+        XCTAssertTrue(audit.contains { $0.toolName == "get_latest_report" && $0.referencedFlowIDs == ["E-1"] })
+        try await policy.setDisposition(.deny, for: .trafficAnalysis, in: .secure)
+        let rejected = try await call("get_latest_report", "{}")
+        XCTAssertFalse(rejected.contains("E-1"))
+        XCTAssertTrue(rejected.contains(#""isError":true"#))
+        try await policy.setDisposition(.allow, for: .trafficAnalysis, in: .secure)
+
+        for choice in ["update", "unknown", "E-99 caused 999 bytes at invented.test"] {
+            let field = ["hypothesis_in_English": choice]
+            let json = String(decoding: try JSONEncoder().encode(field), as: UTF8.self)
+            let response = try JSONSerialization.data(withJSONObject: ["message": ["content": json]])
+            let stub = MockAITransport(responseBody: response)
+            let client = AIClient(transport: stub, secretStore: InMemorySecretStore(), securityPolicy: policy)
+            do {
+                let explanation = try await r.explained(client: client, configuration: .init(kind: .ollama))
+                let text = try XCTUnwrap(explanation.interpretation)
+                XCTAssertNotNil(EvidenceCheck(rawValue: choice))
+                XCTAssertTrue(text.contains("Flow ID: E-1") && text.contains("Cause undetermined"))
+                XCTAssertFalse(text.contains("E-99") || text.contains("999") || text.contains("invented.test"))
+            } catch AIProviderError.invalidResponse {
+                XCTAssertNil(EvidenceCheck(rawValue: choice))
+            }
+        }
         let transport = MockAITransport(responseBody: Data(#"{"done_reason":"length","message":{"content":"partial"}}"#.utf8))
         let ai = AIClient(transport: transport, secretStore: InMemorySecretStore(), securityPolicy: policy)
         do {

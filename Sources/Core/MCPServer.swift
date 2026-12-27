@@ -12,6 +12,7 @@ public actor MCPServer {
     public static let protocolVersion = "2024-11-05"
     public static let hardBodyByteLimit = 32_768
 
+    private let reportURL: URL?
     private let database: FlowDatabase
     private let governance: MCPGovernanceStore
     private let securityPolicy: SecurityPolicyEngine
@@ -19,10 +20,12 @@ public actor MCPServer {
 
     public init(
         database: FlowDatabase,
+        reportURL: URL? = nil,
         governance: MCPGovernanceStore,
         baselineProvider: @escaping @Sendable () async -> [DeviceBaselineProfile] = { [] },
         securityPolicy: SecurityPolicyEngine
     ) {
+        self.reportURL = reportURL
         self.database = database
         self.governance = governance
         self.securityPolicy = securityPolicy
@@ -34,6 +37,12 @@ public actor MCPServer {
             name: "list_flows",
             category: .readOnlyMetadata,
             description: "List captured HTTP flows with metadata, summary, and Flow IDs only (no raw bodies).",
+            requiresHumanApproval: false
+        ),
+        MCPToolDescriptor(
+            name: "get_latest_report",
+            category: .readOnlyMetadata,
+            description: "Read the latest saved device analysis and AI report evidence. No raw text or traffic bodies.",
             requiresHumanApproval: false
         ),
         MCPToolDescriptor(
@@ -75,11 +84,12 @@ public actor MCPServer {
         _ line: String, securityPolicy: SecurityPolicyEngine,
         database: @Sendable () async throws -> FlowDatabase,
         governance: MCPGovernanceStore,
+        reportURL: URL? = nil,
         baselineProvider: @escaping @Sendable () async -> [DeviceBaselineProfile] = { [] }
     ) async throws -> String? {
         try await securityPolicy.require(.authenticateAndAuthorize, scope: consoleScope)
         try Task.checkCancellation()
-        let server = MCPServer(database: try await database(), governance: governance,
+        let server = MCPServer(database: try await database(), reportURL: reportURL, governance: governance,
                                baselineProvider: baselineProvider, securityPolicy: securityPolicy)
         return await server.handleJSONRPCLine(line, sessionID: "ui-console")
     }
@@ -137,6 +147,9 @@ public actor MCPServer {
             guard let toolName = params["name"] as? String else {
                 return encodeJSONRPCError(id: id, code: -32602, message: "Missing tool name")
             }
+            if let input = params["arguments"], !(input is [String: Any]) {
+                return encodeJSONRPCError(id: id, code: -32602, message: "Expected named arguments")
+            }
             let args = params["arguments"] as? [String: Any] ?? [:]
             let callPayload = await dispatchTool(
                 name: toolName,
@@ -158,6 +171,10 @@ public actor MCPServer {
         var required: [String] = []
         switch tool {
         case "list_flows":
+            properties["device_id"] = ["type": "string", "minLength": 1]
+            for key in ["from", "through"] {
+                properties[key] = ["type": "string", "description": "Inclusive ISO 8601 timestamp with time zone"]
+            }
             properties["search"] = ["type": "string", "description": "Search stored flow metadata."]
             properties["limit"] = ["type": "integer", "minimum": 1, "maximum": 200, "default": 50]
         case "get_flow_summary", "get_flow_body":
@@ -221,10 +238,12 @@ public actor MCPServer {
         stderrLogger: @Sendable (String) -> Void
     ) async -> [String: Any] {
         let policy = await governance.currentPolicy()
+        if Task.isCancelled { return wrapErrorContent("Cancelled") }
 
         if name != "request_active_action" && name != "get_flow_body" {
             let analysisScope: String?
             switch name {
+            case "get_latest_report": analysisScope = "device report read"
             case "check_device_baseline": analysisScope = DeviceBaselineEngine.evaluationScope
             case "run_passive_scan": analysisScope = PassiveScanner.analysisScope
             default: analysisScope = nil
@@ -260,6 +279,30 @@ public actor MCPServer {
         }
 
         switch name {
+        case "get_latest_report":
+            guard let reportURL else { return wrapErrorContent("Saved reports unavailable") }
+            do {
+                // Both the MCP and report-read policies were checked atomically above.
+                let report = try JSONDecoder().decode(DeviceEvidenceReport.self, from: Data(contentsOf: reportURL))
+                let ids = Set(report.samples.map(\.id))
+                let changes = report.evaluation.candidates.filter { ids.contains($0.flowID) }
+                let references = ids.sorted()
+                let codes = changes.map { $0.flowID }
+                let hypothesis = EvidenceCheck.allCases.first {
+                    $0.display(japanese: report.japanese, ids: Set(codes.prefix(20)).sorted()) == report.interpretation
+                }
+                await governance.recordAudit(MCPAuditEntry(timestamp: now, sessionID: sessionID,
+                    direction: .inboundServer, toolName: name, category: .readOnlyMetadata,
+                    referencedFlowIDs: references, decision: .allowed, detail: "Saved report metadata only"))
+                return wrapTextContent(["flow_ids": references, "after": report.after.ISO8601Format(),
+                    "through": report.through.ISO8601Format(), "has_interpretation": report.interpretation != nil,
+                    "suggested_check": hypothesis?.rawValue ?? "unverified",
+                    "device_id": report.evaluation.profile.deviceIdentifier,
+                    "training_count": report.evaluation.profile.sampleFlowCount,
+                    "changes": changes.map { ["flow_id": $0.flowID, "kind": $0.kind.rawValue] },
+                    "untrusted_data": true])
+            } catch { return wrapErrorContent("Saved report missing or invalid") }
+
         case "list_flows":
             guard policy.allowReadOnlyTools else {
                 return await deny(sessionID: sessionID, tool: name, category: .readOnlyMetadata, reason: "Read-only tools disabled by policy.")
@@ -267,7 +310,22 @@ public actor MCPServer {
             let search = arguments["search"] as? String ?? ""
             let limit = max(1, min(arguments["limit"] as? Int ?? 50, 200))
             do {
-                let flows = try await database.fetchFlows(query: FlowQuery(searchText: search, limit: limit))
+                let device = arguments["device_id"] as? String
+                let parser = ISO8601DateFormatter()
+                func date(_ key: String) -> Date? {
+                    guard let text = arguments[key] as? String else { return nil }
+                    parser.formatOptions = text.contains(".") ? [.withInternetDateTime, .withFractionalSeconds] : [.withInternetDateTime]
+                    return parser.date(from: text)
+                }
+                let from = date("from"), through = date("through")
+                guard arguments["device_id"] == nil || device?.isEmpty == false,
+                      arguments["from"] == nil || from != nil,
+                      arguments["through"] == nil || through != nil,
+                      (from ?? .distantPast) <= (through ?? .distantFuture) else {
+                    return wrapErrorContent("Invalid device or time range")
+                }
+                let flows = try await database.fetchFlows(query: FlowQuery(searchText: search, limit: limit),
+                                                          device: device, from: from, through: through)
                 let items: [[String: Any]] = flows.map { f in
                     [
                         "flow_id": f.id,

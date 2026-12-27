@@ -841,13 +841,41 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
+        #if NETWORKISPR_VERIFICATION
+        guard let path = ProcessInfo.processInfo.environment["NETWORKISPR_VERIFIED_MCP"],
+              path.hasSuffix("/NetworkISPR Verification.app/Contents/Helpers/NetworkISPRMCP.app/Contents/MacOS/NetworkISPRMCP") else {
+            throw XCTSkip("Provide the preflighted verification bundle")
+        }
+        let server = ExternalMCPServerConfig(name: "local", command: "/usr/bin/env",
+            arguments: ["CFFIXED_USER_HOME=" + directory.path, path], enabled: true, allowedTools: ["list_flows", "get_latest_report"])
+        #else
         let executable = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".build/debug/NetworkISPRMCP")
         let server = ExternalMCPServerConfig(name: "local", command: "/usr/bin/env", arguments: [
             "CFFIXED_USER_HOME=" + directory.path, "NETWORKISPR_FLOW_DB=" + directory.appendingPathComponent("test.sqlite").path,
             "NETWORKISPR_MCP_AUDIT_LOG=" + directory.appendingPathComponent("audit.jsonl").path, executable.path
         ], enabled: true, allowedTools: ["list_flows"])
+        #endif
         let policy = makeSecurityPolicy()
+        #if NETWORKISPR_VERIFICATION
+        let root = directory.appendingPathComponent("Library/Application Support/NetworkISPR Verification")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let seeded = try FlowDatabase(fileURL: root.appendingPathComponent("flows.sqlite"), securityPolicy: policy)
+        let time = Date(timeIntervalSince1970: 1750000000)
+        func row(_ id: String, _ seconds: Int, _ device: String, _ host: String) -> HTTPFlow {
+            HTTPFlow(id: id, startedAt: time.addingTimeInterval(Double(seconds)), method: "GET",
+                     scheme: "https", host: host, port: 443, path: "/?secret=private-fixture",
+                     clientAddress: device, statusCode: 200)
+        }
+        let profile = DeviceBaselineEngine.learnBaseline(deviceIdentifier: "A", flows:
+            (0...6).map { row("training-\($0)", $0 * 300, "A", "normal.test") })
+        try await seeded.upsertBatch([row("E-1", 1801, "A", "new.test"), row("wrong-device", 1802, "B", "other.test"),
+                                     row("wrong-time", 1810, "A", "later.test")])
+        let report = try await DeviceEvidenceReport.read(database: seeded, profile: profile, profiles: [profile],
+            after: time.addingTimeInterval(1800), through: time.addingTimeInterval(1803), japanese: true, policy: policy)
+        try await policy.setDisposition(.allow, for: .exportTrafficData, in: .secure)
+        try await report.save(to: root.appendingPathComponent("mitmproxy/Reports/latest.json"), policy: policy)
+        #endif
         try await policy.changeExternalMCPServer(from: nil, to: server)
         let client = ExternalMCPClient(governance: MCPGovernanceStore(securityPolicy: policy), securityPolicy: policy)
         do {
@@ -866,6 +894,18 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         } catch ExternalMCPError.approvalRequired {}
         try await policy.setDisposition(.allow, for: .externalMCPCall, in: .secure)
         _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
+        #if NETWORKISPR_VERIFICATION
+        await client.disconnect()
+        let reopened = try await client.connect(server: server, sessionID: "live")
+        XCTAssertTrue(reopened.contains { $0.name == "get_latest_report" })
+        let args = #"{"device_id":"A","from":"2025-06-15T15:36:41Z","through":"2025-06-15T15:36:43Z","limit":1}"#
+        let subset = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: args, sessionID: "live")
+        XCTAssertTrue(subset.contains("E-1"))
+        XCTAssertFalse(subset.contains("wrong-") || subset.contains("private-fixture"))
+        let saved = try await client.callTool(server: server, toolName: "get_latest_report", argumentsJSON: "{}", sessionID: "live")
+        XCTAssertTrue(saved.contains("new_destination_host") && saved.contains("E-1"))
+        XCTAssertFalse(saved.contains("private-fixture") || saved.contains("wrong-"))
+        #endif
         try await policy.setDisposition(.deny, for: .externalMCPCall, in: .secure)
         do {
             _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
@@ -969,6 +1009,27 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("fixture.sqlite").path))
         try MCPLaunchSettings.remove(for: saved)
         XCTAssertThrowsError(try MCPLaunchSettings.load(for: saved))
+    }
+
+    func testMalformedStdioToolResponseDisconnects() async throws {
+        let server = ExternalMCPServerConfig(name: "broken", command: "/bin/sh", enabled: true)
+        let script = #"""
+        read -r init
+        echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}}}}'
+        read -r initialized
+        read -r tools
+        echo '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"read","inputSchema":{"type":"object"}}]}}'
+        read -r call
+        echo '{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":42}]}}'
+        """#
+        let transport = ExternalMCPStdio(timeout: .seconds(3))
+        _ = try await transport.connect(server, settings: .init(arguments: ["-c", script], environment: [:]))
+        do {
+            _ = try await transport.callTool(server: server, toolName: "read", argumentsJSON: "{}")
+            XCTFail("Malformed text accepted")
+        } catch ExternalMCPError.executionFailed("Invalid tool response") {}
+        let connected = await transport.isConnected(to: server)
+        XCTAssertFalse(connected)
     }
 
     func testLiveMCPStdioTimeoutCancellationAndExit() async throws {

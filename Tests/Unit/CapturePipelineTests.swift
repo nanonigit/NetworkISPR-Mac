@@ -391,3 +391,62 @@ private final class FailingSink: CaptureSink {
     }
     func close() throws { throw CaptureFileError.invalid("flush failed") }
 }
+
+extension CapturePipelineTests {
+    func testConcurrentLocalProxyAndSyntheticCaptureStop() async throws {
+        guard let binary = ProcessInfo.processInfo.environment["NETWORKISPR_TEST_MITMDUMP"],
+              FileManager.default.isExecutableFile(atPath: binary) else {
+            throw XCTSkip("Set NETWORKISPR_TEST_MITMDUMP to the installed mitmdump binary")
+        }
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: CaptureDataPolicyAuthorizer())
+        try await policy.setActiveProfile(.testing)
+        try await policy.setDisposition(.allow, for: .manageCertificates, in: .testing)
+        try await policy.setDisposition(.allow, for: .networkConfiguration, in: .testing)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil), securityPolicy: policy)
+        let frames = [frame()]
+        let engine = CaptureEngine(sourceFactory: { _ in ScriptedSource(frames: frames) }, automaticPolling: false)
+        let capture = CaptureService(local: engine, helper: engine, registration: { .notRegistered }, securityPolicy: policy)
+        let host = "127.0.0.1"
+        let port = try XCTUnwrap(MitmproxyPortProbe.suggestAvailablePort(host: host, excluding: 0))
+        let config = MitmproxyConfig(listenHost: host, listenPort: port, configDirectory: directory,
+                                     binaryPathOverride: binary, forcePortPrecheck: true)
+        var files = Set<URL>()
+        do {
+            for _ in 0..<2 {
+                try await service.start(config: config)
+                for _ in 0..<100 {
+                    if !MitmproxyPortProbe.isPortAvailable(host: host, port: port) { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                let running = await service.status()
+                XCTAssertTrue(running.isRunning)
+                XCTAssertFalse(MitmproxyPortProbe.isPortAvailable(host: host, port: port))
+                try await capture.start(interface: "lo0", directory: directory, authorized: true)
+                _ = await engine.processAvailablePackets()
+                async let first: Void = capture.stop()
+                async let second: Void = capture.stop()
+                async let proxy: Void = service.stop()
+                await service.stop()
+                _ = try await (first, second, proxy)
+                let ended = await capture.status()
+                let closed = await service.status()
+                XCTAssertFalse(ended.isRunning || closed.isRunning)
+                XCTAssertTrue(MitmproxyPortProbe.isPortAvailable(host: host, port: port))
+                files.insert(try XCTUnwrap(ended.files.first))
+                try await Task.sleep(for: .milliseconds(1100))
+            }
+            XCTAssertEqual(files.count, 2)
+            for url in files {
+                XCTAssertEqual(try PCAPReader.read(url: url).packets.map(\.data), frames.map(\.data))
+            }
+            let audit = await policy.snapshot().auditEvents
+            XCTAssertTrue(audit.contains { $0.operation == .tlsDecryption && $0.outcome == .allowed })
+        } catch {
+            await service.stop()
+            try? await capture.stop()
+            throw error
+        }
+    }
+}

@@ -320,6 +320,7 @@ public actor AIClient {
         userPrompt: String,
         config: AIProviderConfig,
         reportField: String? = nil,
+        reportChoices: [String]? = nil,
         onTextChunk: (@MainActor @Sendable (String) -> Void)? = nil
     ) async throws -> AICompletionResult {
         let (operation, scope, localEndpoint) = policyTarget(config)
@@ -345,7 +346,7 @@ public actor AIClient {
             apiKey: apiKey,
             systemPrompt: systemPrompt,
             userPrompt: safeUserPrompt,
-            reportField: reportField, stream: streamingTransport != nil
+            reportField: reportField, reportChoices: reportChoices, stream: streamingTransport != nil
         )
 
         let retries = max(0, min(config.maxRetries, 3))
@@ -502,17 +503,21 @@ public actor AIClient {
         guard policyTarget(config).2 else {
             throw AIProviderError.invalidResponse(Localization(language: language).text("Select a local model on this Mac."))
         }
-        var local = config
-        local.explicitSendApproved = false
-        local.maxRetries = 0
-        let context = language == .japanese
-            ? "観測と基準の差を日本語で短く説明し、正常な原因の可能性を一つ示してください。攻撃と断定しないでください。"
-            : "Briefly explain the difference in English and give one possible benign cause. Do not conclude an attack."
-        let answer = try await complete(
-            systemPrompt: AITrafficReportGenerator.promptInjectionSafeSystemPrompt + "\n" + context,
-            userPrompt: "Flow ID: \(candidate.flowID)\n\(candidate.observedFact)\n\(candidate.baselineReference)",
-            config: local)
-        return answer.text
+        let japanese = language == .japanese
+        let choice = try await evidenceCheck(kinds: [candidate.kind], japanese: japanese, config: config)
+        try Task.checkCancellation()
+        return choice.display(japanese: japanese, ids: [candidate.flowID])
+    }
+
+    func evidenceCheck(kinds: [AnomalyCandidateKind], japanese: Bool, config: AIProviderConfig) async throws -> EvidenceCheck {
+        // Raw text, host names and identifiers are not needed for choosing a follow-up.
+        let input = String(decoding: try JSONEncoder().encode(kinds.map(\.rawValue)), as: UTF8.self)
+        let answer = try await localReportExplanation(input, question: EvidenceCheck.instruction(japanese: japanese),
+                                                      japanese: japanese, config: config)
+        guard let choice = EvidenceCheck(rawValue: answer.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            throw AIProviderError.invalidResponse(japanese ? "根拠を確認できません。生成未完了。" : "Unverified response. Generation incomplete.")
+        }
+        return choice
     }
 
     private func policyTarget(_ config: AIProviderConfig) -> (SecurityOperation, String, Bool) {
@@ -538,7 +543,7 @@ public actor AIClient {
         apiKey: String?,
         systemPrompt: String,
         userPrompt: String,
-        reportField: String?, stream: Bool
+        reportField: String?, reportChoices: [String]?, stream: Bool
     ) throws -> HTTPExecutionRequest {
         let base = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let limit = config.kind.isLocal ? config.localOutputTokenLimit : nil
@@ -603,7 +608,9 @@ public actor AIClient {
                 "messages": messages
             ]
             if let reportField {
-                payload["format"] = ["type": "object", "properties": [reportField: ["type": "string"]],
+                var field: [String: Any] = ["type": "string"]
+                if let reportChoices { field["enum"] = reportChoices }
+                payload["format"] = ["type": "object", "properties": [reportField: field],
                                      "required": [reportField]]
             }
             if let limit { payload["options"] = ["num_predict": limit] }
@@ -658,7 +665,7 @@ extension AIClient {
         let key = japanese ? "hypothesis_in_Japanese" : "hypothesis_in_English"
         let result = try await complete(systemPrompt: question,
             userPrompt: evidence,
-            config: local, reportField: key)
+            config: local, reportField: key, reportChoices: EvidenceCheck.allCases.map(\.rawValue))
         guard local.kind == .ollama else { return result.text }
         let values = try JSONDecoder().decode([String: String].self, from: Data(result.text.utf8))
         guard let answer = values[key], !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

@@ -56,6 +56,12 @@ final class DashboardHistoryTests: XCTestCase {
             try await verify(n)
             start = n
         }
+        try await verify(10000)
+        let writer = try FlowDatabase(fileURL: url, securityPolicy: policy)
+        try await writer.upsertBatch([HTTPFlow(id: "0", startedAt: now, method: "GET", scheme: "https",
+            host: "edited.test", port: 443, path: "/", clientAddress: "a", statusCode: 404,
+            responseBody: Data(repeating: 1, count: 19), tlsState: .plaintext)])
+        try await verify(10000)
         for range in DashboardTimeRange.allCases { try await verify(10000,"a",range) }
         try await verify(10000,"b",.last5m)
         try await db.deleteFlow(id:"0")

@@ -173,6 +173,13 @@ actor ExternalMCPStdio: ExternalMCPTransport {
             let args = try JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))
             let result = try await request("tools/call", params: ["name": toolName, "arguments": args],
                                            deadline: .now + timeout)
+            guard let blocks = result["content"] as? [[String: Any]],
+                  blocks.allSatisfy({ block in
+                      guard let type = block["type"] as? String, !type.isEmpty else { return false }
+                      return type != "text" || block["text"] is String
+                  }), result["isError"] == nil || result["isError"] is Bool else {
+                throw ExternalMCPError.executionFailed("Invalid tool response")
+            }
             let data = try JSONSerialization.data(withJSONObject: redact(result), options: [.prettyPrinted, .sortedKeys])
             return String(decoding: data, as: UTF8.self)
         } catch {
@@ -252,7 +259,7 @@ actor ExternalMCPStdio: ExternalMCPTransport {
                     }
                     continue
                 }
-                guard frame["id"] as? Int == id, let result = frame["result"] as? [String: Any] else {
+                guard frame["error"] == nil, frame["id"] as? Int == id, let result = frame["result"] as? [String: Any] else {
                     throw ExternalMCPError.executionFailed("Invalid response or JSON-RPC error (\(method))")
                 }
                 try await verifyAccess()

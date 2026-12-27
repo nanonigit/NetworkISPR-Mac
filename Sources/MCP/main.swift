@@ -3,6 +3,11 @@ import NetworkISPRCore
 
 @main
 struct NetworkISPRMCPMain {
+    private static func requestKey(_ value: Any?) -> Data? {
+        guard let value, value is String || value is Int else { return nil }
+        return try? JSONSerialization.data(withJSONObject: [value])
+    }
+
     static func main() async {
         #if NETWORKISPR_UID_PROBE
         guard CommandLine.arguments.dropFirst().elementsEqual(["--check-uid-policy"]) else { exit(64) }
@@ -110,21 +115,43 @@ struct NetworkISPRMCPMain {
             )
             let server = MCPServer(
                 database: db,
+                reportURL: baselinesPath.deletingLastPathComponent().appendingPathComponent("Reports/latest.json"),
                 governance: gov,
                 baselineProvider: { DeviceBaselineEngine.loadProfiles(from: baselinesPath) },
                 securityPolicy: securityPolicy
             )
 
             stderrWrite("[NetworkISPRMCP] ready (db=\(storage.databaseURL.path), session=\(sessionID))\n")
+            // Preserve serial tool ordering, but keep reading cancellation notifications
+            // while a call is in flight. Do not create an unbounded request queue.
+            var pending: (id: Data, task: Task<Void, Never>)?
             while let line = Swift.readLine(strippingNewline: true) {
-                if let response = await server.handleJSONRPCLine(
-                    line,
-                    sessionID: sessionID,
-                    stderrLogger: stderrWrite
-                ) {
-                    stdoutWrite(response + "\n")
+                let frame = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
+                let method = frame?["method"] as? String
+                if method == "notifications/cancelled", frame?["jsonrpc"] as? String == "2.0", frame?["id"] == nil {
+                    if let params = frame?["params"] as? [String: Any],
+                       let key = Self.requestKey(params["requestId"]), key == pending?.id {
+                        pending?.task.cancel()
+                    }
+                    continue
+                }
+                await pending?.task.value
+                pending = nil
+                let respond: @Sendable () async -> Void = {
+                    guard !Task.isCancelled else { return }
+                    if let response = await server.handleJSONRPCLine(line, sessionID: sessionID,
+                                                                      stderrLogger: stderrWrite),
+                       !Task.isCancelled {
+                        stdoutWrite(response + "\n")
+                    }
+                }
+                if method == "tools/call", let key = Self.requestKey(frame?["id"]) {
+                    pending = (key, Task.detached { await respond() })
+                } else {
+                    await respond()
                 }
             }
+            await pending?.task.value
             stderrWrite("[NetworkISPRMCP] stdin EOF, shutting down.\n")
         } catch {
             stderrWrite("[NetworkISPRMCP] fatal startup error: \(error.localizedDescription)\n")

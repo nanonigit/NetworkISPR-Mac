@@ -197,3 +197,7 @@ Move a dashboard block using its title handle. Click the ellipsis or right-click
 For protected setup, rollback and recovery, see the [personal installation guide](Docs/USER_GUIDE.en.md). Clean installation is pending verification. On macOS run `python3 Scripts/check-localization.py` for static label coverage. Dynamic messages still need a bilingual UI check.
 
 Language choices always read **日本語** and **English**. Choose **Follow system language** to use the system preference. The selected menu item is checked. See the [setup and recovery guide](Docs/USER_GUIDE.en.md), also bundled under Contents/Resources/Guides.
+
+### Local analysis and MCP
+
+Use `list_flows` with optional `device_id`, `from` and `through` (inclusive ISO 8601 timestamps). Filters precede the result limit. `get_latest_report` reads the latest saved device report under both MCP and analysis policy. It returns evidence IDs, change categories, period, device and a verified follow-up code when available. It excludes free-form model output and packet bodies. Local report explanations use recorded IDs and constrained follow-up suggestions. They cannot establish causation. See [acceptance results](Docs/TEST_RESULTS.md).

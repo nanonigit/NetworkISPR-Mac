@@ -128,3 +128,9 @@ B8 G27 2026-12-20 承認変更。直接構成2件を標準共有の再利用2件
 3. 1万件規模の専用DBで30分以上のCPU・RSS観測を行い、操作中と待機中を区別する。8時間試験とB8実機6件は引き続き保留する。
 
 2026-12-27 G21受入完了。G17の実処理停止・復旧と支援機能、G19の別Macでの導入から削除まで、G16のAdvancedとDB集計の再計測・後続8時間試験を残す。B9移行は別途承認。
+
+### 2026-12-27 帰宅後の受入手順
+
+1. 分離版のアプリ・MCPの識別子と保存先、通常版SHAを再確認。Phase6MCPAndAgentTests.testLiveMCPStdioSessionAndPolicy の合成端末A/B、E-1と期間外行を使用する。管理画面から検証用の同梱stdioだけを登録しlist_flowsとget_latest_reportに限定。Askで接続・1回の呼出を正規承認し、同じ引数で再利用不可、期限・取消、監査ID、再起動後の設定を照合。専用登録と承認を戻す。
+2. 別の承認範囲でCaptureとローカルProxyを起動、モード切替・画面遷移・二重停止・保存・再開と監査、既存共有維持を実画面確認。支援機能のOS変更は別途許可後。B8の6件はiPhone USBと子機が揃うときにまとめる。
+3. 正式アイコンは ~/Downloads/NetworkISPR.png のSHA-256が 8fc537cce0d459598ce5a3675046099679743344abf09b90d4d8839b9fab1d09 と一致し、PNG 1024×1024を確認後、分離コピーの Resources/Branding/NetworkISPR-Icon.png に反映。Scripts/build-icon.sh は縮小とiconutil変換だけを行う。角丸・背景・外枠を再合成しない。Scripts/build-app.sh --verification でAppIcon.icnsとInfo.plistのCFBundleIconFile=AppIcon、Finder・Dockの明暗と小サイズを確認。署名後の資産上書き禁止。保護版は再署名後に3者のCDHashとpins.jsonを照合し、更新承認後に実XPCを確認。

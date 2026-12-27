@@ -467,6 +467,14 @@ final class AppModel {
         } else {
             stopResult = .requested
         }
+        do {
+            try await securityPolicy.recordEmergencyStop(unconfirmed: stopResult == .unconfirmed)
+        } catch {
+            let warning = localization.resolvedLanguage == .japanese
+                ? "緊急停止の監査記録を保存できませんでした。ポリシーの保存先を確認してください。"
+                : "Could not save the emergency stop audit. Check policy storage."
+            errorMessage = [errorMessage, warning].compactMap { $0 }.joined(separator: "\n")
+        }
     }
 
     var dashboardEvaluation: BaselineEvaluationReport?
@@ -928,7 +936,7 @@ final class AppModel {
         let response = try await MCPServer.runConsoleRequest(
             line, securityPolicy: securityPolicy,
             database: { try await self.ensureFlowServices().0 },
-            governance: mcpGovernance, baselineProvider: { profiles }
+            governance: mcpGovernance, reportURL: evidenceURL, baselineProvider: { profiles }
         )
         await refreshMCPState()
         return response

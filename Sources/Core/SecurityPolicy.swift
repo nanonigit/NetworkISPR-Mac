@@ -1273,6 +1273,22 @@ public actor SecurityPolicyEngine {
         }
     }
 
+    /// Record the observed stop result after cleanup. This is not a grant or a policy decision.
+    public func recordEmergencyStop(unconfirmed: Bool) throws {
+        try withLockedState {
+            try ensureConfigurationWritable()
+            guard state.auditLoggingEnabled else { return }
+            var updated = state
+            Self.appendAuditEvent(SecurityPolicyAuditEvent(
+                timestamp: Date(), kind: .operationEvaluated, operation: .automaticStopAndRecovery,
+                scope: unconfirmed ? "emergency-stop.unconfirmed" : "emergency-stop.requested",
+                profile: state.activeProfile
+            ), to: &updated)
+            try persist(updated)
+            state = updated
+        }
+    }
+
     /// Record and maintain the audit file under the same lock used for policy edits across processes.
     func recordSupplementalAudit(
         now: Date,
