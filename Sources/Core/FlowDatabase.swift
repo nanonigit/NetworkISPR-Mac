@@ -1575,6 +1575,9 @@ extension FlowDatabase {
         if let (previous, aggregate) = lastDashboard, previous == key {
             var current = aggregate
             current.snapshot = base
+            #if NETWORKISPR_VERIFICATION
+            current.reusedAggregate = true
+            #endif
             current.finish(baselines)
             return current
         }
@@ -1644,6 +1647,9 @@ extension FlowDatabase {
 }
 
 public struct DashboardHistory: Sendable {
+    #if NETWORKISPR_VERIFICATION
+    public fileprivate(set) var reusedAggregate = false
+    #endif
     public fileprivate(set) var snapshot: DashboardMetricsSnapshot
     public let encrypted: Bool
     public fileprivate(set) var first: Date?, last: Date?

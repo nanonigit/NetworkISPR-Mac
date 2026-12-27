@@ -517,3 +517,63 @@ extension UplinkProbeTests {
         XCTAssertEqual(saved.approvals.map(\.id), [grant.id])
     }
 }
+
+extension UplinkProbeTests {
+    func testUSBTransactionRecoveryAndOwnership() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("record")
+        let original: [String: Any] = ["ConfigMethod":"Manual","Router":"192.0.2.1","Other":true]
+        var config = original
+        var target = "fixture"
+        var writes = 0
+        func run(_ path: URL, _ apply: () -> Bool) throws {
+            try SharingSetup.guardedDHCP(original, service: "fixture", journal: path,
+                current: { (target, config) }, commit: { writes += 1; config = $0; return true }, apply: apply)
+        }
+        try run(file) { true }
+        XCTAssertTrue(SharingSetup.usesDHCP(config))
+        XCTAssertFalse(try USBChangeRecord.pending(at: file))
+        config = original
+        XCTAssertThrowsError(try run(file) { writes == 3 })
+        XCTAssertEqual(config as NSDictionary, original as NSDictionary)
+        XCTAssertEqual(try SecureJSONFileWriter.decodeExisting(USBChangeRecord.self, from: file)?.phase, "restored")
+        XCTAssertThrowsError(try run(file) { config["Other"] = false; return false })
+        XCTAssertEqual(writes, 4)
+        XCTAssertEqual(config["Other"] as? Bool, false)
+        XCTAssertTrue(try USBChangeRecord.pending(at: file))
+        for _ in 0..<2 { XCTAssertThrowsError(try run(file) { true }) }
+        XCTAssertEqual(writes, 4)
+        config = original
+        XCTAssertThrowsError(try run(dir.appendingPathComponent("mismatch")) { target = "other"; return false })
+        XCTAssertEqual(writes, 5)
+        target = "fixture"
+        config = original
+        XCTAssertThrowsError(try run(dir.appendingPathComponent("failed")) { false })
+        XCTAssertEqual(writes, 7)
+        XCTAssertTrue(try USBChangeRecord.pending(at: dir.appendingPathComponent("failed")))
+        try Data("broken".utf8).write(to: file)
+        XCTAssertThrowsError(try run(file) { true })
+        XCTAssertThrowsError(try run(file.appendingPathComponent("impossible")) { true })
+        XCTAssertEqual(writes, 7)
+    }
+}
+
+extension UplinkProbeTests {
+    func testUSBInterruptedRecordBlocksNewTransaction() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("usb.json")
+        let original: [String: Any] = ["ConfigMethod":"Manual"]
+        var observed = original
+        try SharingSetup.guardedDHCP(original, service: "fixture", journal: file, current: {
+            ("fixture", observed)
+        }, commit: { observed = $0; return true }, apply: { true })
+        var interrupted = try XCTUnwrap(SecureJSONFileWriter.decodeExisting(USBChangeRecord.self, from: file))
+        interrupted.phase = "applying"
+        try interrupted.save(to: file)
+        XCTAssertTrue(try USBChangeRecord.pending(at: file))
+        XCTAssertThrowsError(try SharingSetup.guardedDHCP(original, service: "fixture", journal: file,
+            current: { ("fixture", original) }, commit: { _ in XCTFail(); return true }, apply: { false }))
+    }
+}

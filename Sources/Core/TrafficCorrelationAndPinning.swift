@@ -70,6 +70,7 @@ public enum TLSPinningDetector {
 
 public enum CorrelationConfidence: String, Codable, Sendable, Equatable {
     case exact5TupleAndTime = "exact_5tuple_utc"
+    case endpointsAndServerPort = "endpoints_server_port_utc"
     case ipPortAndTime = "ip_port_utc"
     case portAndTime = "port_utc"
     case none
@@ -83,7 +84,7 @@ public struct FlowPacketCorrelation: Sendable, Equatable {
 }
 
 public enum TrafficCorrelator {
-    /// Links an HTTPFlow to matching CapturedPackets using 5-tuple (client/server IP, port, protocol) + UTC time window.
+    /// Client port is absent from stored flows. Even both IPs plus server port are only candidates.
     public static func correlate(
         flow: HTTPFlow,
         packets: [CapturedPacket],
@@ -91,70 +92,32 @@ public enum TrafficCorrelator {
     ) -> FlowPacketCorrelation {
         let startWindow = flow.startedAt.addingTimeInterval(-windowSeconds)
         let endWindow = flow.startedAt.addingTimeInterval((flow.durationMs / 1000.0) + windowSeconds)
-        let targetPort = UInt16(clamping: flow.port)
-
-        var exactMatches: [(Int, Double)] = []
-        var ipPortMatches: [(Int, Double)] = []
-        var portOnlyMatches: [(Int, Double)] = []
-
+        guard let targetPort = UInt16(exactly: flow.port), targetPort > 0 else {
+            return FlowPacketCorrelation(flowID: flow.id, matchedPacketNumbers: [], confidence: .none, minTimeDeltaMs: nil)
+        }
+        let transport = flow.httpVersion.uppercased().hasPrefix("HTTP/3") ? "UDP" : "TCP"
+        let client = flow.clientAddress.flatMap { $0.isEmpty ? nil : $0 }
+        let server = flow.serverAddress.flatMap { $0.isEmpty ? nil : $0 }
+        var matches: [(Int, Double)] = []
         for packet in packets {
             guard packet.timestamp >= startWindow && packet.timestamp <= endWindow else { continue }
             let summary = packet.summary
-            guard summary.protocolName == "TCP" || summary.protocolName == "UDP" else { continue }
-
-            let portMatches = (summary.destinationPort == targetPort || summary.sourcePort == targetPort)
-            guard portMatches else { continue }
-
-            let deltaMs = abs(packet.timestamp.timeIntervalSince(flow.startedAt)) * 1000.0
-
-            let clientMatches: Bool
-            if let clientIP = flow.clientAddress, !clientIP.isEmpty {
-                clientMatches = (summary.source == clientIP || summary.destination == clientIP)
-            } else {
-                clientMatches = false
-            }
-
-            let serverMatches: Bool
-            if let serverIP = flow.serverAddress, !serverIP.isEmpty {
-                serverMatches = (summary.destination == serverIP || summary.source == serverIP)
-            } else {
-                serverMatches = false
-            }
-
-            if clientMatches && serverMatches {
-                exactMatches.append((packet.number, deltaMs))
-            } else if clientMatches || serverMatches {
-                ipPortMatches.append((packet.number, deltaMs))
-            } else if flow.clientAddress == nil && flow.serverAddress == nil {
-                portOnlyMatches.append((packet.number, deltaMs))
-            }
+            guard summary.protocolName == transport else { continue }
+            let forward = summary.destinationPort == targetPort &&
+                (client == nil || client == summary.source) && (server == nil || server == summary.destination)
+            let reverse = summary.sourcePort == targetPort &&
+                (client == nil || client == summary.destination) && (server == nil || server == summary.source)
+            guard forward || reverse else { continue }
+            matches.append((packet.number, abs(packet.timestamp.timeIntervalSince(flow.startedAt)) * 1000))
         }
 
-        if !exactMatches.isEmpty {
-            return FlowPacketCorrelation(
-                flowID: flow.id,
-                matchedPacketNumbers: exactMatches.map(\.0),
-                confidence: .exact5TupleAndTime,
-                minTimeDeltaMs: exactMatches.map(\.1).min()
-            )
-        }
-        if !ipPortMatches.isEmpty {
-            return FlowPacketCorrelation(
-                flowID: flow.id,
-                matchedPacketNumbers: ipPortMatches.map(\.0),
-                confidence: .ipPortAndTime,
-                minTimeDeltaMs: ipPortMatches.map(\.1).min()
-            )
-        }
-        if !portOnlyMatches.isEmpty {
-            return FlowPacketCorrelation(
-                flowID: flow.id,
-                matchedPacketNumbers: portOnlyMatches.map(\.0),
-                confidence: .portAndTime,
-                minTimeDeltaMs: portOnlyMatches.map(\.1).min()
-            )
-        }
-        return FlowPacketCorrelation(flowID: flow.id, matchedPacketNumbers: [], confidence: .none, minTimeDeltaMs: nil)
+        let confidence: CorrelationConfidence
+        if matches.isEmpty { confidence = .none }
+        else if client != nil && server != nil { confidence = .endpointsAndServerPort }
+        else if client != nil || server != nil { confidence = .ipPortAndTime }
+        else { confidence = .portAndTime }
+        return FlowPacketCorrelation(flowID: flow.id, matchedPacketNumbers: matches.map(\.0),
+                                     confidence: confidence, minTimeDeltaMs: matches.map(\.1).min())
     }
 
     /// Reverse lookup: finds HTTPFlow IDs matching a specific CapturedPacket.

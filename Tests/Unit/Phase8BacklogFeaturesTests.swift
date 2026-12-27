@@ -44,7 +44,7 @@ final class Phase8BacklogFeaturesTests: XCTestCase {
         XCTAssertEqual(suspects[1].failureCount, 1)
     }
 
-    func testTrafficCorrelatorLinksPCAPAndHTTPFlowsBy5TupleAndUTC() {
+    func testTrafficCorrelatorReloadsEndpointCandidatesAndRejectsConflicts() async throws {
         let t0 = Date(timeIntervalSince1970: 1_750_000_000)
 
         // Build real Ethernet (14B) + IPv4 (20B) + TCP (20B) frame: 192.168.2.10:51234 -> 93.184.216.34:443
@@ -75,7 +75,30 @@ final class Phase8BacklogFeaturesTests: XCTestCase {
         )
 
         let corr = TrafficCorrelator.correlate(flow: flow, packets: [p1, p2, p3Late], windowSeconds: 5.0)
-        XCTAssertEqual(corr.confidence, .exact5TupleAndTime)
+        XCTAssertEqual(corr.confidence, .endpointsAndServerPort)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("synthetic.sqlite")
+        let policy = SecurityPolicyEngine(fileURL: nil)
+        let db = try FlowDatabase(fileURL: dbURL, securityPolicy: policy)
+        try await db.upsert(flow)
+        let reopened = try FlowDatabase(fileURL: dbURL, securityPolicy: policy)
+        let stored = try await reopened.fetchFlow(id: flow.id)
+        let file = dir.appendingPathComponent("sample.pcap")
+        let writer = try PCAPWriter(url: file, linkType: 1)
+        for (index, data) in [
+            matchingFrame,
+            makeIPv4TCPFrame(srcIP: [192,168,2,11], dstIP: [93,184,216,34], srcPort: 51234, dstPort: 443),
+            makeIPv4TCPFrame(srcIP: [93,184,216,34], dstIP: [192,168,2,10], srcPort: 443, dstPort: 51234),
+            makeIPv4TCPFrame(srcIP: [192,168,2,10], dstIP: [93,184,216,34], srcPort: 443, dstPort: 51234)
+        ].enumerated() {
+            try writer.append(CapturedPacket(number: index+1, timestamp: t0, wireLength: UInt32(data.count), data: data, linkType: 1))
+        }
+        try writer.close()
+        let packets = try PCAPReader.read(url: file).packets
+        let saved = TrafficCorrelator.correlate(flow: try XCTUnwrap(stored), packets: packets)
+        XCTAssertEqual(saved.matchedPacketNumbers, [1,3])
         XCTAssertEqual(corr.matchedPacketNumbers, [1])
 
         let reverse = TrafficCorrelator.correlate(packet: p1, flows: [flow], windowSeconds: 5.0)

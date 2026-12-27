@@ -209,3 +209,7 @@ Reopening Setup restores the last unfinished step. The selected operating mode s
 Flow details keep the original body alongside optional formatted JSON. Binary previews show up to 4,096 bytes. HTTPS without inspection evidence is unverified. Captured upstream certificates describe the presented chain, not a trust verdict. Masked HAR omits certificate details.
 
 For a staged personal backup, run `bash Scripts/check-personal-update.sh --verify-backup /absolute/backup /absolute/separate/trusted-pins.json`. Use independently preserved pre-update pins. This does not install, register or prove live XPC. See [test evidence](Docs/TEST_RESULTS.md).
+
+### USB recovery and saved TLS details
+
+If setup reports an unfinished USB IPv4 change, preserve the recovery record and compare the service and current settings before retrying. Never replay an old configuration over later changes. HTTP details show available certificate dates and connection failures. Packet matches are candidates. See the [combined acceptance plan](Docs/TEST_PLAN.md) for verification-only diagnostics and deferred device checks.

@@ -226,7 +226,7 @@
 "256 MiB保存上限の動作" = "256 MiB Storage Limit Behavior";
 "上限停止（証跡保全）" = "Stop at Limit (Preserve Evidence)";
 "リングバッファ上書き（常時監視）" = "Ring Buffer Overwrite (Continuous)";
-"関連PCAPパケット（5-tuple + UTC照合）" = "Correlated PCAP Packets (5-tuple + UTC)";
+"関連PCAP候補（アドレス・ポート・時刻）" = "PCAP candidates (addresses, port and time)";
 "TLS Pinning 疑いホスト一覧（TD-08）" = "Suspected TLS Pinning Hosts (TD-08)";
 "Security Settings" = "Security Settings";
 "Security section" = "Security section";

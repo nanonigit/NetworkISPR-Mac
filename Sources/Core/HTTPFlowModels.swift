@@ -50,6 +50,7 @@ public struct WebSocketFrameRecord: Identifiable, Codable, Sendable, Equatable {
 
 public struct TLSCertificateSummary: Codable, Sendable, Equatable {
     public let subject, issuer, sha256, expires: String
+    public var validFrom: String? = nil
 }
 
 public enum TLSInspectionState: Codable, Sendable, Equatable {

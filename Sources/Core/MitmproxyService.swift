@@ -587,8 +587,22 @@ class NetworkISPRBridge:
                 return
             await self._apply_throttle(flow, self._load_rules(), len(flow.response.raw_content or b""), False)
 
+        self._record(flow)
+
+    def error(self, flow: http.HTTPFlow) -> None:
+        if flow.request and flow.error:
+            message = str(flow.error).lower()
+            if "timeout" in message or "timed out" in message:
+                category = "timeout"
+            elif any(term in message for term in ("closed", "reset", "disconnect", "eof")):
+                category = "disconnected"
+            else:
+                category = "request_failed"
+            self._record(flow, category)
+
+    def _record(self, flow, failure=None):
         req = flow.request
-        res = flow.response
+        res = None if failure else flow.response
         started = req.timestamp_start or time.time()
         ended = (res.timestamp_end if res and res.timestamp_end else time.time())
         duration_ms = max(0.0, (ended - started) * 1000.0)
@@ -603,7 +617,7 @@ class NetworkISPRBridge:
             for cert in getattr(flow.server_conn, "certificate_list", ()) or ():
                 try:
                     certificates.append({"subject": str(cert.subject), "issuer": str(cert.issuer),
-                                         "sha256": cert.fingerprint().hex(), "expires": cert.notafter.isoformat()})
+                                         "validFrom": cert.notbefore.isoformat(), "sha256": cert.fingerprint().hex(), "expires": cert.notafter.isoformat()})
                 except (ValueError, AttributeError, TypeError):
                     certificates = []
                     break
@@ -623,10 +637,10 @@ class NetworkISPRBridge:
             "request_headers": _headers(req.headers),
             "request_body_b64": _b64(req.raw_content or b""),
             "status_code": res.status_code if res else None,
-            "reason_phrase": res.reason if res else None,
+            "reason_phrase": res.reason if res else failure,
             "response_headers": _headers(res.headers) if res else [],
             "response_body_b64": _b64(res.raw_content or b"") if res else "",
-            "tls_state": "decrypted" if is_tls else "plaintext",
+            "tls_state": ("decrypted" if flow.client_conn and flow.client_conn.tls_established else "unverified") if is_tls else "plaintext",
             "tls_alpn": alpn,
             "tls_version": tls_ver,
             "certificates": certificates,

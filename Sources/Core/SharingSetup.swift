@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 import CoreWLAN
@@ -232,7 +233,12 @@ extension SharingSetup {
                 throw UplinkProbeError.interfaceChanged
             }
             try Task.checkCancellation()
-            try applyDHCP(config, commit: {
+            guard let serviceID = SCNetworkServiceGetServiceID(service) as String? else { throw DHCPRetryError.unavailable }
+            try guardedDHCP(config, service: serviceID, journal: USBChangeRecord.location, current: {
+                guard let current = SCNetworkProtocolGetConfiguration(ipv4) as? [String: Any] else { return nil }
+                guard let identifier = SCNetworkServiceGetServiceID(service) as String? else { return nil }
+                return (identifier, current)
+            }, commit: {
                 SCNetworkProtocolSetConfiguration(ipv4, $0 as CFDictionary) && SCPreferencesCommitChanges(prefs)
             }, apply: { SCPreferencesApplyChanges(prefs) })
             return
@@ -250,6 +256,90 @@ private enum DHCPRetryError: LocalizedError {
         case .unsupported: Localization.current.text("Select an enabled USB service with manual IPv4 or DHCP.")
         case .notDHCP: Localization.current.text("Check that the selected USB service has IPv4 enabled and uses DHCP. No settings were changed.")
         case .unavailable: Localization.current.text("macOS could not refresh USB networking. Check permissions or renew the lease in Network settings under TCP/IP.")
+        }
+    }
+}
+
+/// Only the initiating transaction may roll back, while it still owns the preferences lock.
+/// A previous process's file is evidence for manual review, never authority to write settings.
+struct USBChangeRecord: Codable, Equatable {
+    let id: UUID
+    let service: String
+    let before: Data
+    let digest: Data
+    let created: Date
+    var phase: String
+    var updated: Date
+
+    static var location: URL {
+        RuntimeStorage.root.appendingPathComponent("Recovery/usb-ipv4.json")
+    }
+
+    static func pending(at url: URL) throws -> Bool {
+        guard let record = try SecureJSONFileWriter.decodeExisting(Self.self, from: url) else { return false }
+        guard record.digest == Data(SHA256.hash(data: record.before)) else { throw DHCPRetryError.restoreFailed }
+        return !["applied", "restored"].contains(record.phase)
+    }
+
+    func save(to url: URL) throws {
+        try SecureJSONFileWriter.write(JSONEncoder().encode(self), to: url)
+        guard try SecureJSONFileWriter.decodeExisting(Self.self, from: url) == self else {
+            throw DHCPRetryError.restoreFailed
+        }
+    }
+
+    mutating func advance(_ state: String, at url: URL) throws {
+        guard try SecureJSONFileWriter.decodeExisting(Self.self, from: url) == self else {
+            throw DHCPRetryError.restoreFailed
+        }
+        phase = state
+        updated = Date()
+        try save(to: url)
+    }
+}
+
+extension SharingSetup {
+    public static var needsUSBRecoveryReview: Bool {
+        (try? USBChangeRecord.pending(at: USBChangeRecord.location)) ?? true
+    }
+
+    static func guardedDHCP(_ original: [String: Any], service: String, journal: URL,
+                            current: () -> (String, [String: Any])?,
+                            commit: ([String: Any]) -> Bool, apply: () -> Bool) throws {
+        guard !service.isEmpty, try !USBChangeRecord.pending(at: journal) else { throw DHCPRetryError.restoreFailed }
+        if usesDHCP(original) { return }
+        let data = try PropertyListSerialization.data(fromPropertyList: original, format: .binary, options: 0)
+        var record = USBChangeRecord(id: UUID(), service: service, before: data,
+            digest: Data(SHA256.hash(data: data)), created: Date(), phase: "prepared", updated: Date())
+        func matches(_ expected: [String: Any]) -> Bool {
+            guard let (name, config) = current() else { return false }
+            return name == service && NSDictionary(dictionary: config).isEqual(to: expected)
+        }
+        guard original["ConfigMethod"] as? String == "Manual", matches(original) else {
+            throw DHCPRetryError.unsupported
+        }
+        try record.save(to: journal)
+        var expected = original
+        var restoring = false
+        do {
+            try applyDHCP(original, commit: { next in
+                guard matches(expected) else { return false }
+                restoring = !usesDHCP(next)
+                do { try record.advance(restoring ? "restoring" : "applying", at: journal) }
+                catch { return false }
+                guard commit(next) else { return false }
+                expected = next
+                return true
+            }, apply: {
+                guard matches(expected), apply(), matches(expected) else { return false }
+                return true
+            })
+            try record.advance("applied", at: journal)
+        } catch {
+            let restored = restoring && matches(original) && (error as? DHCPRetryError) == .unavailable
+            try record.advance(restored ? "restored" : "review", at: journal)
+            guard restored else { throw DHCPRetryError.restoreFailed }
+            throw error
         }
     }
 }

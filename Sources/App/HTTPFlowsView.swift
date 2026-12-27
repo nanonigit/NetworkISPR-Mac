@@ -350,16 +350,33 @@ struct HTTPFlowsView: View {
                     .foregroundStyle(tlsColor(flow.tlsState))
             }
             let ja = model.localization.resolvedLanguage == .japanese
+            let missing = ja ? "未取得" : "Not collected"
+            Text(verbatim: ja ? "選択した保存フローの記録。現在の接続状態・証明書の信頼性は未確認です。" :
+                 "Selected saved flow only. Current connectivity and certificate trust are unverified.")
+                .isprFont(.caption).foregroundStyle(.secondary)
+            if let code = flow.statusCode {
+                Text(verbatim: "HTTP " + String(code))
+            } else {
+                let reason = switch flow.reasonPhrase {
+                case "timeout": ja ? "タイムアウト" : "Timeout"
+                case "disconnected": ja ? "接続切断" : "Disconnected"
+                case "request_failed": ja ? "リクエスト失敗" : "Request failed"
+                default: flow.reasonPhrase ?? missing
+                }
+                Text(verbatim: (ja ? "応答記録なし · " : "No recorded response · ") + reason)
+            }
             if case .unverified = flow.tlsState {
                 Text(verbatim: ja ? "TLSの復号は未確認です" : "TLS decryption unverified")
             }
-            if case .decrypted(_, _, let chain) = flow.tlsState {
+            if case .decrypted(_, let version, let chain) = flow.tlsState {
+                Text(verbatim: (ja ? "復号済み · TLSバージョン " : "Decrypted · TLS version ") + (version ?? missing))
                 DisclosureGroup(ja ? "上流サーバーが提示した証明書" : "Certificates presented by upstream") {
                     if let chain, !chain.isEmpty {
                         ForEach(Array(chain.enumerated()), id: \.offset) { index, cert in
                             VStack(alignment: .leading) {
                                 Text(verbatim: "#\(index + 1)  \(cert.subject)")
                                 Text(verbatim: (ja ? "発行者 " : "Issuer ") + cert.issuer)
+                                Text(verbatim: (ja ? "有効開始 " : "Valid from ") + (cert.validFrom ?? missing))
                                 Text(verbatim: (ja ? "有効期限 " : "Expires ") + cert.expires)
                                 Text(verbatim: "SHA-256 " + cert.sha256)
                             }.textSelection(.enabled)
@@ -370,12 +387,12 @@ struct HTTPFlowsView: View {
                 }
             }
             if case .failed(let reason) = flow.tlsState {
-                Text("復号制約: \(reason)")
+                Text(verbatim: (ja ? "TLS失敗 · " : "TLS failed · ") + reason)
                     .isprFont(.caption)
                     .foregroundStyle(.red)
             }
             if case .passthrough(let reason) = flow.tlsState {
-                Text("パススルー: \(reason)")
+                Text(verbatim: (ja ? "暗号化・未復号 · " : "Encrypted, not decrypted · ") + reason)
                     .isprFont(.caption)
                     .foregroundStyle(.orange)
             }
@@ -391,7 +408,7 @@ struct HTTPFlowsView: View {
             Divider()
             let corr = model.correlatedPackets(for: flow)
             VStack(alignment: .leading, spacing: 6) {
-                Text("関連PCAPパケット（5-tuple + UTC照合）").isprFont(.headline)
+                Text("関連PCAP候補（アドレス・ポート・時刻）").isprFont(.headline)
                 if corr.matchedPacketNumbers.isEmpty {
                     Text("一致するPCAPパケットはありません（Packets画面でPCAP読込または取得後に照合されます）。")
                         .isprFont(.caption).foregroundStyle(.secondary)

@@ -60,10 +60,21 @@ struct DashboardView: View {
                     start: custom ? request.start : nil, end: custom ? request.end : nil)
                 guard !Task.isCancelled, request == query else { return }
                 history = next
+                #if NETWORKISPR_VERIFICATION
+                if ProcessInfo.processInfo.environment["NETWORKISPR_DASH_TIMING"] == "1" {
+                    NSLog("Dashboard publish total %ld filtered %ld hit %d", next.total,
+                          next.snapshot.filteredFlowCount, next.reusedAggregate ? 1 : 0)
+                }
+                #endif
                 loadFailed = false
             } catch {
                 guard !Task.isCancelled else { return }
                 history = nil
+                #if NETWORKISPR_VERIFICATION
+                if ProcessInfo.processInfo.environment["NETWORKISPR_DASH_TIMING"] == "1" {
+                    NSLog("Dashboard query failed")
+                }
+                #endif
                 loadFailed = true
             }
             do { try await Task.sleep(for: .seconds(5)) } catch { return }

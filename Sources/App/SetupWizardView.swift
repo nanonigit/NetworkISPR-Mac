@@ -47,6 +47,11 @@ struct SetupWizardView: View {
                             .isprFont(.caption).foregroundStyle(.secondary)
                         Button("Open Network settings for USB IPv4") { model.openSystemSettings(usbSettings: true) }
                             .disabled(model.selectedUplink.isEmpty || model.isRefreshing || model.isRetryingDHCP)
+                        if SharingSetup.needsUSBRecoveryReview {
+                            Text(verbatim: model.localization.resolvedLanguage == .japanese
+                                ? "前回のUSB変更は未確認です。ネットワーク設定のTCP/IPと退避記録を照合してください。自動復元は行いません。"
+                                : "USB change unresolved. Compare TCP/IP settings with the recovery record. No automatic restore.")
+                        }
                         Button("Switch USB IPv4 to DHCP") {
                             pendingDHCP = candidates.first { $0.name == model.selectedUplink }
                         }
@@ -59,7 +64,9 @@ struct SetupWizardView: View {
                                 Task { await model.retryUSBDHCP(configuring: candidate) }
                             }
                         } message: { candidate in
-                            Text(candidate.name + " · " + model.localization.text("Record the manual IP, mask and router first. This replaces them and may disconnect USB."))
+                            Text(candidate.name + (model.localization.resolvedLanguage == .japanese
+                                ? " · 手動 → DHCP（IPv4・マスク・ルーター） · ポリシー許可とmacOS権限が必要 · "
+                                : " · Manual → DHCP (IPv4, mask, router) · Requires policy and macOS authorization · ") + model.localization.text("Record the manual IP, mask and router first. This replaces them and may disconnect USB."))
                         }
                         Button("Retry DHCP on selected USB interface") { Task { await model.retryUSBDHCP() } }
                             .disabled(model.selectedUplink.isEmpty || model.isRefreshing || model.isRetryingDHCP ||
