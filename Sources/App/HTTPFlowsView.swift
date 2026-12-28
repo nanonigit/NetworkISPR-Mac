@@ -374,11 +374,11 @@ struct HTTPFlowsView: View {
                     if let chain, !chain.isEmpty {
                         ForEach(Array(chain.enumerated()), id: \.offset) { index, cert in
                             VStack(alignment: .leading) {
-                                Text(verbatim: "#\(index + 1)  \(cert.subject)")
-                                Text(verbatim: (ja ? "発行者 " : "Issuer ") + cert.issuer)
+                                Text(verbatim: "#\(index + 1)  \((cert.subject.isEmpty ? missing : cert.subject))")
+                                Text(verbatim: (ja ? "発行者 " : "Issuer ") + (cert.issuer.isEmpty ? missing : cert.issuer))
                                 Text(verbatim: (ja ? "有効開始 " : "Valid from ") + (cert.validFrom ?? missing))
-                                Text(verbatim: (ja ? "有効期限 " : "Expires ") + cert.expires)
-                                Text(verbatim: "SHA-256 " + cert.sha256)
+                                Text(verbatim: (ja ? "有効期限 " : "Expires ") + (cert.expires.isEmpty ? missing : cert.expires))
+                                Text(verbatim: "SHA-256 " + (cert.sha256.isEmpty ? missing : cert.sha256))
                             }.textSelection(.enabled)
                         }
                     } else {

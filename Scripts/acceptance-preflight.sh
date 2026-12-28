@@ -2,6 +2,7 @@
 # Read only. Never launch an app, query Keychain, or contact a Mach service.
 set -eu
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+[[ $# == 2 || $# == 4 ]] || { echo 'Expected app, verification home and optionally both backup and pins' >&2; exit 64; }
 app=${1:?Specify an absolute verification bundle path}
 home=${2:?Specify an isolated verification home}
 [[ $app = /* && $home = /* && $home != "$HOME" && -d "$home" ]] || exit 64
@@ -10,11 +11,22 @@ field() { plutil -extract "$1" raw "$info" 2>/dev/null || echo unknown; }
 id=$(field CFBundleIdentifier)
 echo "bundle=$id version=$(field CFBundleShortVersionString) build=$(field CFBundleVersion)"
 [[ $id = com.nanonigit.NetworkISPRMac.Verification ]] || { echo 'Not a verification build'; exit 78; }
+mcp="$app/Contents/Helpers/NetworkISPRMCP.app"
+[[ -x "$app/Contents/MacOS/NetworkISPR" && -x "$mcp/Contents/MacOS/NetworkISPRMCP" &&
+   $(plutil -extract CFBundleIdentifier raw "$mcp/Contents/Info.plist") == "$id.MCP" ]] || exit 78
 codesign --verify --deep --strict "$app"
+codesign --verify --strict "$mcp"
+echo "mcp=$id.MCP"
 echo 'signature=verified build=verification'
 root="$home/Library/Application Support/NetworkISPR Verification"
 [[ -d "$root" && ! -L "$root" && $(cd "$root" && pwd -P) = "$root" ]] || exit 78
-if [[ -r "$root/flows.sqlite" && ! -L "$root/flows.sqlite" ]]; then
+for file in "$root"/flows.sqlite{,-wal,-shm} "$root/Recovery" "$root/Recovery/usb-ipv4.json"; do
+    [[ ! -L "$file" ]] || { echo 'Unexpected storage link'; exit 78; }
+done
+if [[ -e "$root/Recovery/usb-ipv4.json" ]]; then
+    echo 'usbRecord=present review-in-wizard'
+else echo 'usbRecord=not-observed'; fi
+if [[ -f "$root/flows.sqlite" && -r "$root/flows.sqlite" && ! -L "$root/flows.sqlite" ]]; then
     echo 'DB=file-readable SQL-open=unknown'
 else
     echo 'DB=unknown'

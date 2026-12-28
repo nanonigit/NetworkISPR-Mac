@@ -989,3 +989,9 @@ M2 16GB、検証ビルド、同じ合成10,001件、全期間、1秒設定、並
 成功した画面更新の有無でエラー件数の表示を決めていたため、全件失敗時に2件が未取得になった。修正後は失敗のみ2件、ログなし未取得、観測済み0件を区別。途中書込みの1.25 msは改行後に一度だけ読み、遅れて作成されたログとファイル差替え後の先頭行も取得。既存セッションの集計出力は一致。python3 -B Scripts/test_verification_metrics.py の合成2試験合格。通常版15件の前後SHA-256一致。8時間の実測は未開始。
 
 The collector now counts failed queries independently of successful publications and reads complete lines across late log creation and rotation. Two synthetic tests passed. The eight-hour run remains pending.
+
+### 統合工程追補（20cbdddから）
+
+- G06 実アドオンに合成3段を投入し、中間の発行者・開始日・指紋だけ欠落しても順序、期限、前後の指紋が保持された。従来の2段実画面を再利用し、今回の部分欠落の画面は未検証。
+- G15/G17 分離ビルド成功。XCTest 5件合格。変更記録書込み時の競合で設定書込み0回、変更IDと適用・復旧・要確認の監査一致、対象と復旧の保護、DHCP再試行承認の転用拒否、緊急停止監査と権限不変。模擬設定・テストポリシーであり実OS操作ではない。
+- 読取診断は検証app・MCPの識別子と署名、DBファイル読取、ジョブ読込を確認。WALリンクと退避引数不足を拒否。実XPC、退避原本、共有実効は未確認。通常版15件SHA-256一致。証拠検査では診断・分離群のみ充足、G06実端末、G15実pf、G17実Capture保留。

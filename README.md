@@ -213,3 +213,5 @@ For a staged personal backup, run `bash Scripts/check-personal-update.sh --verif
 ### USB recovery and saved TLS details
 
 If setup reports an unfinished USB IPv4 change, preserve the recovery record and compare the service and current settings before retrying. Never replay an old configuration over later changes. HTTP details show available certificate dates and connection failures. Packet matches are candidates. See the [combined acceptance plan](Docs/TEST_PLAN.md) for verification-only diagnostics and deferred device checks.
+
+Match USB IPv4 audit outcomes to the recovery record by transaction ID. Missing certificate fields no longer discard other collected details.

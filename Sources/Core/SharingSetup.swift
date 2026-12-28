@@ -141,10 +141,21 @@ extension SharingSetup {
     @MainActor
     public static func configureDHCP(on candidate: InterfaceObservation, policy: SecurityPolicyEngine,
                                      currentSelection: () -> String) async throws {
-        try await retryDHCP(on: candidate, policy: policy, currentSelection: currentSelection,
-                            discover: NetworkDiscovery.snapshot, configure: true) { name in
-            try requestRefresh(name, configuring: candidate)
+        guard !needsUSBRecoveryReview else { throw DHCPRetryError.restoreFailed }
+        var result: (UUID, USBRecoveryOutcome)?
+        let operation: Result<Void, Error>
+        do {
+            try await retryDHCP(on: candidate, policy: policy, currentSelection: currentSelection,
+                                discover: NetworkDiscovery.snapshot, configure: true) { name in
+                try requestRefresh(name, configuring: candidate) { result = ($0, $1) }
+            }
+            operation = .success(())
+        } catch { operation = .failure(error) }
+        if let (id, outcome) = result {
+            do { try await policy.recordUSBRecovery(id: id, outcome: outcome) }
+            catch { throw DHCPRetryError.auditFailed }
         }
+        try operation.get()
     }
 
     /// Requests a retry on the upstream DHCP client. No preferences are written.
@@ -201,7 +212,7 @@ extension SharingSetup {
         }
     }
 
-    private static func requestRefresh(_ name: String, configuring candidate: InterfaceObservation? = nil) throws {
+    private static func requestRefresh(_ name: String, configuring candidate: InterfaceObservation? = nil, outcome: (UUID, USBRecoveryOutcome) -> Void = { _, _ in }) throws {
         var auth: AuthorizationRef?
         guard AuthorizationCreate(nil, nil, [], &auth) == errAuthorizationSuccess, let auth else {
             throw DHCPRetryError.unavailable
@@ -240,7 +251,7 @@ extension SharingSetup {
                 return (identifier, current)
             }, commit: {
                 SCNetworkProtocolSetConfiguration(ipv4, $0 as CFDictionary) && SCPreferencesCommitChanges(prefs)
-            }, apply: { SCPreferencesApplyChanges(prefs) })
+            }, apply: { SCPreferencesApplyChanges(prefs) }, outcome: outcome)
             return
         }
         guard usesDHCP(config) else { throw DHCPRetryError.notDHCP }
@@ -248,10 +259,17 @@ extension SharingSetup {
     }
 }
 
+enum USBRecoveryOutcome: String {
+    case applied, restored, review
+}
+
 private enum DHCPRetryError: LocalizedError {
-    case notDHCP, unavailable, unsupported, restoreFailed
+    case notDHCP, unavailable, unsupported, restoreFailed, auditFailed
     var errorDescription: String? {
         switch self {
+        case .auditFailed: Localization.current.resolvedLanguage == .japanese
+            ? "USB変更結果の監査保存に失敗しました。再実行前にIPv4設定、復旧記録、監査保存先を確認してください。"
+            : "USB outcome audit failed. Check IPv4 settings, recovery record and audit storage before retrying."
         case .restoreFailed: Localization.current.text("Could not restore USB IPv4. Check TCP/IP in Network settings before retrying.")
         case .unsupported: Localization.current.text("Select an enabled USB service with manual IPv4 or DHCP.")
         case .notDHCP: Localization.current.text("Check that the selected USB service has IPv4 enabled and uses DHCP. No settings were changed.")
@@ -305,7 +323,8 @@ extension SharingSetup {
 
     static func guardedDHCP(_ original: [String: Any], service: String, journal: URL,
                             current: () -> (String, [String: Any])?,
-                            commit: ([String: Any]) -> Bool, apply: () -> Bool) throws {
+                            commit: ([String: Any]) -> Bool, apply: () -> Bool,
+                            outcome: (UUID, USBRecoveryOutcome) -> Void = { _, _ in }) throws {
         guard !service.isEmpty, try !USBChangeRecord.pending(at: journal) else { throw DHCPRetryError.restoreFailed }
         if usesDHCP(original) { return }
         let data = try PropertyListSerialization.data(fromPropertyList: original, format: .binary, options: 0)
@@ -318,6 +337,8 @@ extension SharingSetup {
         guard original["ConfigMethod"] as? String == "Manual", matches(original) else {
             throw DHCPRetryError.unsupported
         }
+        var status = USBRecoveryOutcome.review
+        defer { outcome(record.id, status) }
         try record.save(to: journal)
         var expected = original
         var restoring = false
@@ -327,7 +348,7 @@ extension SharingSetup {
                 restoring = !usesDHCP(next)
                 do { try record.advance(restoring ? "restoring" : "applying", at: journal) }
                 catch { return false }
-                guard commit(next) else { return false }
+                guard matches(expected), commit(next) else { return false }
                 expected = next
                 return true
             }, apply: {
@@ -335,9 +356,11 @@ extension SharingSetup {
                 return true
             })
             try record.advance("applied", at: journal)
+            status = .applied
         } catch {
             let restored = restoring && matches(original) && (error as? DHCPRetryError) == .unavailable
             try record.advance(restored ? "restored" : "review", at: journal)
+            if restored { status = .restored }
             guard restored else { throw DHCPRetryError.restoreFailed }
             throw error
         }

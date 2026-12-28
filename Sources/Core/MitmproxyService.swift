@@ -614,13 +614,19 @@ class NetworkISPRBridge:
             if flow.server_conn.alpn:
                 alpn = flow.server_conn.alpn.decode("utf-8", errors="replace")
             tls_ver = flow.server_conn.tls_version
-            for cert in getattr(flow.server_conn, "certificate_list", ()) or ():
+            def field(read):
                 try:
-                    certificates.append({"subject": str(cert.subject), "issuer": str(cert.issuer),
-                                         "validFrom": cert.notbefore.isoformat(), "sha256": cert.fingerprint().hex(), "expires": cert.notafter.isoformat()})
-                except (ValueError, AttributeError, TypeError):
-                    certificates = []
-                    break
+                    value = read()
+                    return str(value) if value is not None else ""
+                except (ValueError, AttributeError, TypeError, OverflowError):
+                    return ""
+
+            for cert in getattr(flow.server_conn, "certificate_list", ()) or ():
+                certificates.append({"subject": field(lambda: cert.subject),
+                                     "issuer": field(lambda: cert.issuer),
+                                     "validFrom": field(lambda: cert.notbefore.isoformat()) or None,
+                                     "sha256": field(lambda: cert.fingerprint().hex()),
+                                     "expires": field(lambda: cert.notafter.isoformat())})
         _emit({
             "type": "http_flow",
             "flow_id": flow.id,

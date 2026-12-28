@@ -1275,13 +1275,21 @@ public actor SecurityPolicyEngine {
 
     /// Record the observed stop result after cleanup. This is not a grant or a policy decision.
     public func recordEmergencyStop(unconfirmed: Bool) throws {
+        try recordRecoveryEvent(scope: unconfirmed ? "emergency-stop.unconfirmed" : "emergency-stop.requested")
+    }
+
+    func recordUSBRecovery(id: UUID, outcome: USBRecoveryOutcome) throws {
+        try recordRecoveryEvent(scope: "usb-ipv4.\(outcome.rawValue).\(id.uuidString)")
+    }
+
+    private func recordRecoveryEvent(scope: String) throws {
         try withLockedState {
             try ensureConfigurationWritable()
             guard state.auditLoggingEnabled else { return }
             var updated = state
             Self.appendAuditEvent(SecurityPolicyAuditEvent(
                 timestamp: Date(), kind: .operationEvaluated, operation: .automaticStopAndRecovery,
-                scope: unconfirmed ? "emergency-stop.unconfirmed" : "emergency-stop.requested",
+                scope: scope,
                 profile: state.activeProfile
             ), to: &updated)
             try persist(updated)

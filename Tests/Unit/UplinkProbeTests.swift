@@ -577,3 +577,49 @@ extension UplinkProbeTests {
             current: { ("fixture", original) }, commit: { _ in XCTFail(); return true }, apply: { false }))
     }
 }
+
+extension UplinkProbeTests {
+    func testUSBChangeDuringJournalWriteIsNotOverwritten() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("usb.json")
+        let original = ["ConfigMethod": "Manual"]
+        var writes = 0
+        XCTAssertThrowsError(try SharingSetup.guardedDHCP(original, service: "fixture", journal: file,
+            current: {
+                let record = try? SecureJSONFileWriter.decodeExisting(USBChangeRecord.self, from: file)
+                return ("fixture", record?.phase == "applying" ? ["ConfigMethod":"Manual", "Router":"192.0.2.3"] : original)
+            }, commit: { _ in writes += 1; return true }, apply: { true }))
+        XCTAssertEqual(writes, 0)
+        XCTAssertTrue(try USBChangeRecord.pending(at: file))
+    }
+}
+
+extension UplinkProbeTests {
+    func testUSBRecoveryAuditMatchesTransaction() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
+        for expected in [USBRecoveryOutcome.restored, .review, .applied] {
+            let file = dir.appendingPathComponent(expected.rawValue)
+            let original = ["ConfigMethod":"Manual"]
+            var config: [String:Any] = original
+            var outcomes: [(UUID, USBRecoveryOutcome)] = []
+            do {
+                try SharingSetup.guardedDHCP(original, service: "test-service", journal: file,
+                    current: { ("test-service", config) }, commit: { config = $0; return true },
+                    apply: { expected == .applied || (expected == .restored && config["ConfigMethod"] as? String == "Manual") },
+                    outcome: { outcomes.append(($0, $1)) })
+                XCTAssertEqual(expected, .applied)
+            } catch { XCTAssertNotEqual(expected, .applied) }
+            XCTAssertEqual(outcomes.count, 1)
+            let (id, result) = try XCTUnwrap(outcomes.first)
+            let record = try XCTUnwrap(SecureJSONFileWriter.decodeExisting(USBChangeRecord.self, from: file))
+            XCTAssertEqual(id, record.id)
+            XCTAssertEqual(result, expected)
+            try await policy.recordUSBRecovery(id: id, outcome: result)
+            let state = await policy.snapshot()
+            XCTAssertEqual(state.auditEvents.last?.scope, "usb-ipv4.\(expected.rawValue).\(id.uuidString)")
+        }
+    }
+}
