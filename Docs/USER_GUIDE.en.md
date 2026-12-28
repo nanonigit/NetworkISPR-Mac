@@ -6,7 +6,7 @@ Build the native macOS app locally for personal use without a paid developer acc
 
 ## Launch and language
 
-Open `build/Personal/NetworkISPR Mac.app` produced by `Scripts/build-app.sh --personal`. Use the packaged app so its language resources are present. Choose Follow system language, 日本語, or English from the globe menu or app Settings. Changes apply immediately and persist across launches without changing macOS language settings. Standard OS menus and external library diagnostics retain their own language.
+Open `build/Apps.noindex/Personal/NetworkISPR Mac.app` produced by `Scripts/build-app.sh --personal`. Use the packaged app so its language resources are present. Choose Follow system language, 日本語, or English from the globe menu or app Settings. Changes apply immediately and persist across launches without changing macOS language settings. Standard OS menus and external library diagnostics retain their own language.
 
 ## Check iPhone USB
 
@@ -40,7 +40,7 @@ Stop analysis or press ⌘. to finish capture and save. This build's capture pat
 **Evidence.** An M2 with 16 GB has prior records for installation, update and live XPC reads from the app and bundled MCP. A clean Mac installation from these instructions and a full uninstall remain unverified.
 
 1. Use macOS 14 or later on Apple silicon and Xcode with Swift 6 and its command-line tools. Live HTTP inspection requires mitmdump from mitmproxy. Local AI requires an available server and model. Viewing a PCAP requires neither.
-2. Run `bash Scripts/build-app.sh --personal-protected` at the repository root. Keep `build/PersonalProtected/NetworkISPR Mac.app` and its `pins.json` together. Leave ordinary and verification installations untouched. For an existing installation use the update procedure below.
+2. Run `bash Scripts/build-app.sh --personal-protected` at the repository root. Keep `build/Apps.noindex/PersonalProtected/NetworkISPR Mac.app` and its `pins.json` together. Leave ordinary and verification installations untouched. For an existing installation use the update procedure below.
 3. Have the administrator follow [helper installation and trust](HELPER_TRUST.md). Verify the app, MCP and helper signatures, identifiers and three CDHashes. Install the bundle under `/Library/Application Support/NetworkISPR-Protected/` and the matching regular file at `/private/var/db/com.nanonigit.NetworkISPRMac.pins.json` with mode 0644. Require root ownership and prevent user writes to the installation, pins and their parent directories.
 4. Run the installed bundle’s `Contents/MacOS/NetworkISPR` with `--helper-preflight` and then `--policy-preview`. Only for an unregistered first installation, review the preview and replace the placeholder in `--policy-register <SHA256> --confirm` with its digest. Follow macOS administrator authentication and allow only the matching background item if prompted. Registration does not import policies. Migration requires a separate backup and approval.
 5. Launch the installed app and check registration and signature in Security Settings. The service can be idle on demand. After registration use `bash Scripts/check-personal-update.sh --verify-live` at the repository root with the matching build available. This may wake the service. Check both app and MCP reads before calling the update successful.
@@ -70,7 +70,7 @@ Keep `~/Library/Application Support/NetworkISPR Mac` and ordinary preferences ou
 ### Staging and recovery rehearsal
 In Finder choose Show Package Contents. Both guides and the helper procedure are under `Contents/Resources/Guides`. The language menu lists Follow system language, 日本語 and English in order. Report language is independent.
 
-1. Build in an empty workspace and run `codesign --verify --deep --strict "build/PersonalProtected/NetworkISPR Mac.app"`. Service startup requires separate verification.
+1. Build in an empty workspace and run `codesign --verify --deep --strict "build/Apps.noindex/PersonalProtected/NetworkISPR Mac.app"`. Service startup requires separate verification.
 2. Before installation keep the app and its matching `pins.json` together in isolated storage with no active writers. Rehearse by copying the pair into another empty directory. Recheck the signature, all three pins and the guides. Stop if versions differ or the installed files could be modified by a non-administrator.
 3. For live recovery obtain separate approval and follow the [helper procedure](HELPER_TRUST.md). Never roll back the database, keys, audit history or protected policy with the binary. Resume only after checking real XPC replies from both the app and MCP.
 

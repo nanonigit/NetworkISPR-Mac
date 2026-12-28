@@ -2,6 +2,11 @@
 set -euo pipefail
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 master="$project_dir/Resources/Branding/NetworkISPR-Icon.png"
+expected=8fc537cce0d459598ce5a3675046099679743344abf09b90d4d8839b9fab1d09
+if [[ "$(shasum -a 256 "$master" | cut -d" " -f1)" != "$expected" ]]; then
+    echo "Unexpected NetworkISPR icon source. Check the approved PNG before packaging." >&2
+    exit 1
+fi
 destination="${1:-$project_dir/build/AppIcon.icns}"
 icon_work_dir="$(mktemp -d "${TMPDIR:-/tmp}/networkispr-icon.XXXXXX")"
 trap 'rm -rf "$icon_work_dir"' EXIT

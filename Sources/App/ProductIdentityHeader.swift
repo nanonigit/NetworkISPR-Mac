@@ -32,6 +32,11 @@ struct ProductIdentityHeader: View {
             .split { !$0.isLetter && !$0.isNumber }
         if metadata.contains(where: { $0.hasPrefix("rc") && $0.dropFirst(2).allSatisfy(\.isNumber) }) { return "RC" }
         if !Set(metadata.map(String.init)).isDisjoint(with: ["verification","verify","test","uat","qa","preview","staging","検証版"]) { return "TEST" }
+        // Personal builds use the local policy backend. Identify the installed app by location.
+        if id == "com.nanonigit.NetworkISPRMac",
+           bundle.bundleURL.standardizedFileURL.path == "/Applications/NetworkISPR Mac.app" {
+            return nil
+        }
         #if DEBUG
         return "DEV"
         #else

@@ -89,7 +89,7 @@ Xcodeを用意し、以下を実行します。
 
 ```sh
 bash Scripts/build-app.sh --personal
-open 'build/Personal/NetworkISPR Mac.app'
+open 'build/Apps.noindex/Personal/NetworkISPR Mac.app'
 swift test --enable-code-coverage
 ```
 

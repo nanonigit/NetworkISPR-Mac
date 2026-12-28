@@ -7,7 +7,7 @@ installed='/Library/Application Support/NetworkISPR-Protected/NetworkISPR Mac.ap
 pins=/private/var/db/com.nanonigit.NetworkISPRMac.pins.json
 live=false
 if [[ ${1:-} == --verify-live ]]; then live=true; shift; fi
-candidate=${1:-"$PWD/build/PersonalProtected"}
+candidate=${1:-"$PWD/build/Apps.noindex/PersonalProtected"}
 app_id=com.nanonigit.NetworkISPRMac
 plist=Contents/Library/LaunchDaemons/$app_id.Helper.plist
 fail() { echo "$1" >&2; exit 78; }

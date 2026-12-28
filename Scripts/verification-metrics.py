@@ -79,7 +79,7 @@ def observe(pid, path):
             raw = subprocess.check_output(["/bin/ps", "-p", str(pid), "-o", "%cpu=,rss=,lstart=,comm="],
                                           text=True, timeout=3)
             cpu, rss, process = raw.strip().split(maxsplit=2)
-            if not process.endswith("/build/Verification/NetworkISPR Verification.app/Contents/MacOS/NetworkISPR"):
+            if not process.endswith("/build/Apps.noindex/Verification/NetworkISPR Verification.app/Contents/MacOS/NetworkISPR"):
                 raise ValueError("Unexpected process")
             if identity is not None and identity != process:
                 raise ValueError("Process changed")

@@ -6,7 +6,7 @@
 
 ## 起動と表示言語
 
-`Scripts/build-app.sh --personal`で生成した`build/Personal/NetworkISPR Mac.app`を開きます。言語リソースを含む梱包版を使ってください。画面右上の地球儀メニュー、またはアプリの設定で「システム言語に従う / 日本語 / English」を選べます。変更はすぐに反映され、次回起動時も保持されます。macOS自身の言語は変えません。OS標準メニューや外部ライブラリの診断文は、それぞれの言語のままです。
+`Scripts/build-app.sh --personal`で生成した`build/Apps.noindex/Personal/NetworkISPR Mac.app`を開きます。言語リソースを含む梱包版を使ってください。画面右上の地球儀メニュー、またはアプリの設定で「システム言語に従う / 日本語 / English」を選べます。変更はすぐに反映され、次回起動時も保持されます。macOS自身の言語は変えません。OS標準メニューや外部ライブラリの診断文は、それぞれの言語のままです。
 
 ## iPhone USBの確認
 
@@ -40,7 +40,7 @@ Dashboardで取得回線を明示的に選び、対象機器の管理・検証�
 **確認範囲**　M2・16GBでの個人保護版の設置、更新、アプリと同梱MCPのXPC読取には既存の実機記録があります。以下の一連の手順を別の初期状態のMacで再現する試験と、完全なアンインストールは未実施です。
 
 1. Apple SiliconのmacOS 14以降、Swift 6対応のXcodeとコマンドラインツールを用意します。HTTPライブ解析にはmitmproxyのmitmdump、ローカルAIには利用するサーバーと既存モデルが必要です。PCAP閲覧にプロキシは不要です。
-2. リポジトリ直下で `bash Scripts/build-app.sh --personal-protected` を実行します。出力は `build/PersonalProtected/NetworkISPR Mac.app` と `pins.json`。通常版や検証版に上書きしません。既存の保護版があれば初回登録を行わず、下の更新手順を使います。
+2. リポジトリ直下で `bash Scripts/build-app.sh --personal-protected` を実行します。出力は `build/Apps.noindex/PersonalProtected/NetworkISPR Mac.app` と `pins.json`。通常版や検証版に上書きしません。既存の保護版があれば初回登録を行わず、下の更新手順を使います。
 3. 管理者が[設置と署名の手順](HELPER_TRUST.md)に従い、アプリ、同梱MCP、ヘルパーの署名と3件のCDHashを照合します。アプリを `/Library/Application Support/NetworkISPR-Protected/`、対応する固定値を `/private/var/db/com.nanonigit.NetworkISPRMac.pins.json` に配置します。root所有で利用者の書込を不可とし、固定値は通常ファイルで0644。親ディレクトリも確認します。
 4. 設置済みアプリ内 `Contents/MacOS/NetworkISPR` に `--helper-preflight`、次に `--policy-preview` を渡します。初回・未登録時だけ、内容確認後に `--policy-register <SHA256> --confirm` のプレースホルダーをプレビューの値に置換して実行します。macOSの管理者認証に従い、必要ならシステム設定のログイン項目で該当アプリだけを許可します。登録と設定移行は別操作です。移行には承認・バックアップが必要です。
 5. 設置済みアプリを開き、セキュリティ設定で登録と署名を確認。静止中はオンデマンド待機の場合があります。リポジトリで `bash Scripts/check-personal-update.sh --verify-live` を実行し、アプリとMCPの実読取を確認します。確認はサービスを起動し得ます。起動回数やトグルだけで合格にしません。
@@ -70,7 +70,7 @@ Dashboardで取得回線を明示的に選び、対象機器の管理・検証�
 ### 配置前の確認と復旧の予行
 Finderでアプリの「パッケージの内容を表示」を選択すると、`Contents/Resources/Guides` に日英ガイドとヘルパー手順があります。言語メニューは「システム言語に従う」「日本語」「English」の順です。レポートの出力言語は別に選べます。
 
-1. 初回は空の作業先でビルドし、`codesign --verify --deep --strict "build/PersonalProtected/NetworkISPR Mac.app"` を実行します。署名検証だけでは常駐開始を確認できません。
+1. 初回は空の作業先でビルドし、`codesign --verify --deep --strict "build/Apps.noindex/PersonalProtected/NetworkISPR Mac.app"` を実行します。署名検証だけでは常駐開始を確認できません。
 2. 設置前に、書き込みのない隔離先でアプリと対応する `pins.json` を組にして退避します。復旧の予行では別の空フォルダにこの組をコピーし、再度署名、固定値3件、ガイドを照合します。異なる版の組合せや管理者以外が変更可能なファイルを設置しないでください。
 3. 実機での復旧は[ヘルパー手順](HELPER_TRUST.md)に従い別途承認を得ます。既存DB・鍵・監査履歴・保護ポリシーを旧版で上書きしません。復旧後はアプリとMCP双方から実際のXPC応答を確認するまで利用再開を保留します。
 

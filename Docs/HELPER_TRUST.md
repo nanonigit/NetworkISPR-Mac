@@ -26,11 +26,11 @@
 
 ## 現在の実行結果
 
-`build/NetworkISPR Mac.app/Contents/MacOS/NetworkISPR --helper-preflight`は現行ad hocビルドを終了78で拒否する。終了0になっても相互署名の前提だけであり、ヘルパー導入・公証・キャプチャ権限の成功とは扱わない。コマンドは読み取り専用で、listenerの起動やSMAppService登録を行わない。
+`build/Apps.noindex/NetworkISPR Mac.app/Contents/MacOS/NetworkISPR --helper-preflight`は現行ad hocビルドを終了78で拒否する。終了0になっても相互署名の前提だけであり、ヘルパー導入・公証・キャプチャ権限の成功とは扱わない。コマンドは読み取り専用で、listenerの起動やSMAppService登録を行わない。
 
 ## 個人保護版の設置と制約 / Personal protected build
 
-`bash Scripts/build-app.sh --personal-protected` creates a separate bundle and pins.json in build/PersonalProtected. Verify the bundle and all three role identifiers and CDHashes before installing as administrator. Keep the installation and pins root-owned and read-only to users. Recheck hashes after every rebuild. Never substitute new pins automatically.
+`bash Scripts/build-app.sh --personal-protected` creates a separate bundle and pins.json in build/Apps.noindex/PersonalProtected. Verify the bundle and all three role identifiers and CDHashes before installing as administrator. Keep the installation and pins root-owned and read-only to users. Recheck hashes after every rebuild. Never substitute new pins automatically.
 
 通常個人版はローカルJSONを使用する。個人保護版はTeam ID版と同じXPC・認可処理を使い、固定識別子と管理者が確認したアプリ・MCP・ヘルパー別のCDHashを照合する。署名照合失敗時の切替はない。管理者がアプリを /Library/Application Support/NetworkISPR-Protected 配下、pins.json を /private/var/db/com.nanonigit.NetworkISPRMac.pins.json（root所有、0644、通常ファイル）に設置し、親を含め利用者の書込不可を確認する。
 
@@ -38,7 +38,7 @@
 
 ### 個人保護版の更新前確認
 
-設置済み環境ではビルド後、ファイルを変更する前に `bash Scripts/check-personal-update.sh` を実行する。候補の既定値は build/PersonalProtected。別の候補は絶対パスでディレクトリを渡す。現在と候補のアプリ、MCP、ヘルパーの署名・識別子・個別のピンを照合し、サービス定義を比較する。チェックは候補の実行、登録、置換を行わない。
+設置済み環境ではビルド後、ファイルを変更する前に `bash Scripts/check-personal-update.sh` を実行する。候補の既定値は build/Apps.noindex/PersonalProtected。別の候補は絶対パスでディレクトリを渡す。現在と候補のアプリ、MCP、ヘルパーの署名・識別子・個別のピンを照合し、サービス定義を比較する。チェックは候補の実行、登録、置換を行わない。
 
 署名が変わる場合は終了78。現在の登録を残したまま入れ替えず、対象サービスの登録切替とmacOS承認を含む更新手順を準備する。終了0は同一構成を示すだけで、OSの許可とサービスの稼働は別途、設置版MCPの設定照会で確認する。
 
@@ -78,3 +78,10 @@ macOS SDK の SMAppService.h は実行ファイルやplistの変更時に再登�
 一時コピーの Sources/MCP/main.swift を Tests/Acceptance/G27HelperProbe.swift に差し替え、G25と同じフラグでDebugビルド。取得用XPCはアプリ署名だけを受け付けるため、Resources/Info.plist と実行名 NetworkISPR の専用バンドルで署名する。通常版・設置版には同梱しない。
 
 承認後、G26と同じ退避・復旧手順でアプリの署名指定だけを一時変更。nobodyの空領域にSecure合成設定を用意し、selectNetworkInterface、trafficAnalysis、usePrivilegedHelper はAllow。packetCapture だけ deny / allow と切り替えて同名の引数で各1回実行する。試験用の存在しない回線名で、拒否時は permissionRequired、対照時は invalidInterface が必要。通信障害は不合格。実キャプチャ成功や共有動作の証拠には使わない。
+
+## 開発用アプリの管理 / Development bundles
+
+- 正式版は `/Applications/NetworkISPR Mac.app` のみ。保護版のサービス用パスと署名指定は変更しない。
+- ビルドは `build/Apps.noindex/` の種別別固定パスへ出力する。試験は必ず `--verification` を指定し、起動前に識別子・保存先・鍵の分離を確認する。検索除外だけではデータは分離されない。
+- 試験後は対象の終了を確認し、作業用コピーだけを個別に登録解除する。復旧用は ditto の ZIP 形式で保管し、別の検索対象外領域で展開して内容と署名を照合する。起動中のコピーや復旧元は削除しない。
+- Keep only the standard release in /Applications. Leave the protected service path and signature pins intact. Use the fixed per-variant directories under build/Apps.noindex. For tests use --verification and check identity, storage and key isolation before launch. After exit unregister only disposable copies. Archive backups as ZIP with ditto and verify restored contents and signatures in a separate excluded directory. Preserve live bundles and recovery sources.
