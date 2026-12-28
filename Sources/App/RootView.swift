@@ -2,10 +2,11 @@ import SwiftUI
 import NetworkISPRCore
 
 struct RootView: View {
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @Bindable var model: AppModel
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             List(model.visibleDestinations, selection: $model.destination) { item in
                 Label(LocalizedStringKey(item.rawValue), systemImage: item.symbol)
                     .isprFont(.body)
@@ -16,7 +17,7 @@ struct RootView: View {
             .listStyle(.sidebar)
             .navigationTitle("NetworkISPR Mac")
             .safeAreaInset(edge: .top, spacing: 0) {
-                Color.clear.frame(height: 6)
+                ProductIdentityHeader(product: .ispr, japanese: model.localization.resolvedLanguage == .japanese).frame(maxWidth: .infinity, alignment: .leading)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -52,6 +53,7 @@ struct RootView: View {
             }
             .navigationTitle(model.localization.text((model.destination ?? .dashboard).rawValue))
             .toolbar {
+                if columnVisibility == .detailOnly { ToolbarItem(placement: .navigation) { ProductIdentityHeader(product: .ispr, japanese: model.localization.resolvedLanguage == .japanese, compact: true) } }
                 ToolbarItemGroup {
                     Picker("表示モード", selection: $model.uiMode) {
                         Text(LocalizedStringKey("Simple")).tag(UIComplexityMode.simple)
