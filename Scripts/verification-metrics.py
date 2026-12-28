@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import statistics
 import subprocess
 import time
@@ -28,6 +29,7 @@ def summary(path):
     for session in sessions:
         samples = [row for row in rows if row["session"] == session]
         rss = [row["rssMiB"] for row in samples]
+        errors = [r["queryErrors"] for r in samples if r["queryErrors"] is not None]
         pubs = [p for row in samples for p in row["publications"]]
         print(json.dumps(dict(session=session, samples=len(samples),
               duration=samples[-1]["elapsed"], cpu=stats([r["cpu"] for r in samples]),
@@ -35,7 +37,29 @@ def summary(path):
               dbMs=stats([v for r in samples for v in r["dbMs"]]),
               cacheHits=sum(p[2] for p in pubs) if pubs else None,
               queries=len(pubs), netRows=pubs[-1][0]-pubs[0][0] if pubs else None,
-              errors=sum(r["queryErrors"] or 0 for r in samples) if pubs else None)))
+              errors=sum(errors) if errors else None)))
+
+
+def read_lines(log, cursor):
+    """Skip pre-session history, retain incomplete lines and notice rotated logs."""
+    try:
+        fd = os.open(log, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return (None, 0), None
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > LIMIT:
+            raise ValueError("Expected a bounded regular timing log")
+        key = (info.st_dev, info.st_ino)
+        if cursor is None:
+            return (key, info.st_size), b""
+        previous, offset = cursor
+        if previous != key or offset > info.st_size:
+            offset = 0
+        source.seek(offset)
+        block = source.read(info.st_size - offset)
+        end = block.rfind(b"\n") + 1
+        return (key, offset + end), block[:end]
 
 
 def observe(pid, path):
@@ -44,7 +68,7 @@ def observe(pid, path):
     os.umask(0o077)
     start = time.monotonic()
     session = time.time_ns()
-    offset = None
+    cursor = None
     identity = None
     fd = os.open(path, os.O_APPEND | os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "ab") as out:
@@ -65,16 +89,8 @@ def observe(pid, path):
                           dbMs=[], queryErrors=None, publications=[])
             # Only consume numeric verification telemetry, never retain application logs.
             log = path.parent / "dashboard-timing.log"
-            if log.is_file() and not log.is_symlink():
-                size = log.stat().st_size
-                if size > LIMIT:
-                    raise ValueError("Timing log limit reached")
-                if offset is None:
-                    offset = size
-                with log.open("rb") as source:
-                    source.seek(offset if offset <= size else 0)
-                    block = source.read(LIMIT)
-                    offset = source.tell()
+            cursor, block = read_lines(log, cursor)
+            if block is not None:
                 record["dbMs"] = [float(v) for v in re.findall(rb"Dashboard query ms ([0-9]+[.][0-9]+)", block)]
                 record["publications"] = [list(map(int, row)) for row in re.findall(
                     rb"Dashboard publish total (\d+) filtered (\d+) hit ([01])", block)]

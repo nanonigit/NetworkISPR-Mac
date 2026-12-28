@@ -983,3 +983,9 @@ M2 16GB、検証ビルド、同じ合成10,001件、全期間、1秒設定、並
 - XCTestの実行6件、失敗0。隔離ループバックHTTP/HTTPS/WebSocket、模擬応答停止時の後処理、USB復旧・中断の2件、関連付け旧試験と置換後の保存再読込。最終版のSQLite再開とPCAPでは4件中順逆の#1・#3のみ候補。既知端点の矛盾を除外。USBは合成設定で保存失敗、破損、対象違い、外部変更、復旧失敗、重複要求、中断後の変更抑止を確認。実OS変更なし。
 - 事前診断は検証署名有効、DBファイル読取可、空き68021576 KiB、sqlite3・mitmdump・node・opensslあり。ジョブ読込済み、観測時非稼働。XPC、登録承認、SQL接続、共有、DHCP、NAT、DNSは診断では未確認。USB有効候補なし。
 - G16は合成2標本のCPU平均10、P95 15、RSS差+2 MiB、キャッシュ命中1、エラー1と別セッション分離を照合。実測値ではない。今回の証拠検査は4群中分離のみ全条件充足。透過端末、実pf復旧、8時間は未検証。
+
+### G16 測定準備の追加確認
+
+成功した画面更新の有無でエラー件数の表示を決めていたため、全件失敗時に2件が未取得になった。修正後は失敗のみ2件、ログなし未取得、観測済み0件を区別。途中書込みの1.25 msは改行後に一度だけ読み、遅れて作成されたログとファイル差替え後の先頭行も取得。既存セッションの集計出力は一致。python3 -B Scripts/test_verification_metrics.py の合成2試験合格。通常版15件の前後SHA-256一致。8時間の実測は未開始。
+
+The collector now counts failed queries independently of successful publications and reads complete lines across late log creation and rotation. Two synthetic tests passed. The eight-hour run remains pending.
