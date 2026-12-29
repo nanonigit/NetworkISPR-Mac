@@ -223,3 +223,5 @@ USB IPv4変更の監査は変更IDで復旧記録と照合できます。証明�
 [UAT-A開発者実機記録](Docs/UAT_A.md) — 56/70合格。通常版設定の分離は未解決。
 
 [UAT-A.1](Docs/UAT_A1/ledger.json) 累計62/70。検証起動には専用homeとScripts/run-verification.shを使用。過去の設定変更原因は未確定。
+
+[UAT-A.2](Docs/UAT_A.md) 開発者確認64/70。専用Keychainと分離環境の競合防止が合格。残り6件。

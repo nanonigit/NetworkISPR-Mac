@@ -1,0 +1,173 @@
+[
+  {
+    "requirement": "G13",
+    "expected": "認証キャンセル時の変更防止",
+    "method": "macOS GUI",
+    "previous": "NOT TESTED",
+    "status": "NOT TESTED",
+    "reason": "本人取消しとAPI・不変性の照合待ち",
+    "file": "A02-13.json",
+    "sha256": "f4bb444070a6408feb5eb2f4447ef1b09e9f196b6751ef764022f211c6c37490",
+    "id": "A02-13",
+    "source_commit": "93c567f58cdc1872d77d849e1824c493e4b701b8",
+    "binary_sha256": "6cbda936ca2f53dd98fa8529c315079893fe6603633320816ca929ca9161a40e",
+    "artifact_time": "2026-12-30T03:50:11.517197+07:00",
+    "observations": []
+  },
+  {
+    "requirement": "G13",
+    "expected": "秘密情報の平文保存防止",
+    "method": "実Keychain・合成値・別プロセス",
+    "previous": "BLOCKED",
+    "status": "PASS",
+    "reason": "",
+    "file": "A02-14.json",
+    "sha256": "695d53753b98dbb6832ff9e112caa38fa90d5abba2074ba64c15ea371780e6ef",
+    "id": "A02-14",
+    "source_commit": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "binary_sha256": "7e86fb975e946b995dfceeb92c531c1e49ee398418e5d333f18afa420a2bad35",
+    "artifact_time": "2026-12-30T03:53:16.599702+07:00",
+    "observations": [
+      "separate process read matches 1 978abf03052e33568f20daa7c46f6b9c0e215e581e2054d87802cd50ccf61d49 978abf03052e33568f20daa7c46f6b9c0e215e581e2054d87802cd50ccf61d49",
+      "['.external', '.json', '.lock', '.sqlite', '.sqlite-shm', '.sqlite-wal']",
+      "zip members plus log and preferences 16 hits 0",
+      "separate process read matches 2 2e935e4c5a9c47dfcffb08b091b90bd2758aab9d5cfc79d632564af8439a5b66 2e935e4c5a9c47dfcffb08b091b90bd2758aab9d5cfc79d632564af8439a5b66",
+      "['.external', '.json', '.lock', '.sqlite', '.sqlite-shm', '.sqlite-wal']",
+      "zip members plus log and preferences 16 hits 0",
+      "cleanup -25300"
+    ]
+  },
+  {
+    "requirement": "G17",
+    "expected": "停止結果の監査記録",
+    "method": "単体監査・模擬応答停止",
+    "previous": "NOT TESTED",
+    "status": "NOT TESTED",
+    "reason": "実Proxy停止と全結果の監査突合待ち",
+    "file": "A04-10.json",
+    "sha256": "f45ae7c5c7386717d228f77476c1057860578c4a27b77b1510fe10299e179ef6",
+    "id": "A04-10",
+    "source_commit": "93c567f58cdc1872d77d849e1824c493e4b701b8",
+    "binary_sha256": "f518fe0fa314a3125588b082ef4123219cf6aa5c3ff7011f08e83c8567f71013",
+    "artifact_time": "2026-12-30T03:46:06.346895+07:00",
+    "observations": [
+      "A04-10 persisted phases 3 restricted target names",
+      "A04-10 simulated timeout unconfirmed running false"
+    ],
+    "timeout_binary": "d4511bf4d5a2fc007e7cdcf6bde018d362927f3aa8270266bbd20d0c9589ebee",
+    "timeout_source": "2c7f84da76c467f9427cb1da53370dcc1b31444d"
+  },
+  {
+    "requirement": "G17",
+    "expected": "AI生成との同時停止",
+    "method": "実mitmdump + Ollama・テスト認可",
+    "previous": "BLOCKED",
+    "status": "BLOCKED",
+    "reason": "GUI一括停止・保存内容・監査照合待ち",
+    "file": "A04-13.json",
+    "sha256": "c8bcc2b378c224c461247cd0a3cf03e8e4bdaf6c785ec1959f9d0b0475a9ee65",
+    "id": "A04-13",
+    "source_commit": "93c567f58cdc1872d77d849e1824c493e4b701b8",
+    "binary_sha256": "f518fe0fa314a3125588b082ef4123219cf6aa5c3ff7011f08e83c8567f71013",
+    "artifact_time": "2026-12-30T03:47:42.428103+07:00",
+    "observations": [
+      "A2 live cycle 1 pid 61206 listener true stream true",
+      "A2 end succeeded exited true released true cancelled true",
+      "A2 live cycle 2 pid 61338 listener true stream true",
+      "A2 end succeeded exited true released true cancelled true"
+    ]
+  },
+  {
+    "requirement": "G17",
+    "expected": "停止失敗時の適切な表示",
+    "method": "模擬子プロセス",
+    "previous": "BLOCKED",
+    "status": "BLOCKED",
+    "reason": "実画面の日英・部分失敗・再試行待ち",
+    "file": "A04-14.json",
+    "sha256": "d834b84b7816a9c6bfaad332ca828b9ad85c7f065bff63e6e296a3ae89199328",
+    "id": "A04-14",
+    "source_commit": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "binary_sha256": "d4511bf4d5a2fc007e7cdcf6bde018d362927f3aa8270266bbd20d0c9589ebee",
+    "artifact_time": "2026-12-30T03:55:23.202353+07:00",
+    "observations": [
+      "A04-10 simulated timeout unconfirmed running false"
+    ]
+  },
+  {
+    "requirement": "G17",
+    "expected": "他アプリ・既存ネットワークへの影響なし",
+    "method": "実ローカル結合試験前後",
+    "previous": "NOT TESTED",
+    "status": "NOT TESTED",
+    "reason": "経路差分の帰属・GUI停止前後の照合待ち",
+    "file": "A04-15.json",
+    "sha256": "93238a140b3bef90200be1bf4a92e68f1d30488e65a35d62f520e9d5bf2e9cc4",
+    "id": "A04-15",
+    "source_commit": "93c567f58cdc1872d77d849e1824c493e4b701b8",
+    "binary_sha256": "f518fe0fa314a3125588b082ef4123219cf6aa5c3ff7011f08e83c8567f71013",
+    "artifact_time": "2026-12-30T03:47:48.301471+07:00",
+    "observations": {
+      "vpn": true,
+      "dns": true,
+      "services": true,
+      "interfaces": true,
+      "sharing": true,
+      "missingListeners": 0,
+      "routes": [
+        19,
+        15,
+        0
+      ],
+      "routes6": [
+        2,
+        3,
+        0
+      ]
+    }
+  },
+  {
+    "requirement": "G15",
+    "expected": "外部変更の上書き防止",
+    "method": "合成設定・別プロセス・実監査・検証GUI",
+    "previous": "BLOCKED",
+    "status": "PASS",
+    "reason": "",
+    "file": "A05-11.json",
+    "sha256": "3eda53f19f8d3a1949c174fe73272b1258969d84dea251302925ad42b55dc621",
+    "id": "A05-11",
+    "source_commit": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "binary_sha256": "2c26667d82c8e53640a602bcb38e0af9fc9f82d46a487b0b3b544507efdc6d24",
+    "artifact_time": "2026-12-30T03:54:18.808716+07:00",
+    "observations": [
+      "applying 0 review External [\"usb-ipv4.conflict.8C6D7E2B-628D-4E6E-A9F3-0EE997F4E8A7\"]",
+      "restoring 1 review External [\"usb-ipv4.recoveryRequested.00C93D37-E2F5-41FB-82CD-F53A03A034A6\", \"usb-ipv4.conflict.00C93D37-E2F5-41FB-82CD-F53A03A034A6\"]",
+      "9BD875D8-3B54-4481-BA2A-AD773861B8EE recoveryRequested",
+      "9BD875D8-3B54-4481-BA2A-AD773861B8EE conflict",
+      "writes 1 pending true",
+      "AXStaticText 290 663 668 18 USB change unresolved. Compare TCP/IP settings with the recovery record. No auto"
+    ],
+    "gui": "6cbda936ca2f53dd98fa8529c315079893fe6603633320816ca929ca9161a40e",
+    "screenshot": "b9afaf90c6e0b3746c848feaf571d4fba80a4f384bad41eb71e99f9249bed61a",
+    "fixture": "607cd1bb75ffa5704a567cf8ce5f227462b69cb2258fd59b4fb276da22665941"
+  },
+  {
+    "requirement": "G15",
+    "expected": "復旧結果の監査記録",
+    "method": "製品Core・模擬設定",
+    "previous": "NOT TESTED",
+    "status": "NOT TESTED",
+    "reason": "製品経路の要求ID・未完了・再実行の監査突合待ち",
+    "file": "A05-13.json",
+    "sha256": "72cacee76a170407a37899b38f90d643e39f776c3b8d7171539d287f5a5bae45",
+    "id": "A05-13",
+    "source_commit": "93c567f58cdc1872d77d849e1824c493e4b701b8",
+    "binary_sha256": "f518fe0fa314a3125588b082ef4123219cf6aa5c3ff7011f08e83c8567f71013",
+    "artifact_time": "2026-12-30T03:46:06.346895+07:00",
+    "observations": [
+      "A05-13 restored events [\"recoveryRequested\", \"recoveryStarted\", \"restored\"]",
+      "A05-13 review events [\"recoveryRequested\", \"recoveryStarted\", \"recoveryFailed\"]",
+      "A05-13 applied events [\"applied\"]"
+    ]
+  }
+]

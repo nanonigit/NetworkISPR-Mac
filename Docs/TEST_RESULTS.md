@@ -1019,3 +1019,6 @@ Developer GUI and synthetic regression evidence only. The installed protected ap
 - UIPreferences・Localizationはstandard、DashboardViewはAppStorage。明示的な共有suite・SceneStorage・CFPreferences直接呼出しは対象ソースで見つからず。通常版の設定16キーには表示モード、配置、言語、ファイル選択、NSWindow・NSSplitViewの状態が含まれる。ポリシーは別JSON。正式版のIDが同じままHOMEだけ変えても設定ドメイン隔離を保証できない。前回終了時付近の更新と整合するがcfprefsdの書込元・差分キーは未確定。11:15のスナップショット候補は未マウントで比較不可。過去の一致は証明しない。
 - testLiveMCPStdioSessionAndPolicy は署名・保存先検証済みMCPを子プロセスとして起動。実時間2秒の承認とスコープ異なる引数、再利用拒否を検査。管理者部分は試験用。testGroupedRequirementsDoNotConsumeSingleUseApprovalUntilAllAreAllowed で複数条件を確認。
 - testEmergencyStopResultsAreAuditedWithoutGrantingAccess は合成の部分停止を保存・再読込。testExternalWriterPreventsRollback は外部プロセスのマーカーを模擬設定へ反映。testUSBRecoveryAuditMatchesTransaction は復旧要求と結果を同一IDで検査。実ネットワーク変更の証明には使わない。
+
+### UAT-A.2 / 2026-12-30
+[実測・未達理由](UAT_A.md#uat-a2--2026-12-30)。分離試験5件、ローカル同時停止1件（2周）、重複停止1件成功。模擬子プロセスが通常終了した先行3試行は条件不成立。TERM無視の準備完了をファイルで同期後、timeout / unconfirmed / running false。実GUI障害とは別。検証版・個人保護版の署名検証成功、ローカライズ253キー欠落・混在0。不変性確認は開始、主要試験後、再起動、終了、30秒後、終了時の通常版15 SHAと設定16キー一致。過去の差分原因は未確定。

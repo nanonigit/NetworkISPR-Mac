@@ -1,0 +1,15 @@
+{
+  "id": "A02-14",
+  "source_commit": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+  "binary_sha256": "7e86fb975e946b995dfceeb92c531c1e49ee398418e5d333f18afa420a2bad35",
+  "artifact_time": "2026-12-30T03:53:16.599702+07:00",
+  "observations": [
+    "separate process read matches 1 978abf03052e33568f20daa7c46f6b9c0e215e581e2054d87802cd50ccf61d49 978abf03052e33568f20daa7c46f6b9c0e215e581e2054d87802cd50ccf61d49",
+    "['.external', '.json', '.lock', '.sqlite', '.sqlite-shm', '.sqlite-wal']",
+    "zip members plus log and preferences 16 hits 0",
+    "separate process read matches 2 2e935e4c5a9c47dfcffb08b091b90bd2758aab9d5cfc79d632564af8439a5b66 2e935e4c5a9c47dfcffb08b091b90bd2758aab9d5cfc79d632564af8439a5b66",
+    "['.external', '.json', '.lock', '.sqlite', '.sqlite-shm', '.sqlite-wal']",
+    "zip members plus log and preferences 16 hits 0",
+    "cleanup -25300"
+  ]
+}

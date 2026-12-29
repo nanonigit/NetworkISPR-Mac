@@ -1,0 +1,159 @@
+[
+  {
+    "id": "A02-13",
+    "check": "A02-13.result",
+    "status": "UNTESTED",
+    "build": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "expected": "Full product evidence required",
+    "actual": [],
+    "file": "A02-13.json",
+    "sha256": "f4bb444070a6408feb5eb2f4447ef1b09e9f196b6751ef764022f211c6c37490"
+  },
+  {
+    "id": "A02-14",
+    "check": "A02-14.result",
+    "status": "PASS",
+    "build": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "expected": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "actual": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "file": "A02-14.json",
+    "sha256": "695d53753b98dbb6832ff9e112caa38fa90d5abba2074ba64c15ea371780e6ef"
+  },
+  {
+    "id": "A04-10",
+    "check": "A04-10.result",
+    "status": "UNTESTED",
+    "build": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "expected": "Full product evidence required",
+    "actual": [
+      "A04-10 persisted phases 3 restricted target names",
+      "A04-10 simulated timeout unconfirmed running false"
+    ],
+    "file": "A04-10.json",
+    "sha256": "f45ae7c5c7386717d228f77476c1057860578c4a27b77b1510fe10299e179ef6"
+  },
+  {
+    "id": "A04-13",
+    "check": "A04-13.result",
+    "status": "BLOCKED",
+    "build": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "expected": "Full product evidence required",
+    "actual": [
+      "A2 live cycle 1 pid 61206 listener true stream true",
+      "A2 end succeeded exited true released true cancelled true",
+      "A2 live cycle 2 pid 61338 listener true stream true",
+      "A2 end succeeded exited true released true cancelled true"
+    ],
+    "file": "A04-13.json",
+    "sha256": "c8bcc2b378c224c461247cd0a3cf03e8e4bdaf6c785ec1959f9d0b0475a9ee65"
+  },
+  {
+    "id": "A04-14",
+    "check": "A04-14.result",
+    "status": "BLOCKED",
+    "build": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "expected": "Full product evidence required",
+    "actual": [
+      "A04-10 simulated timeout unconfirmed running false"
+    ],
+    "file": "A04-14.json",
+    "sha256": "d834b84b7816a9c6bfaad332ca828b9ad85c7f065bff63e6e296a3ae89199328"
+  },
+  {
+    "id": "A04-15",
+    "check": "A04-15.result",
+    "status": "UNTESTED",
+    "build": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "expected": "Full product evidence required",
+    "actual": {
+      "vpn": true,
+      "dns": true,
+      "services": true,
+      "interfaces": true,
+      "sharing": true,
+      "missingListeners": 0,
+      "routes": [
+        19,
+        15,
+        0
+      ],
+      "routes6": [
+        2,
+        3,
+        0
+      ]
+    },
+    "file": "A04-15.json",
+    "sha256": "93238a140b3bef90200be1bf4a92e68f1d30488e65a35d62f520e9d5bf2e9cc4"
+  },
+  {
+    "id": "A05-11",
+    "check": "A05-11.result",
+    "status": "PASS",
+    "build": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "expected": [
+      [
+        "applying",
+        "0",
+        "review",
+        "External"
+      ],
+      [
+        "restoring",
+        "1",
+        "review",
+        "External"
+      ],
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "actual": [
+      [
+        "applying",
+        "0",
+        "review",
+        "External"
+      ],
+      [
+        "restoring",
+        "1",
+        "review",
+        "External"
+      ],
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "file": "A05-11.json",
+    "sha256": "3eda53f19f8d3a1949c174fe73272b1258969d84dea251302925ad42b55dc621"
+  },
+  {
+    "id": "A05-13",
+    "check": "A05-13.result",
+    "status": "UNTESTED",
+    "build": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+    "expected": "Full product evidence required",
+    "actual": [
+      "A05-13 restored events [\"recoveryRequested\", \"recoveryStarted\", \"restored\"]",
+      "A05-13 review events [\"recoveryRequested\", \"recoveryStarted\", \"recoveryFailed\"]",
+      "A05-13 applied events [\"applied\"]"
+    ],
+    "file": "A05-13.json",
+    "sha256": "72cacee76a170407a37899b38f90d643e39f776c3b8d7171539d287f5a5bae45"
+  }
+]

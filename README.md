@@ -223,3 +223,5 @@ Load the saved HTTP flows and open the corresponding PCAP. In the HTTP overview,
 [UAT-A developer results](Docs/UAT_A.md) — 56/70 passed. Settings isolation remains unresolved.
 
 [UAT-A.1](Docs/UAT_A1/ledger.json) — 62/70 cumulative. Use Scripts/run-verification.sh with a dedicated build home. The earlier preferences change remains unattributed.
+
+[UAT-A.2](Docs/UAT_A.md) — 64/70 developer checks passed. Verification-only Keychain and isolated concurrent writes passed. Six checks remain open.

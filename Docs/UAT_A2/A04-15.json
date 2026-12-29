@@ -1,0 +1,24 @@
+{
+  "id": "A04-15",
+  "source_commit": "93c567f58cdc1872d77d849e1824c493e4b701b8",
+  "binary_sha256": "f518fe0fa314a3125588b082ef4123219cf6aa5c3ff7011f08e83c8567f71013",
+  "artifact_time": "2026-12-30T03:47:48.301471+07:00",
+  "observations": {
+    "vpn": true,
+    "dns": true,
+    "services": true,
+    "interfaces": true,
+    "sharing": true,
+    "missingListeners": 0,
+    "routes": [
+      19,
+      15,
+      0
+    ],
+    "routes6": [
+      2,
+      3,
+      0
+    ]
+  }
+}

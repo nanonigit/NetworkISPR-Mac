@@ -1,0 +1,17 @@
+{
+  "id": "A05-11",
+  "source_commit": "2c7f84da76c467f9427cb1da53370dcc1b31444d",
+  "binary_sha256": "2c26667d82c8e53640a602bcb38e0af9fc9f82d46a487b0b3b544507efdc6d24",
+  "artifact_time": "2026-12-30T03:54:18.808716+07:00",
+  "observations": [
+    "applying 0 review External [\"usb-ipv4.conflict.8C6D7E2B-628D-4E6E-A9F3-0EE997F4E8A7\"]",
+    "restoring 1 review External [\"usb-ipv4.recoveryRequested.00C93D37-E2F5-41FB-82CD-F53A03A034A6\", \"usb-ipv4.conflict.00C93D37-E2F5-41FB-82CD-F53A03A034A6\"]",
+    "9BD875D8-3B54-4481-BA2A-AD773861B8EE recoveryRequested",
+    "9BD875D8-3B54-4481-BA2A-AD773861B8EE conflict",
+    "writes 1 pending true",
+    "AXStaticText 290 663 668 18 USB change unresolved. Compare TCP/IP settings with the recovery record. No auto"
+  ],
+  "gui": "6cbda936ca2f53dd98fa8529c315079893fe6603633320816ca929ca9161a40e",
+  "screenshot": "b9afaf90c6e0b3746c848feaf571d4fba80a4f384bad41eb71e99f9249bed61a",
+  "fixture": "607cd1bb75ffa5704a567cf8ce5f227462b69cb2258fd59b4fb276da22665941"
+}
