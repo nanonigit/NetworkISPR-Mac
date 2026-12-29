@@ -1,0 +1,29 @@
+{
+  "id": "A04-15",
+  "observation": "待機中の停止前後でサービス・IF一覧、VPN、共有プロセス、Docker、待受は一致。経路表・プロセス一覧差分の原因未確定",
+  "time": "2026-12-29T18:27:00.247546+07:00",
+  "local_source": "net1",
+  "source_sha256": "74dc7ea7835cbd161a2e7eb008dfe2c7e6e4efda8e45492e46274bd228f97e11",
+  "network": [
+    [
+      "networksetup -listallnetworkservices 997e0f8e3b17ba34d4e205835aa7bd7cc726ece5d244634f6c908f1f47660758",
+      "netstat -rn -f inet f18ee41942b451742148482c5fb006c79853e893aabc0c4f83d9943799705703",
+      "ifconfig -l 7f5b9c85961e58758b392bc0e368895647619f186246cbf090db5dc7c0470a22",
+      "scutil --nc list d1df044c0fc765d7a21b3232f2af3c1309b9c62c1bf1ad784b23adb666eec3df",
+      "pgrep -x InternetSharing e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pgrep -if /Docker.app/ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lsof -nP -iTCP -sTCP:LISTEN 650117e474b226796c7b50e03a2a6bf160cb7b1d9396d5beb305c2c855239cd8",
+      "ps -Ao pid,comm 8b4708048fd13d7476c8121430f238fcf9e7301e86db39831cdedd96a0ddb755"
+    ],
+    [
+      "networksetup -listallnetworkservices 997e0f8e3b17ba34d4e205835aa7bd7cc726ece5d244634f6c908f1f47660758",
+      "netstat -rn -f inet 84d1789dc26dbad2d0eae2243a50778be913ed74621324c349b4c026cf7f8166",
+      "ifconfig -l 7f5b9c85961e58758b392bc0e368895647619f186246cbf090db5dc7c0470a22",
+      "scutil --nc list d1df044c0fc765d7a21b3232f2af3c1309b9c62c1bf1ad784b23adb666eec3df",
+      "pgrep -x InternetSharing e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pgrep -if /Docker.app/ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lsof -nP -iTCP -sTCP:LISTEN 650117e474b226796c7b50e03a2a6bf160cb7b1d9396d5beb305c2c855239cd8",
+      "ps -Ao pid,comm 412ce0e37bc5e9c7f68d141f6393bf24b1d20de1495505f3f9629ab9ff961474"
+    ]
+  ]
+}

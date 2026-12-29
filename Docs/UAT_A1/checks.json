@@ -1,0 +1,176 @@
+[
+  {
+    "id": "A01-10",
+    "check": "A01-10.result",
+    "status": "PASS",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": [
+      true,
+      true,
+      true
+    ],
+    "actual": [
+      true,
+      true,
+      true
+    ],
+    "file": "A01-10.json",
+    "sha256": "b806b368acdfafae9c008d1dc79df7f1176ba958630097f9d8987cbe2b8b2a11"
+  },
+  {
+    "id": "A02-13",
+    "check": "A02-13.result",
+    "status": "UNTESTED",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": "PASS",
+    "actual": "NOT TESTED",
+    "file": "A02-13.json",
+    "sha256": "38bb1ad8d00ade1ed20fdb01dfcb19e38d87a4c42175a8519c17a40e4a3ef9f4"
+  },
+  {
+    "id": "A02-14",
+    "check": "A02-14.result",
+    "status": "BLOCKED",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": "PASS",
+    "actual": "BLOCKED",
+    "file": "A02-14.json",
+    "sha256": "0acdd7a6c483368adbc1709b4b7aa569c4f7a6bea731345cb85c8c3ad904a70b"
+  },
+  {
+    "id": "A03-03",
+    "check": "A03-03.result",
+    "status": "PASS",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": [
+      true,
+      true,
+      true
+    ],
+    "actual": [
+      true,
+      true,
+      true
+    ],
+    "file": "A03-03.json",
+    "sha256": "9a5805d4f0052e27351bfd06030859c22c2c6e3b836373f90e240ef187ac9788"
+  },
+  {
+    "id": "A03-09",
+    "check": "A03-09.result",
+    "status": "PASS",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": true,
+    "actual": true,
+    "file": "A03-09.json",
+    "sha256": "c1c62c6e6996ba204861c968f2d5d2dfc846782ed51df9111f96058c2884a414"
+  },
+  {
+    "id": "A03-14",
+    "check": "A03-14.result",
+    "status": "PASS",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": [
+      true,
+      true,
+      true
+    ],
+    "actual": [
+      true,
+      true,
+      true
+    ],
+    "file": "A03-14.json",
+    "sha256": "6af51a211d0357fb0c02fa701afa4bacafbfcaf5c1a8ef55acfb38a1a618bc76"
+  },
+  {
+    "id": "A04-10",
+    "check": "A04-10.result",
+    "status": "UNTESTED",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": "PASS",
+    "actual": "NOT TESTED",
+    "file": "A04-10.json",
+    "sha256": "199b3470884fb9d5fc885d3e3bff9e00430724f8a817ec219c5b1e2c80308955"
+  },
+  {
+    "id": "A04-13",
+    "check": "A04-13.result",
+    "status": "BLOCKED",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": "PASS",
+    "actual": "BLOCKED",
+    "file": "A04-13.json",
+    "sha256": "3f51506f56966837d6b0547939d608735cece82d97b37fdb7b26cd415995aa8f"
+  },
+  {
+    "id": "A04-14",
+    "check": "A04-14.result",
+    "status": "BLOCKED",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": "PASS",
+    "actual": "BLOCKED",
+    "file": "A04-14.json",
+    "sha256": "eb7a540784246aad456eabe1bf0d73d737b1f7530f7cbdb9f398ded02ffc9cbe"
+  },
+  {
+    "id": "A04-15",
+    "check": "A04-15.result",
+    "status": "UNTESTED",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": "PASS",
+    "actual": "NOT TESTED",
+    "file": "A04-15.json",
+    "sha256": "2ea103b4ec80f5482bbbedf2504f12ba1db168962d27b76d83deb703e8959b43"
+  },
+  {
+    "id": "A05-11",
+    "check": "A05-11.result",
+    "status": "BLOCKED",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": "PASS",
+    "actual": "BLOCKED",
+    "file": "A05-11.json",
+    "sha256": "3ae9a6a8ed652ef3d8699aae47d6b55961b291a10d5ffe0201bbe729f0b86c76"
+  },
+  {
+    "id": "A05-12",
+    "check": "A05-12.result",
+    "status": "PASS",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "actual": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "file": "A05-12.json",
+    "sha256": "8e7a2ceda95917118e8103bdc63399db3c3699ce5e6fddcaf55a86f83202b371"
+  },
+  {
+    "id": "A05-13",
+    "check": "A05-13.result",
+    "status": "UNTESTED",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": "PASS",
+    "actual": "NOT TESTED",
+    "file": "A05-13.json",
+    "sha256": "47c79fe4b26856fd6fee744d0b3831327c4654aa8576dd564a5a3ebc7fccb88f"
+  },
+  {
+    "id": "A05-15",
+    "check": "A05-15.result",
+    "status": "PASS",
+    "build": "22a3ae224acb93bdcd782f262d23baf816b673d4",
+    "expected": 6,
+    "actual": 6,
+    "file": "A05-15.json",
+    "sha256": "4833e146f6b2b61243b7af3cc7b067ae196333892bc92c48f76daaca86f19a6c"
+  }
+]

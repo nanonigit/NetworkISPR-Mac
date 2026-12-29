@@ -1011,3 +1011,11 @@ Developer GUI and synthetic regression evidence only. The installed protected ap
 
 ## 2026-12-29 UAT-A
 [70項目の判定](UAT_A.md)。実stdioと複合承認の自動試験2件成功。設定plist差異のため分離確認失敗。正式版の同条件での再試験を停止。
+
+## UAT-A.1 / 2026-12-29
+
+- 固定14件の再受入は [台帳](UAT_A1/ledger.json) を参照。前回分を上書きしない。開発者試験であり本人確認は別。
+- 通常版plistは開始時コピーを非公開領域に読み取り専用保全。正式版は起動せず、検証版アプリとMCPのID・署名・実行時保存先・鍵サービス接頭辞を確認。ウィンドウ移動と縮小、サイドバー非表示・表示、AdvancedからSimple、日本語から英語、ライト切替、終了と再起動。通常版15件のハッシュ一覧と設定内容を照合。
+- UIPreferences・Localizationはstandard、DashboardViewはAppStorage。明示的な共有suite・SceneStorage・CFPreferences直接呼出しは対象ソースで見つからず。通常版の設定16キーには表示モード、配置、言語、ファイル選択、NSWindow・NSSplitViewの状態が含まれる。ポリシーは別JSON。正式版のIDが同じままHOMEだけ変えても設定ドメイン隔離を保証できない。前回終了時付近の更新と整合するがcfprefsdの書込元・差分キーは未確定。11:15のスナップショット候補は未マウントで比較不可。過去の一致は証明しない。
+- testLiveMCPStdioSessionAndPolicy は署名・保存先検証済みMCPを子プロセスとして起動。実時間2秒の承認とスコープ異なる引数、再利用拒否を検査。管理者部分は試験用。testGroupedRequirementsDoNotConsumeSingleUseApprovalUntilAllAreAllowed で複数条件を確認。
+- testEmergencyStopResultsAreAuditedWithoutGrantingAccess は合成の部分停止を保存・再読込。testExternalWriterPreventsRollback は外部プロセスのマーカーを模擬設定へ反映。testUSBRecoveryAuditMatchesTransaction は復旧要求と結果を同一IDで検査。実ネットワーク変更の証明には使わない。

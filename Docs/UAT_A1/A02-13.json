@@ -1,0 +1,13 @@
+{
+  "id": "A02-13",
+  "observation": "SecurityAgent起動。admin-right=0 admin-right=0 有効化と無効化。DB・WAL・SHM一致、承認0",
+  "time": "2026-12-29T18:28:04.933656+07:00",
+  "local_source": "auth-proof",
+  "source_sha256": "0808c7f24fc1d5fa6ba442b64f07693316914d321b8d2902ec67f350cac135eb",
+  "trace": [
+    "admin-right=0",
+    "admin-right=0",
+    "SecurityAgent appeared. Enable persisted; SQLite, WAL and SHM hashes matched. Second successful authorization disabled registration.",
+    "config restored True enabled False grants 0"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "id": "A04-13",
+  "observation": "11434接続拒否",
+  "time": "2026-12-29T18:11:45.286408+07:00",
+  "local_source": "check",
+  "source_sha256": "0abbefb90b236ab6f695559e654f0e5c9b5362d77fd5c6eb3a9be54e72e7b8f5"
+}

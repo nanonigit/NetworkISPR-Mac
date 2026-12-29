@@ -1,0 +1,7 @@
+{
+  "id": "A05-11",
+  "observation": "A05-11 writes including rollback 1 phase review",
+  "time": "2026-12-29T18:18:31.714093+07:00",
+  "local_source": "recoverytests",
+  "source_sha256": "1c21157b78c16d50042aa9a6d8ca7889cf04c749e61fd1eede2499999682c15f"
+}

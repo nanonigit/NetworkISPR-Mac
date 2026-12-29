@@ -1,0 +1,33 @@
+{
+  "id": "A05-15",
+  "observation": "15/15一致、通常版Preferences意味差分0",
+  "time": "2026-12-29T18:28:05.616580+07:00",
+  "local_source": "current",
+  "source_sha256": "b091a178e64f3b593177af894cc5fabe27cc48f76382f4cfc51ebafb5ea84267",
+  "fingerprints": {
+    "pre": [
+      "2026-12-29T18:10:42.671194+07:00",
+      "b091a178e64f3b593177af894cc5fabe27cc48f76382f4cfc51ebafb5ea84267"
+    ],
+    "during": [
+      "2026-12-29T18:11:38.255489+07:00",
+      "b091a178e64f3b593177af894cc5fabe27cc48f76382f4cfc51ebafb5ea84267"
+    ],
+    "immediate": [
+      "2026-12-29T18:11:45.062001+07:00",
+      "b091a178e64f3b593177af894cc5fabe27cc48f76382f4cfc51ebafb5ea84267"
+    ],
+    "post": [
+      "2026-12-29T18:12:00.275436+07:00",
+      "b091a178e64f3b593177af894cc5fabe27cc48f76382f4cfc51ebafb5ea84267"
+    ],
+    "delayed": [
+      "2026-12-29T18:12:30.448646+07:00",
+      "b091a178e64f3b593177af894cc5fabe27cc48f76382f4cfc51ebafb5ea84267"
+    ],
+    "current": [
+      "2026-12-29T18:28:05.616580+07:00",
+      "b091a178e64f3b593177af894cc5fabe27cc48f76382f4cfc51ebafb5ea84267"
+    ]
+  }
+}

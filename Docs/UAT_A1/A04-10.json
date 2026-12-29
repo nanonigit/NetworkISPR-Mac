@@ -1,0 +1,10 @@
+{
+  "id": "A04-10",
+  "observation": "A04-10 persisted phases 3 restricted target names / 待機時GUIで同一IDのrequested→stopping→succeeded。稼働時未確認",
+  "time": "2026-12-29T18:26:59.944105+07:00",
+  "local_source": "stoptest",
+  "source_sha256": "eaa6a37d652eefd433dde777725e8f4ae5cd40ed3f19b4ec1deb334598d57df2",
+  "ui": [
+    "AXStaticText 279 141 444 15 Capture and proxy idle. Tests and AI asked to stop. Sharing unchanged."
+  ]
+}

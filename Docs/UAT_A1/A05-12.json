@@ -1,0 +1,7 @@
+{
+  "id": "A05-12",
+  "observation": "applying owned-fixture true\nblocked owned-fixture USBのIPv4設定を復元できませんでした。再試行する前にネットワーク設定のTCP/IPを確認してください。\nblocked other USBのIPv4設定を復元できませんでした。再試行する前にネットワーク設定のTCP/IPを確認してください。\nAXStaticText 290 663 668 18 USB change unresolved. Compare TCP/IP settings with the recovery record. No auto\nusb-ipv4.json: OK",
+  "time": "2026-12-29T18:28:04.891991+07:00",
+  "local_source": "journal.out",
+  "source_sha256": "e6d6bda4625f2ff0f53dafc5e9302b9acdb142e9e351c892299f008bd688392a"
+}

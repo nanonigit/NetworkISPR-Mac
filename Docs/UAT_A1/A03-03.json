@@ -1,0 +1,22 @@
+{
+  "id": "A03-03",
+  "observation": "operationDenied、監査denied、登録無効・原状一致",
+  "time": "2026-12-29T18:28:04.821997+07:00",
+  "local_source": "deny-proof",
+  "source_sha256": "f4b9d69d3fa5b8e567d2983e17a5f4d59c540ade73e79251be9bc7a5cad62863",
+  "trace": [
+    "AXStaticText 437 1567 162 18 Call external MCP tools",
+    "AXStaticText 438 1589 149 15 Enforced in this build",
+    "AXPopUpButton 1024 1575 63 20 Decision Deny",
+    "management rule deny; operationDenied; no dispatch",
+    "enabled False grants 0",
+    "operationEvaluated networkSharing approvalRequired Internet Shari",
+    "ruleChanged externalMCPCall None MCP registrati",
+    "operationEvaluated networkSharing approvalRequired Internet Shari",
+    "ruleChanged externalMCPCall None MCP registrati",
+    "ruleChanged externalMCPCall None MCP registrati",
+    "ruleChanged externalMCPCall None ",
+    "operationEvaluated externalMCPCall denied A1 no-network ",
+    "config restored True enabled False grants 0"
+  ]
+}
