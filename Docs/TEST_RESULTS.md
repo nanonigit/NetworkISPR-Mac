@@ -1008,3 +1008,6 @@ The collector now counts failed queries independently of successful publications
 - UAT-04〜08はTEST_PLANのA〜Cを継続。USB有効候補なし。bridge存在のみで共有実効は未確認。G16は空き約46GiB、測定ログ上限16MiB、空き256MiB未満で停止。別途DB・時間ログの容量を確保。スリープ欠測や再開分を連続合格に合算しない。8時間試験未開始。本人による受入加点なし。
 
 Developer GUI and synthetic regression evidence only. The installed protected app and MCP passed live XPC. Neither device routing nor privileged recovery is certified by these checks.
+
+## 2026-12-29 UAT-A
+[70項目の判定](UAT_A.md)。実stdioと複合承認の自動試験2件成功。設定plist差異のため分離確認失敗。正式版の同条件での再試験を停止。

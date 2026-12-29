@@ -219,3 +219,5 @@ Match USB IPv4 audit outcomes to the recovery record by transaction ID. Missing 
 ### Offline flow and packet navigation
 
 Load the saved HTTP flows and open the corresponding PCAP. In the HTTP overview, choose a packet number to select its details (clears the packet search). From the packet details, choose **Possible HTTP matches** and a Flow ID. Matches are estimates using the loaded packets and up to 500 recent loaded flows, not proof of decryption or certificate trust. [Acceptance notes](Docs/TEST_RESULTS.md#uat-01-03-2026-12-29)
+
+[UAT-A developer results](Docs/UAT_A.md) — 56/70 passed. Settings isolation remains unresolved.

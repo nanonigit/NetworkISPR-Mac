@@ -156,9 +156,14 @@ public actor ExternalMCPClient {
 
     public func approveOnce(server: ExternalMCPServerConfig, tool: String?, arguments: String, sessionID: String) async throws {
         if let tool, server.requireHumanApproval {
-            try await governance.grantActiveApproval(sessionID: sessionID,
+            let grant = try await governance.grantActiveApproval(sessionID: sessionID,
                 toolName: Self.approvalScope(server: server, toolName: tool),
                 targetSummary: Self.approvalTarget(argumentsJSON: arguments))
+            await governance.recordAudit(MCPAuditEntry(
+                sessionID: sessionID, direction: .outboundClient,
+                toolName: grant.toolName, category: .activeAction, decision: .allowed,
+                detail: "One-shot approval granted: \(grant.id)"
+            ))
         } else {
             let scope = try tool.map { try Self.approvalScope(server: server, toolName: $0) } ?? Self.connectionScope(server)
             try await securityPolicy.grantApproval(for: .externalMCPCall, scope: scope,

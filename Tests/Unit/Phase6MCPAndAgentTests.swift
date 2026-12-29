@@ -877,7 +877,8 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         try await report.save(to: root.appendingPathComponent("mitmproxy/Reports/latest.json"), policy: policy)
         #endif
         try await policy.changeExternalMCPServer(from: nil, to: server)
-        let client = ExternalMCPClient(governance: MCPGovernanceStore(securityPolicy: policy), securityPolicy: policy)
+        let governance = MCPGovernanceStore(securityPolicy: policy)
+        let client = ExternalMCPClient(governance: governance, securityPolicy: policy)
         do {
             _ = try await client.connect(server: server, sessionID: "live")
             XCTFail("Expected approval")
@@ -888,10 +889,33 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         try await client.approveOnce(server: server, tool: "list_flows", arguments: "{}", sessionID: "live")
         let response = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
         XCTAssertTrue(response.contains("Metadata only"))
+        let snapshot = await policy.snapshot()
+        let scope = try ExternalMCPClient.approvalScope(server: server, toolName: "list_flows")
+        let used = try XCTUnwrap(snapshot.auditEvents.last { $0.scope == scope && $0.approvalID != nil }?.approvalID)
+        let audit = await governance.recentAuditEntries()
+        XCTAssertEqual(audit.filter {
+            $0.sessionID == "live" && $0.toolName == scope && $0.detail == "One-shot approval granted: \(used)"
+        }.count, 1)
         do {
             _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
             XCTFail("One-shot grant reused")
         } catch ExternalMCPError.approvalRequired {}
+        let start = Date()
+        let expiry = start.addingTimeInterval(60)
+        _ = try await policy.grantApproval(for: .externalMCPCall, scope: scope, expiresAt: expiry, now: start)
+        for offset in [1.0, 59.0] {
+            _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}",
+                                          sessionID: "live", now: start.addingTimeInterval(offset))
+        }
+        do {
+            _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}",
+                                          sessionID: "live", now: expiry.addingTimeInterval(1))
+            XCTFail("Expired grant accepted")
+        } catch ExternalMCPError.approvalRequired {}
+        do {
+            _ = try await client.callTool(server: server, toolName: "get_flow_body", argumentsJSON: "{}", sessionID: "live")
+            XCTFail("Unlisted tool accepted")
+        } catch ExternalMCPError.toolNotAllowed {}
         try await policy.setDisposition(.allow, for: .externalMCPCall, in: .secure)
         _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
         #if NETWORKISPR_VERIFICATION
@@ -913,6 +937,20 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         } catch SecurityPolicyError.operationDenied {}
         let connected = await client.isConnected(to: server)
         XCTAssertFalse(connected)
+        try await policy.setDisposition(.allow, for: .externalMCPCall, in: .secure)
+        _ = try await client.connect(server: server, sessionID: "live")
+        var disabled = server
+        disabled.enabled = false
+        try await policy.changeExternalMCPServer(from: server, to: disabled)
+        do {
+            _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
+            XCTFail("Disabled registration accepted")
+        } catch ExternalMCPError.registrationChanged {}
+        try await policy.changeExternalMCPServer(from: disabled, to: nil)
+        do {
+            _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
+            XCTFail("Removed registration accepted")
+        } catch ExternalMCPError.registrationChanged {}
         await client.disconnect()
     }
 
