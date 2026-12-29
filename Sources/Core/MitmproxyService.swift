@@ -959,19 +959,20 @@ public actor MitmproxyService {
         lastError = Localization.current.format("mitmdumpが終了しました（終了コード %@）。", String(status))
     }
 
-    public func stop() async {
+    @discardableResult
+    public func stopAndConfirm() async -> SecurityPolicyEngine.StopPhase {
         startRequest = nil
         runningRequest = nil
         pausedMessages.removeAll()
         commands = nil
-        guard !isStopping else { return }
+        guard !isStopping else { return .unconfirmed }
         isStopping = true
         defer { isStopping = false }
         policyMonitorTask?.cancel()
         policyMonitorTask = nil
         readerTask?.cancel()
         readerTask = nil
-        guard let proc = process else { return }
+        guard let proc = process else { return .succeeded }
         if proc.isRunning {
             proc.terminate()
             let deadline = Date().addingTimeInterval(2.0)
@@ -979,10 +980,21 @@ public actor MitmproxyService {
                 try? await Task.sleep(for: .milliseconds(50))
             }
             if proc.isRunning {
-                kill(proc.processIdentifier, SIGKILL)
+                guard kill(proc.processIdentifier, SIGKILL) == 0 || errno == ESRCH else { return .failed }
+                // A delivered signal is not an observed exit. Keep ownership until confirmed.
+                for _ in 0..<20 where proc.isRunning {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                if !proc.isRunning { process = nil }
+                return .timeout
             }
         }
         process = nil
+        return .succeeded
+    }
+
+    public func stop() async {
+        _ = await stopAndConfirm()
     }
 
     private func applyRetentionIfNeeded(now: Date = Date()) async {

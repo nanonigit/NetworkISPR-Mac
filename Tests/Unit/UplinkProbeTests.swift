@@ -600,7 +600,7 @@ extension UplinkProbeTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: UplinkProbePolicyTestAuthorizer())
-        for expected in [USBRecoveryOutcome.restored, .review, .applied] {
+        for expected in [USBRecoveryOutcome.restored, .recoveryFailed, .applied] {
             let file = dir.appendingPathComponent(expected.rawValue)
             let original = ["ConfigMethod":"Manual"]
             var config: [String:Any] = original
@@ -612,7 +612,7 @@ extension UplinkProbeTests {
                     outcome: { outcomes.append(($0, $1)) })
                 XCTAssertEqual(expected, .applied)
             } catch { XCTAssertNotEqual(expected, .applied) }
-            XCTAssertEqual(outcomes.map { $0.1 }, expected == .applied ? [.applied] : [.recoveryRequested, expected])
+            XCTAssertEqual(outcomes.map { $0.1 }, expected == .applied ? [.applied] : [.recoveryRequested, .recoveryStarted, expected])
             let (id, result) = try XCTUnwrap(outcomes.last)
             let record = try XCTUnwrap(SecureJSONFileWriter.decodeExisting(USBChangeRecord.self, from: file))
             XCTAssertEqual(id, record.id)

@@ -260,7 +260,7 @@ extension SharingSetup {
 }
 
 enum USBRecoveryOutcome: String {
-    case applied, restored, review, recoveryRequested
+    case applied, restored, review, recoveryRequested, recoveryStarted, conflict, recoveryFailed
 }
 
 private enum DHCPRetryError: LocalizedError {
@@ -349,24 +349,34 @@ extension SharingSetup {
         try record.save(to: journal)
         var expected = original
         var restoring = false
+        func stillOwned() -> Bool {
+            guard matches(expected) else {
+                status = .conflict
+                return false
+            }
+            return true
+        }
         do {
             try applyDHCP(original, commit: { next in
                 restoring = !usesDHCP(next)
                 if restoring { outcome(record.id, .recoveryRequested) }
-                guard matches(expected) else { return false }
+                guard stillOwned() else { return false }
                 do { try record.advance(restoring ? "restoring" : "applying", at: journal) }
                 catch { return false }
-                guard matches(expected), commit(next) else { return false }
+                guard stillOwned() else { return false }
+                if restoring { outcome(record.id, .recoveryStarted) }
+                guard commit(next) else { return false }
                 expected = next
                 return true
             }, apply: {
-                guard matches(expected), apply(), matches(expected) else { return false }
+                guard stillOwned(), apply(), stillOwned() else { return false }
                 return true
             })
             try record.advance("applied", at: journal)
             status = .applied
         } catch {
-            let restored = restoring && matches(original) && (error as? DHCPRetryError) == .unavailable
+            if restoring && status != .conflict { status = .recoveryFailed }
+            let restored = status != .conflict && restoring && matches(original) && (error as? DHCPRetryError) == .unavailable
             try record.advance(restored ? "restored" : "review", at: journal)
             if restored { status = .restored }
             guard restored else { throw DHCPRetryError.restoreFailed }

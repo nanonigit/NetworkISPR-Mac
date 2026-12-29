@@ -476,20 +476,22 @@ final class AppModel {
         uplinkTask?.cancel()
         let faults = trafficRules.faultSimulation.enabled || persistedTrafficRules.faultSimulation.enabled
         if faults { disableAllFaultSimulations() }
-        async let proxy: Void = stopProxy()
+        async let proxy = stopProxyAndConfirm()
         async let scan: Void = stopActiveScan()
         async let batch: Void = stopIntruder()
         let processing = Date()
         let captureError = await stop()
-        _ = await (proxy, scan, batch)
+        let (proxyResult, _, _) = await (proxy, scan, batch)
         if faults { await trafficRuleSaveTask?.value }
         await poll()
         let finished = Date()
         var results: [String: StopResult] = [:]
         if hadCapture { results["capture"] = capture.isRunning ? .failed : .succeeded }
         if let captureError { results["capture"] = captureError }
-        if hadProxy { results["proxy"] = proxyStatus.isRunning ? .failed :
-            (isStoppingProxy || isStartingProxy ? .unconfirmed : .succeeded) }
+        if hadProxy || proxyResult != .succeeded {
+            results["proxy"] = proxyResult == .succeeded && (proxyStatus.isRunning || isStartingProxy)
+                ? .unconfirmed : proxyResult
+        }
         if hadAI { results["ai"] = generatingProvider == nil ? .succeeded : .unconfirmed }
         if hadProbe { results["uplink"] = isProbingUplink ? .unconfirmed : .succeeded }
         if faults { results["faults"] = trafficRules.faultSimulation.enabled ||
@@ -1105,14 +1107,20 @@ final class AppModel {
     }
 
     func stopProxy() async {
-        guard !isStoppingProxy else { return }
+        _ = await stopProxyAndConfirm()
+    }
+
+    private func stopProxyAndConfirm() async -> StopResult {
+        guard !isStoppingProxy else { return .unconfirmed }
         isStoppingProxy = true
         defer { isStoppingProxy = false }
         proxyStartRequest = nil
         if let service = mitmproxyService {
-            await service.stop()
+            let result = await service.stopAndConfirm()
             await refreshFlows()
+            return result
         }
+        return proxyStatus.isRunning ? .unconfirmed : .succeeded
     }
 
     var tlsPinningSuspects: [TLSPinningSuspect] {

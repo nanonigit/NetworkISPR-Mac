@@ -1939,3 +1939,52 @@ extension Phase2FlowAndProxyTests {
                        .decrypted(alpn: "h2", tlsVersion: "TLSv1.3"))
     }
 }
+
+extension Phase2FlowAndProxyTests {
+    @MainActor
+    func testIsolatedLoopbackStopWithLocalGeneration() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["NETWORKISPR_A2_LOCAL"] == "1", let binary = env["NETWORKISPR_A2_MITM"] else {
+            throw XCTSkip("Requires dedicated loopback Ollama with preinstalled qwen3:4b and mitmdump")
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let policy = SecurityPolicyEngine(fileURL: dir.appendingPathComponent("policy.json"),
+                                          administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        for op: SecurityOperation in [.localLLMUse, .tlsDecryption, .manageCertificates, .networkConfiguration] {
+            try await policy.setDisposition(.allow, for: op, in: .secure)
+        }
+        let db = try FlowDatabase(fileURL: dir.appendingPathComponent("flows.sqlite"), securityPolicy: policy)
+        let proxy = MitmproxyService(database: db, securityPolicy: policy)
+        let config = MitmproxyConfig(listenHost: "127.0.0.1", listenPort: 18482, configDirectory: dir,
+                                     binaryPathOverride: binary, forcePortPrecheck: true)
+        let ai = AIClient(securityPolicy: policy)
+        let model = AIProviderConfig(kind: .ollama, baseURL: "http://127.0.0.1:11498", model: "qwen3:4b", maxRetries: 0)
+        for cycle in 1...2 {
+            try await proxy.start(config: config)
+            var received = false
+            let generation = Task {
+                try await ai.complete(systemPrompt: "Use plain text.", userPrompt: "Count from 1 to 5000 in words. /no_think",
+                                      config: model, onTextChunk: { if !$0.isEmpty { received = true } })
+            }
+            for _ in 0..<450 {
+                if received && !MitmproxyPortProbe.isPortAvailable(host: config.listenHost, port: config.listenPort) { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            let pid = await proxy.runningPID
+            let listening = !MitmproxyPortProbe.isPortAvailable(host: config.listenHost, port: config.listenPort)
+            print("A2 live cycle",cycle,"pid",pid ?? -1,"listener",listening,"stream",received)
+            generation.cancel()
+            let result = await proxy.stopAndConfirm()
+            var cancelled = false
+            do { _ = try await generation.value }
+            catch { cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled }
+            let released = MitmproxyPortProbe.isPortAvailable(host: config.listenHost, port: config.listenPort)
+            let exited = pid.map { kill($0, 0) == -1 && errno == ESRCH } ?? false
+            print("A2 end", result.rawValue, "exited",exited,"released",released,"cancelled",cancelled)
+            XCTAssertTrue(received && listening && exited && released && cancelled)
+            XCTAssertEqual(result, .succeeded)
+        }
+    }
+}
