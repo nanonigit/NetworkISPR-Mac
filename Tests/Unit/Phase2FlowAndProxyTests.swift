@@ -1598,6 +1598,46 @@ final class Phase2FlowAndProxyTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("networkispr_bridge.py").path))
     }
 
+    func testMitmproxyTimeoutAndDuplicateStop() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = directory.appendingPathComponent("proxy-test")
+        let ready = executable.appendingPathExtension("ready")
+        try Data("""
+        #!/bin/sh
+        trap '' TERM
+        touch "$0.ready"
+        for n in 1 2 3 4 5 6 7 8; do /bin/sleep 1; done
+        """.utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let policyURL = directory.appendingPathComponent("policy.json")
+        let administrator = SecurityPolicyEngine(fileURL: policyURL, administratorAuthorizer: ProxyPolicyTestAuthorizer())
+        try await administrator.setDisposition(.allow, for: .tlsDecryption, in: .secure)
+        try await administrator.setDisposition(.allow, for: .manageCertificates, in: .secure)
+        try await administrator.setDisposition(.allow, for: .networkConfiguration, in: .secure)
+        let service = MitmproxyService(database: try FlowDatabase(fileURL: nil),
+                                      securityPolicy: SecurityPolicyEngine(fileURL: policyURL))
+        try await service.start(config: MitmproxyConfig(configDirectory: directory, binaryPathOverride: executable.path))
+        for _ in 0..<100 {
+            if FileManager.default.fileExists(atPath: ready.path) { break }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        guard FileManager.default.fileExists(atPath: ready.path) else {
+            await service.stop()
+            return XCTFail("Fixture did not install its signal handler")
+        }
+        async let first = service.stopAndConfirm()
+        try await Task.sleep(for: .milliseconds(150))
+        let second = await service.stopAndConfirm()
+        let result = await first
+        let running = await service.status().isRunning
+        print("A04-10 simulated", result, second, "running", running)
+        XCTAssertEqual(result, .timeout)
+        XCTAssertEqual(second, .unconfirmed)
+        XCTAssertFalse(running)
+    }
+
     func testMitmproxyStopsRunningProxyWhenPolicyBecomesUnreadable() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
