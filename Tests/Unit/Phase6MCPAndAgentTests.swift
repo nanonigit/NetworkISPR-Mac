@@ -887,6 +887,10 @@ final class Phase6MCPAndAgentTests: XCTestCase {
         let tools = try await client.connect(server: server, sessionID: "live")
         XCTAssertTrue(tools.contains { $0.name == "list_flows" })
         try await client.approveOnce(server: server, tool: "list_flows", arguments: "{}", sessionID: "live")
+        do {
+            _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{ }", sessionID: "live")
+            XCTFail("Wrong argument scope accepted")
+        } catch ExternalMCPError.approvalRequired {}
         let response = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
         XCTAssertTrue(response.contains("Metadata only"))
         let snapshot = await policy.snapshot()
@@ -900,18 +904,19 @@ final class Phase6MCPAndAgentTests: XCTestCase {
             _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
             XCTFail("One-shot grant reused")
         } catch ExternalMCPError.approvalRequired {}
-        let start = Date()
-        let expiry = start.addingTimeInterval(60)
-        _ = try await policy.grantApproval(for: .externalMCPCall, scope: scope, expiresAt: expiry, now: start)
-        for offset in [1.0, 59.0] {
-            _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}",
-                                          sessionID: "live", now: start.addingTimeInterval(offset))
-        }
+        print("A03-14 mismatched arguments rejected; metadata returned once; replay rejected")
+        let expiry = Date().addingTimeInterval(2)
+        _ = try await policy.grantApproval(for: .externalMCPCall, scope: scope, expiresAt: expiry)
+        let timely = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
+        XCTAssertTrue(timely.contains("Metadata only"))
+        try await Task.sleep(for: .milliseconds(2200))
+        XCTAssertGreaterThan(Date(), expiry)
         do {
-            _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}",
-                                          sessionID: "live", now: expiry.addingTimeInterval(1))
+            _ = try await client.callTool(server: server, toolName: "list_flows", argumentsJSON: "{}", sessionID: "live")
             XCTFail("Expired grant accepted")
-        } catch ExternalMCPError.approvalRequired {}
+        } catch ExternalMCPError.approvalRequired {
+            print("A03-09 real stdio metadata then approvalRequired after expiry", Date().timeIntervalSince(expiry))
+        }
         do {
             _ = try await client.callTool(server: server, toolName: "get_flow_body", argumentsJSON: "{}", sessionID: "live")
             XCTFail("Unlisted tool accepted")

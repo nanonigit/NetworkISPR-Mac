@@ -612,13 +612,19 @@ extension UplinkProbeTests {
                     outcome: { outcomes.append(($0, $1)) })
                 XCTAssertEqual(expected, .applied)
             } catch { XCTAssertNotEqual(expected, .applied) }
-            XCTAssertEqual(outcomes.count, 1)
-            let (id, result) = try XCTUnwrap(outcomes.first)
+            XCTAssertEqual(outcomes.map { $0.1 }, expected == .applied ? [.applied] : [.recoveryRequested, expected])
+            let (id, result) = try XCTUnwrap(outcomes.last)
             let record = try XCTUnwrap(SecureJSONFileWriter.decodeExisting(USBChangeRecord.self, from: file))
             XCTAssertEqual(id, record.id)
             XCTAssertEqual(result, expected)
-            try await policy.recordUSBRecovery(id: id, outcome: result)
+            for (transaction, event) in outcomes {
+                XCTAssertEqual(transaction, record.id)
+                try await policy.recordUSBRecovery(id: transaction, outcome: event)
+            }
             let state = await policy.snapshot()
+            XCTAssertEqual(state.auditEvents.suffix(outcomes.count).compactMap(\.scope),
+                           outcomes.map { "usb-ipv4.\($0.1.rawValue).\(id.uuidString)" })
+            print("A05-13", record.phase, "events", outcomes.map { $0.1.rawValue })
             XCTAssertEqual(state.auditEvents.last?.scope, "usb-ipv4.\(expected.rawValue).\(id.uuidString)")
         }
     }
@@ -645,5 +651,36 @@ extension UplinkProbeTests {
         }, commit: { _ in XCTFail(); return false }, apply: { false }))
         XCTAssertEqual(try USBChangeRecord.checked(at: file)?.service, "other")
         XCTAssertTrue(try USBChangeRecord.pending(at: file))
+    }
+}
+
+extension UplinkProbeTests {
+    func testExternalWriterPreventsRollback() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let journal = dir.appendingPathComponent("record")
+        let marker = dir.appendingPathComponent("external")
+        let initial = ["ConfigMethod": "Manual"]
+        var current: [String: Any] = initial
+        var writes = 0
+        XCTAssertThrowsError(try SharingSetup.guardedDHCP(initial, service: "fixture", journal: journal,
+            current: {
+                if FileManager.default.fileExists(atPath: marker.path) {
+                    return ("fixture", ["ConfigMethod": "Manual", "Owner": "other"])
+                }
+                return ("fixture", current)
+            }, commit: { current = $0; writes += 1; return true }, apply: {
+                let writer = Process()
+                writer.executableURL = URL(fileURLWithPath: "/usr/bin/touch")
+                writer.arguments = [marker.path]
+                do { try writer.run(); writer.waitUntilExit() } catch { XCTFail(); return false }
+                return false
+            }))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertEqual(writes, 1)
+        let record = try XCTUnwrap(USBChangeRecord.checked(at: journal))
+        XCTAssertEqual(record.phase, "review")
+        print("A05-11 writes including rollback", writes, "phase", record.phase)
     }
 }

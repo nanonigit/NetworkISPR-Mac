@@ -46,6 +46,19 @@ final class CaptureServiceTests: XCTestCase {
         XCTAssertEqual(after.auditEvents.suffix(2).compactMap(\.scope), ["emergency-stop.unconfirmed", "emergency-stop.requested"])
         XCTAssertEqual(before.approvals, after.approvals)
         XCTAssertEqual(before.profileRules, after.profileRules)
+        let request = UUID()
+        for phase in [SecurityPolicyEngine.StopPhase.requested, .stopping, .partial] {
+            try await policy.recordStop(id: request, phase: phase, at: Date(),
+                targets: phase == .partial ? ["proxy": .succeeded, "capture": .failed, "invalid": .timeout] : [:])
+        }
+        let saved = await SecurityPolicyEngine(fileURL: url).snapshot()
+        let scopes = saved.auditEvents.suffix(3).compactMap(\.scope)
+        XCTAssertEqual(scopes.count, 3)
+        for (scope, phase) in zip(scopes, ["requested", "stopping", "partial"]) {
+            XCTAssertTrue(scope.hasPrefix("emergency-stop.\(request.uuidString).\(phase)."))
+        }
+        XCTAssertTrue(scopes.last?.hasSuffix("capture=failed.proxy=succeeded") == true)
+        print("A04-10 persisted phases", scopes.count, "restricted target names")
         try await policy.setDisposition(.allow, for: .manageAuditLog, in: .secure)
         try await policy.setAuditLoggingEnabled(false)
         let count = await policy.snapshot().auditEvents.count

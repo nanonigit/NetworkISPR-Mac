@@ -159,7 +159,14 @@ final class PolicyAdminRight: @unchecked Sendable {
             var item = AuthorizationItem(name: name, valueLength: 0, value: nil, flags: 0)
             return withUnsafeMutablePointer(to: &item) { pointer in
                 var rights = AuthorizationRights(count: 1, items: pointer)
-                return AuthorizationCopyRights(ref, &rights, nil, flags, nil) == errAuthorizationSuccess
+                let status = AuthorizationCopyRights(ref, &rights, nil, flags, nil)
+                #if NETWORKISPR_VERIFICATION
+                if flags.contains(.interactionAllowed) {
+                    let result = status == errAuthorizationCanceled ? "cancelled" : String(status)
+                    FileHandle.standardError.write(Data("admin-right=\(result)\n".utf8))
+                }
+                #endif
+                return status == errAuthorizationSuccess
             }
         }
     }

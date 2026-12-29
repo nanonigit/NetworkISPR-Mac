@@ -283,6 +283,30 @@ final class SecurityPolicyTests: XCTestCase {
         XCTAssertEqual(finalDecisions.map(\.operation), [.tlsDecryption, .networkSharing])
         XCTAssertEqual(finalDecisions.map(\.approvalID), [tlsApproval.id, sharingApproval.id])
         XCTAssertTrue(finalDecisions.allSatisfy { $0.outcome == .allowed })
+        do {
+            try await policy.requireAll([SecurityPolicyRequirement(.tlsDecryption, scope: scope)])
+            XCTFail("Consumed grant accepted")
+        } catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .tlsDecryption, scope: scope))
+        }
+        print("A03-14 held", afterBlockedGroup.approvals.count, "decisions", finalDecisions.count, "remaining", snapshot.approvals.count)
+    }
+
+    func testWallClockApprovalAndConsumption() async throws {
+        let policy = SecurityPolicyEngine(fileURL: nil, administratorAuthorizer: FixedAdminAuthorizer(grantsAuthorization: true))
+        let scope = "uat-a1"
+        try await policy.setDisposition(.ask, for: .externalMCPCall, in: .secure)
+        let item = SecurityPolicyRequirement(.externalMCPCall, scope: scope)
+        let expiry = Date().addingTimeInterval(2)
+        try await policy.grantApproval(for: .externalMCPCall, scope: scope, expiresAt: expiry)
+        try await policy.requireAll([item])
+        try await Task.sleep(for: .milliseconds(2200))
+        XCTAssertGreaterThan(Date(), expiry)
+        do { try await policy.requireAll([item]); XCTFail("Expired grant reused") }
+        catch let error as SecurityPolicyError {
+            XCTAssertEqual(error, .approvalRequired(operation: .externalMCPCall, scope: scope))
+        }
+        print("A03-09 allowed then refused after expiry by", Date().timeIntervalSince(expiry))
     }
 
     func testGroupedRequirementsDenyConflictingScopesForOneOperation() async throws {

@@ -142,16 +142,16 @@ extension SharingSetup {
     public static func configureDHCP(on candidate: InterfaceObservation, policy: SecurityPolicyEngine,
                                      currentSelection: () -> String) async throws {
         guard !needsUSBRecoveryReview else { throw DHCPRetryError.restoreFailed }
-        var result: (UUID, USBRecoveryOutcome)?
+        var events: [(UUID, USBRecoveryOutcome)] = []
         let operation: Result<Void, Error>
         do {
             try await retryDHCP(on: candidate, policy: policy, currentSelection: currentSelection,
                                 discover: NetworkDiscovery.snapshot, configure: true) { name in
-                try requestRefresh(name, configuring: candidate) { result = ($0, $1) }
+                try requestRefresh(name, configuring: candidate) { events.append(($0, $1)) }
             }
             operation = .success(())
         } catch { operation = .failure(error) }
-        if let (id, outcome) = result {
+        for (id, outcome) in events {
             do { try await policy.recordUSBRecovery(id: id, outcome: outcome) }
             catch { throw DHCPRetryError.auditFailed }
         }
@@ -260,7 +260,7 @@ extension SharingSetup {
 }
 
 enum USBRecoveryOutcome: String {
-    case applied, restored, review
+    case applied, restored, review, recoveryRequested
 }
 
 private enum DHCPRetryError: LocalizedError {
@@ -351,8 +351,9 @@ extension SharingSetup {
         var restoring = false
         do {
             try applyDHCP(original, commit: { next in
-                guard matches(expected) else { return false }
                 restoring = !usesDHCP(next)
+                if restoring { outcome(record.id, .recoveryRequested) }
+                guard matches(expected) else { return false }
                 do { try record.advance(restoring ? "restoring" : "applying", at: journal) }
                 catch { return false }
                 guard matches(expected), commit(next) else { return false }

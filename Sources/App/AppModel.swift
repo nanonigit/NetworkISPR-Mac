@@ -424,7 +424,7 @@ final class AppModel {
     var dashboardRefresh = 0
     private(set) var emergencyGeneration = UUID()
     private(set) var stoppingAll = false
-    private enum StopResult { case requested, unconfirmed }
+    private typealias StopResult = SecurityPolicyEngine.StopPhase
     private var stopResult: StopResult?
     var stopNotice: String? {
         let ja = localization.resolvedLanguage == .japanese
@@ -432,7 +432,12 @@ final class AppModel {
         switch stopResult {
         case .unconfirmed:
             return ja ? "停止未確認。エラーと稼働状態を確認してください" : "Stop unconfirmed. Check errors and running services."
-        case .requested:
+        case .failed, .partial, .timeout:
+            let state = stopResult == .partial ? (ja ? "一部停止" : "Partially stopped") :
+                (stopResult == .timeout ? (ja ? "時間切れ" : "Timed out") : (ja ? "停止失敗" : "Stop failed"))
+            return state + (ja ? "。稼働中の処理を確認して再試行してください" : ". Check active services and retry.")
+        case .stopping, .requested: return ja ? "停止処理中" : "Stopping"
+        case .succeeded:
             return ja ? "取得・プロキシ停止中。検証・AIに停止要求済み。共有は維持" :
                 "Capture and proxy idle. Tests and AI asked to stop. Sharing unchanged."
         case nil: return nil
@@ -459,7 +464,13 @@ final class AppModel {
         guard !stoppingAll else { return }
         stoppingAll = true
         defer { stoppingAll = false }
-        emergencyGeneration = UUID()
+        let started = Date()
+        let request = UUID()
+        let hadCapture = capture.isRunning
+        let hadProxy = proxyStatus.isRunning || isStartingProxy
+        let hadAI = generatingProvider != nil
+        let hadProbe = isProbingUplink
+        emergencyGeneration = request
         startGeneration = UUID()
         proxyStartRequest = nil
         uplinkTask?.cancel()
@@ -468,18 +479,39 @@ final class AppModel {
         async let proxy: Void = stopProxy()
         async let scan: Void = stopActiveScan()
         async let batch: Void = stopIntruder()
-        await stop()
+        let processing = Date()
+        let captureError = await stop()
         _ = await (proxy, scan, batch)
         if faults { await trafficRuleSaveTask?.value }
         await poll()
-        if analysisRunning || isStoppingProxy || trafficRules.faultSimulation.enabled ||
-            persistedTrafficRules.faultSimulation.enabled || errorMessage != nil {
-            stopResult = .unconfirmed
+        let finished = Date()
+        var results: [String: StopResult] = [:]
+        if hadCapture { results["capture"] = capture.isRunning ? .failed : .succeeded }
+        if let captureError { results["capture"] = captureError }
+        if hadProxy { results["proxy"] = proxyStatus.isRunning ? .failed :
+            (isStoppingProxy || isStartingProxy ? .unconfirmed : .succeeded) }
+        if hadAI { results["ai"] = generatingProvider == nil ? .succeeded : .unconfirmed }
+        if hadProbe { results["uplink"] = isProbingUplink ? .unconfirmed : .succeeded }
+        if faults { results["faults"] = trafficRules.faultSimulation.enabled ||
+            persistedTrafficRules.faultSimulation.enabled ? .failed : .succeeded }
+        results["scan"] = await activeScannerService.isRunning() ? .unconfirmed : .succeeded
+        results["batch"] = await intruderService.isRunning() ? .unconfirmed : .succeeded
+        let outcome: StopResult
+        if results.values.contains(.timeout) {
+            outcome = .timeout
+        } else if results.values.contains(.failed) {
+            outcome = results.contains { !["scan", "batch"].contains($0.key) && $0.value == .succeeded } ? .partial : .failed
+        } else if analysisRunning || isStoppingProxy || errorMessage != nil || results.values.contains(.unconfirmed) {
+            outcome = .unconfirmed
         } else {
-            stopResult = .requested
+            outcome = .succeeded
         }
+        stopResult = outcome
+        // Flush after stopping so storage contention cannot delay cancellation.
         do {
-            try await securityPolicy.recordEmergencyStop(unconfirmed: stopResult == .unconfirmed)
+            try await securityPolicy.recordStop(id: request, phase: .requested, at: started)
+            try await securityPolicy.recordStop(id: request, phase: .stopping, at: processing)
+            try await securityPolicy.recordStop(id: request, phase: outcome, at: finished, targets: results)
         } catch {
             let warning = localization.resolvedLanguage == .japanese
                 ? "緊急停止の監査記録を保存できませんでした。ポリシーの保存先を確認してください。"
@@ -1543,14 +1575,20 @@ final class AppModel {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    func stop() async {
+    @discardableResult
+    func stop() async -> SecurityPolicyEngine.StopPhase? {
         startGeneration = UUID()
         let activeProbe = uplinkTask
         activeProbe?.cancel()
         await activeProbe?.value
+        var failure: StopResult?
         do { try await engine.stop() }
-        catch { errorMessage = localization.format("保存終了エラー: %@", error.localizedDescription) }
+        catch {
+            failure = (error as? HelperClientError) == .timedOut ? .timeout : .failed
+            errorMessage = localization.format("保存終了エラー: %@", error.localizedDescription)
+        }
         await poll()
+        return failure
     }
 
     func choosePCAP() {

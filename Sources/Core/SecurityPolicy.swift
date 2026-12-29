@@ -1274,6 +1274,21 @@ public actor SecurityPolicyEngine {
     }
 
     /// Record the observed stop result after cleanup. This is not a grant or a policy decision.
+    public enum StopPhase: String, Sendable {
+        case requested, stopping, succeeded, partial, failed, unconfirmed, timeout
+    }
+
+    public func recordStop(id: UUID, phase: StopPhase, at date: Date,
+                           targets: [String: StopPhase] = [:]) throws {
+        let allowed = ["capture", "proxy", "ai", "scan", "batch", "faults", "uplink"]
+        let results = allowed.compactMap { name in
+            targets[name].map { "\(name)=\($0.rawValue)" }
+        }
+        let fields = ["emergency-stop", id.uuidString, phase.rawValue,
+                      String(date.timeIntervalSince1970)] + results
+        try recordRecoveryEvent(scope: fields.joined(separator: "."))
+    }
+
     public func recordEmergencyStop(unconfirmed: Bool) throws {
         try recordRecoveryEvent(scope: unconfirmed ? "emergency-stop.unconfirmed" : "emergency-stop.requested")
     }
