@@ -173,3 +173,9 @@ G21の言語名は InterfaceLanguage.menuName(using:) に集約し、具体的�
 TLS開始日がない旧データも読める。接続エラーは理由区分のみ保存。HTTPとPCAPは時刻、プロトコル、方向別の既知端点とサーバーポートで候補を照合する。クライアントポートを欠く場合に接続の一意性を保証しない。
 
 USB変更は復旧記録の保存後、コミット直前にも期待値を照合。変更IDと結果区分のみを既存の自動停止・復旧監査へ渡す。監査設定に従い、保存失敗は変更結果と区別して確認を促す。異常終了時は監査が残らない場合があり復旧記録を先に確認する。証明書の一部属性が取得不能でも提示順と他属性を残す。
+
+### UAT 2026-12-29
+
+G06 uses TrafficCorrelator in both directions. A one-use packet number selects a loaded row on entry. Reverse navigation uses loaded flow IDs and the existing evidence detail fallback. Correlation uses time, transport, port and available addresses. A match is a candidate, not a session identity. No automatic capture, trust change or transparent forwarding occurs.
+
+G15 USB reads and validates the previous journal before checking the service, then compares the entire decoded record again before saving prepared state. A changed record blocks the configuration write and leaves the other record in place. This check is not an atomic cross-process lock. A previous record never authorizes replay. Dedicated pf anchor ownership, original destination lookup and rollback remain open.

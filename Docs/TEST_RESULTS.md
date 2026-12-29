@@ -995,3 +995,16 @@ The collector now counts failed queries independently of successful publications
 - G06 実アドオンに合成3段を投入し、中間の発行者・開始日・指紋だけ欠落しても順序、期限、前後の指紋が保持された。従来の2段実画面を再利用し、今回の部分欠落の画面は未検証。
 - G15/G17 分離ビルド成功。XCTest 5件合格。変更記録書込み時の競合で設定書込み0回、変更IDと適用・復旧・要確認の監査一致、対象と復旧の保護、DHCP再試行承認の転用拒否、緊急停止監査と権限不変。模擬設定・テストポリシーであり実OS操作ではない。
 - 読取診断は検証app・MCPの識別子と署名、DBファイル読取、ジョブ読込を確認。WALリンクと退避引数不足を拒否。実XPC、退避原本、共有実効は未確認。通常版15件SHA-256一致。証拠検査では診断・分離群のみ充足、G06実端末、G15実pf、G17実Capture保留。
+
+### UAT-01-03 2026-12-29
+
+対象は0fd145bからの分離ビルド。正式版は既存の起動・アイコン・共通ヘッダー証跡を再利用。通常版0.1.0 (2) com.nanonigit.NetworkISPRMacの署名を検証。通常版Secure・監査有効、512件、暗号化DB指定なし。15ファイルの試験前後SHA-256と独立fingerprint一致。過去の欠落有無は推定しない。
+
+- G06 P2。番号の部分検索では行を選択できず逆引きUIもなかった。合成TCPのUAT.pcapと保存済みleaf.testでPacket #1 → 192.0.2.3:49153から198.51.100.1:443の詳細 → comms-0 → https://leaf.test/chain をGUI照合。TLSv1.3の合成3段で第2段だけ発行者・開始日・指紋が未取得、期限2027-01-01保持。再起動後日本語でも一致。従来のエラー・切断・暗号化記録を再利用。実端末と透過転送は未検証。
+- G15 P1。事前照合中に別の未完了記録が入ると初回保存が上書きし得た。直前再照合を追加。testUSBNewPendingJournalDuringPreflightSurvivesで他処理の記録を保持しcommitなし。testUSBInterruptedRecordBlocksNewTransactionも合格。模擬設定のみ。pf、VPN・Docker共存、実XPC断の強制試験なし。
+- UAT-01 開発者GUI。空の設定と合成DBで起動、初回ウィザードを開きUSB未検出と権限説明を確認。Wi-Fi共有手順で英語から日本語に切替、終了・再起動しウィザードを開き直して同手順を確認。明暗切替を実視。クリーン導入、実拒否、機器接続後の完了は未確認。
+- UAT-02 No.14 検証版のヘルパー構成なしとOSジョブ稼働を別表示、SQLite 1件と合成DB一致。No.17部分確認。11/12/13/14/15/17/19/21の総合判定は保留。
+- UAT-03 設置済み保護版の署名をroot所有pinsと照合し、同じ設置版を比較対象にcheck-personal-update.sh --verify-live実施。待機（runs 0）からアプリとMCP双方のポリシーXPC成功、PID確認。通常版とは別経路。分離版stdioでinitialize、tools/list 7件、list_flowsのleaf.test一致、EOF終了。外部Client、共通認可、模擬停止は既存証跡を再利用。管理画面の実登録・変更・削除、承認ID・取消・失効、実切断再接続、実同時停止復旧は保留。
+- UAT-04〜08はTEST_PLANのA〜Cを継続。USB有効候補なし。bridge存在のみで共有実効は未確認。G16は空き約46GiB、測定ログ上限16MiB、空き256MiB未満で停止。別途DB・時間ログの容量を確保。スリープ欠測や再開分を連続合格に合算しない。8時間試験未開始。本人による受入加点なし。
+
+Developer GUI and synthetic regression evidence only. The installed protected app and MCP passed live XPC. Neither device routing nor privileged recovery is certified by these checks.

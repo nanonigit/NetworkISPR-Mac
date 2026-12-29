@@ -623,3 +623,27 @@ extension UplinkProbeTests {
         }
     }
 }
+
+extension UplinkProbeTests {
+    func testUSBNewPendingJournalDuringPreflightSurvives() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("usb.json")
+        let original: [String: Any] = ["ConfigMethod": "Manual"]
+        var live = original
+        XCTAssertThrowsError(try SharingSetup.guardedDHCP(original, service: "outer", journal: file, current: {
+            if !FileManager.default.fileExists(atPath: file.path) {
+                do {
+                    try SharingSetup.guardedDHCP(original, service: "other", journal: file,
+                        current: { ("other", live) }, commit: { live = $0; return true }, apply: { true })
+                    var other = try XCTUnwrap(USBChangeRecord.checked(at: file))
+                    other.phase = "applying"
+                    try other.save(to: file)
+                } catch { XCTFail(String(describing: error)) }
+            }
+            return ("outer", original)
+        }, commit: { _ in XCTFail(); return false }, apply: { false }))
+        XCTAssertEqual(try USBChangeRecord.checked(at: file)?.service, "other")
+        XCTAssertTrue(try USBChangeRecord.pending(at: file))
+    }
+}

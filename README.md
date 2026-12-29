@@ -215,3 +215,7 @@ For a staged personal backup, run `bash Scripts/check-personal-update.sh --verif
 If setup reports an unfinished USB IPv4 change, preserve the recovery record and compare the service and current settings before retrying. Never replay an old configuration over later changes. HTTP details show available certificate dates and connection failures. Packet matches are candidates. See the [combined acceptance plan](Docs/TEST_PLAN.md) for verification-only diagnostics and deferred device checks.
 
 Match USB IPv4 audit outcomes to the recovery record by transaction ID. Missing certificate fields no longer discard other collected details.
+
+### Offline flow and packet navigation
+
+Load the saved HTTP flows and open the corresponding PCAP. In the HTTP overview, choose a packet number to select its details (clears the packet search). From the packet details, choose **Possible HTTP matches** and a Flow ID. Matches are estimates using the loaded packets and up to 500 recent loaded flows, not proof of decryption or certificate trust. [Acceptance notes](Docs/TEST_RESULTS.md#uat-01-03-2026-12-29)

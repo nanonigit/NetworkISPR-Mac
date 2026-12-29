@@ -1091,8 +1091,12 @@ final class AppModel {
         TrafficCorrelator.correlate(flow: flow, packets: rows.map(\.packet))
     }
 
+    var requestedPacketNumber: Int?
+
     func jumpToPacket(number: Int) {
-        filter = String(number)
+        guard rows.contains(where: { $0.id == number }) else { return }
+        filter = ""
+        requestedPacketNumber = number
         destination = .packets
     }
 

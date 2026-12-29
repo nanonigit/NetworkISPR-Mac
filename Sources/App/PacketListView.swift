@@ -1,3 +1,4 @@
+import NetworkISPRCore
 import SwiftUI
 
 struct PacketListView: View {
@@ -45,6 +46,23 @@ struct PacketListView: View {
                         if let row = model.rows.first(where: { $0.id == selection }) {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("#\(row.id) · \(row.summary.protocolName) · \(row.source) → \(row.destination)").isprFont(.headline)
+                                let ja = model.localization.resolvedLanguage == .japanese
+                                let candidates = TrafficCorrelator.correlate(packet: row.packet, flows: model.allFlows)
+                                if candidates.isEmpty {
+                                    Text(verbatim: ja ? "読込済みのHTTP通信に一致候補なし" : "No matches in loaded HTTP flows")
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Menu(ja ? "関連するHTTP通信候補" : "Possible HTTP matches") {
+                                        ForEach(candidates, id: \.self) { id in
+                                            Button {
+                                                guard let flow = model.allFlows.first(where: { $0.id == id }) else { return }
+                                                model.baselineEvidence = flow
+                                                model.inspectedFlowID = id
+                                                model.destination = .flows
+                                            } label: { Text(verbatim: id) }
+                                        }
+                                    }.fixedSize()
+                                }
                                 if let quic = row.summary.quic, let dcid = quic.dcidLength, let scid = quic.scidLength {
                                     Text("\(quic.versionLabel) · \(quic.packetType) · DCID \(dcid) B · SCID \(scid) B")
                                     Text(model.localization.text("QUIC candidate based on the long header. Payload not decrypted."))
@@ -66,6 +84,12 @@ struct PacketListView: View {
                 if let error = model.capture.statisticsError { Text(model.localization.format("統計取得エラー: %@", error)).isprFont(.caption).foregroundStyle(.orange) }
             }
         }.padding(24)
+        .onAppear {
+            if let number = model.requestedPacketNumber {
+                model.requestedPacketNumber = nil
+                selection = model.rows.first(where: { $0.id == number })?.id
+            }
+        }
         .onChange(of: model.revision) { selection = nil }
     }
 }

@@ -293,9 +293,14 @@ struct USBChangeRecord: Codable, Equatable {
         RuntimeStorage.root.appendingPathComponent("Recovery/usb-ipv4.json")
     }
 
-    static func pending(at url: URL) throws -> Bool {
-        guard let record = try SecureJSONFileWriter.decodeExisting(Self.self, from: url) else { return false }
+    static func checked(at url: URL) throws -> Self? {
+        guard let record = try SecureJSONFileWriter.decodeExisting(Self.self, from: url) else { return nil }
         guard record.digest == Data(SHA256.hash(data: record.before)) else { throw DHCPRetryError.restoreFailed }
+        return record
+    }
+
+    static func pending(at url: URL) throws -> Bool {
+        guard let record = try checked(at: url) else { return false }
         return !["applied", "restored"].contains(record.phase)
     }
 
@@ -325,7 +330,8 @@ extension SharingSetup {
                             current: () -> (String, [String: Any])?,
                             commit: ([String: Any]) -> Bool, apply: () -> Bool,
                             outcome: (UUID, USBRecoveryOutcome) -> Void = { _, _ in }) throws {
-        guard !service.isEmpty, try !USBChangeRecord.pending(at: journal) else { throw DHCPRetryError.restoreFailed }
+        let previous = try USBChangeRecord.checked(at: journal)
+        guard !service.isEmpty, previous.map({ ["applied", "restored"].contains($0.phase) }) ?? true else { throw DHCPRetryError.restoreFailed }
         if usesDHCP(original) { return }
         let data = try PropertyListSerialization.data(fromPropertyList: original, format: .binary, options: 0)
         var record = USBChangeRecord(id: UUID(), service: service, before: data,
@@ -339,6 +345,7 @@ extension SharingSetup {
         }
         var status = USBRecoveryOutcome.review
         defer { outcome(record.id, status) }
+        guard try USBChangeRecord.checked(at: journal) == previous else { throw DHCPRetryError.restoreFailed }
         try record.save(to: journal)
         var expected = original
         var restoring = false
