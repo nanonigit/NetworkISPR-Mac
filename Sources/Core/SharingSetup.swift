@@ -142,13 +142,21 @@ extension SharingSetup {
     public static func configureDHCP(on candidate: InterfaceObservation, policy: SecurityPolicyEngine,
                                      currentSelection: () -> String) async throws {
         guard !needsUSBRecoveryReview else { throw DHCPRetryError.restoreFailed }
+        try await auditedUSBChange(policy: policy) { report in
+            try await retryDHCP(on: candidate, policy: policy, currentSelection: currentSelection,
+                                discover: NetworkDiscovery.snapshot, configure: true) { name in
+                try requestRefresh(name, configuring: candidate, outcome: report)
+            }
+        }
+    }
+
+    @MainActor
+    static func auditedUSBChange(policy: SecurityPolicyEngine,
+        perform: @MainActor (_ report: (UUID, USBRecoveryOutcome) -> Void) async throws -> Void) async throws {
         var events: [(UUID, USBRecoveryOutcome)] = []
         let operation: Result<Void, Error>
         do {
-            try await retryDHCP(on: candidate, policy: policy, currentSelection: currentSelection,
-                                discover: NetworkDiscovery.snapshot, configure: true) { name in
-                try requestRefresh(name, configuring: candidate) { events.append(($0, $1)) }
-            }
+            try await perform { events.append(($0, $1)) }
             operation = .success(())
         } catch { operation = .failure(error) }
         for (id, outcome) in events {

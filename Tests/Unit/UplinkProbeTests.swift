@@ -684,3 +684,48 @@ extension UplinkProbeTests {
         print("A05-11 writes including rollback", writes, "phase", record.phase)
     }
 }
+
+extension UplinkProbeTests {
+    @MainActor
+    func testAuditedUSBChangeReopensProductJournal() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let audit = dir.appendingPathComponent("audit.json")
+        let engine = SecurityPolicyEngine(fileURL: audit)
+        for mode in ["restored", "recoveryFailed", "conflict"] {
+            let file = dir.appendingPathComponent(mode)
+            let original = ["ConfigMethod":"Manual"]
+            var live = original
+            var writes = 0
+            func attempt() async throws {
+                try await SharingSetup.auditedUSBChange(policy: engine) { report in
+                    try SharingSetup.guardedDHCP(original, service: "fixture", journal: file,
+                        current: { ("fixture", live) }, commit: { next in
+                            writes += 1
+                            live = next as! [String:String]
+                            return true
+                        }, apply: {
+                            if mode == "conflict" { live = ["ConfigMethod":"External"] }
+                            return mode == "restored" && live == original
+                        }, outcome: report)
+                }
+            }
+            do { try await attempt(); XCTFail("DHCP application should fail") } catch {}
+            let record = try XCTUnwrap(USBChangeRecord.checked(at: file))
+            let pending = try USBChangeRecord.pending(at: file)
+            XCTAssertEqual(pending, mode != "restored")
+            XCTAssertEqual(live, mode == "conflict" ? ["ConfigMethod":"External"] : original)
+            if pending {
+                let before = writes
+                do { try await attempt(); XCTFail("Unexpected replay") } catch {}
+                XCTAssertEqual(writes, before)
+                XCTAssertEqual(try USBChangeRecord.checked(at: file), record)
+            }
+            let state = await SecurityPolicyEngine(fileURL: audit).snapshot()
+            let phases = state.auditEvents.compactMap(\.scope).filter { $0.hasSuffix(record.id.uuidString) }
+            let names = mode == "conflict" ? ["recoveryRequested", mode] : ["recoveryRequested", "recoveryStarted", mode]
+            XCTAssertEqual(phases, names.map { "usb-ipv4.\($0).\(record.id.uuidString)" })
+            print("A05-13", mode, "pending", pending, "writes", writes, "value", live["ConfigMethod"] ?? "-", phases)
+        }
+    }
+}

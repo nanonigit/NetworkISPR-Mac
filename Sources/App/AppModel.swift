@@ -426,16 +426,25 @@ final class AppModel {
     private(set) var stoppingAll = false
     private typealias StopResult = SecurityPolicyEngine.StopPhase
     private var stopResult: StopResult?
+    private var unresolvedStopTargets: [String] = []
+    #if NETWORKISPR_VERIFICATION
+    private var simulatedStops = ProcessInfo.processInfo.environment["NETWORKISPR_A3_STOP"]?
+        .split(separator: ",").map(String.init) ?? []
+    #endif
     var stopNotice: String? {
         let ja = localization.resolvedLanguage == .japanese
         if stoppingAll { return ja ? "停止処理中…" : "Stopping…" }
+        let names = ["proxy": "プロキシ", "capture": "キャプチャ", "ai": "AI", "uplink": "回線確認",
+                     "faults": "障害設定", "scan": "スキャン", "batch": "バッチ"]
+        let targets = unresolvedStopTargets.map { ja ? (names[$0] ?? $0) : $0 }.joined(separator: ", ")
+        let prefix = targets.isEmpty ? "" : targets + " · "
         switch stopResult {
         case .unconfirmed:
-            return ja ? "停止未確認。エラーと稼働状態を確認してください" : "Stop unconfirmed. Check errors and running services."
+            return prefix + (ja ? "停止未確認。稼働状態を確認し再試行してください" : "Stop unconfirmed. Check running services and retry.")
         case .failed, .partial, .timeout:
             let state = stopResult == .partial ? (ja ? "一部停止" : "Partially stopped") :
                 (stopResult == .timeout ? (ja ? "時間切れ" : "Timed out") : (ja ? "停止失敗" : "Stop failed"))
-            return state + (ja ? "。稼働中の処理を確認して再試行してください" : ". Check active services and retry.")
+            return prefix + state + (ja ? "。稼働中の処理を確認して再試行してください" : ". Check active services and retry.")
         case .stopping, .requested: return ja ? "停止処理中" : "Stopping"
         case .succeeded:
             return ja ? "取得・プロキシ停止中。検証・AIに停止要求済み。共有は維持" :
@@ -498,6 +507,20 @@ final class AppModel {
             persistedTrafficRules.faultSimulation.enabled ? .failed : .succeeded }
         results["scan"] = await activeScannerService.isRunning() ? .unconfirmed : .succeeded
         results["batch"] = await intruderService.isRunning() ? .unconfirmed : .succeeded
+        #if NETWORKISPR_VERIFICATION
+        // Only inject failures on an idle test instance. Never replace a real stop result.
+        if !simulatedStops.isEmpty, !hadCapture, !hadProxy, !hadAI, !hadProbe, !faults,
+           !analysisRunning, results.values.allSatisfy({ $0 == .succeeded }) {
+            switch simulatedStops.removeFirst() {
+            case "partial": results["proxy"] = .failed; results["ai"] = .succeeded
+            case "failed": results["proxy"] = .failed
+            case "timeout": results["proxy"] = .timeout
+            case "unconfirmed": results["proxy"] = .unconfirmed
+            default: break
+            }
+        }
+        #endif
+        unresolvedStopTargets = results.keys.filter { results[$0] != .succeeded }.sorted()
         let outcome: StopResult
         if results.values.contains(.timeout) {
             outcome = .timeout
