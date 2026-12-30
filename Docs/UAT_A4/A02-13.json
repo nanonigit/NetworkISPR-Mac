@@ -1,0 +1,35 @@
+{
+  "session": "BA3110BC-07A6-4D84-BE99-B7DA7F4E5373",
+  "source": "91d2c74f8b59b1a84041c1a40805290e0cd48726",
+  "binary": "9fbbf189b2a3fdf71eed376fa24bbd3f778e29d961fdbef5fd74da668964a473",
+  "id": "A02-13",
+  "requests": [
+    "E9FD60D6-5B6D-4E03-A3CA-9BFF44107092"
+  ],
+  "kind": "macOS",
+  "dialog": true,
+  "api": [
+    "cancelled"
+  ],
+  "before": [
+    "f47a38c6162d755f6798f216efe0124f7da78173b47a13cabb7edc170fe8bcb2",
+    "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "6b9cc264d22c25fd94d0cb90859219e542549ccfcd21d82a99a7e716c63e24a8",
+    "db9daef78cb7391df6eda993b2ace4a70111ea888cf8a55f059af65acdfe34b7"
+  ],
+  "after": [
+    "f47a38c6162d755f6798f216efe0124f7da78173b47a13cabb7edc170fe8bcb2",
+    "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "6b9cc264d22c25fd94d0cb90859219e542549ccfcd21d82a99a7e716c63e24a8",
+    "db9daef78cb7391df6eda993b2ace4a70111ea888cf8a55f059af65acdfe34b7"
+  ],
+  "enabled": false,
+  "grants": 0,
+  "keychain": [
+    -25300,
+    -25300
+  ],
+  "usable": true
+}

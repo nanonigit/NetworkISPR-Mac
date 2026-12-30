@@ -227,3 +227,5 @@ Load the saved HTTP flows and open the corresponding PCAP. In the HTTP overview,
 [UAT-A.2](Docs/UAT_A.md) — 64/70 developer checks passed. Verification-only Keychain and isolated concurrent writes passed. Six checks remain open.
 
 UAT-A.3 developer checks 65/70. Isolated recovery audit verified. Interactive cancellation and live GUI stop checks remain open.
+
+[UAT-A.4](Docs/UAT_A.md) 69/70, G13 verified. Feature completion 61.4%, product readiness 12.5%.

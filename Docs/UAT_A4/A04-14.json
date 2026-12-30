@@ -1,0 +1,144 @@
+{
+  "session": "BA3110BC-07A6-4D84-BE99-B7DA7F4E5373",
+  "source": "91d2c74f8b59b1a84041c1a40805290e0cd48726",
+  "binary": "9fbbf189b2a3fdf71eed376fa24bbd3f778e29d961fdbef5fd74da668964a473",
+  "id": "A04-14",
+  "requests": [
+    "89C62FE5-F587-498E-B427-2D3990E3FFBA",
+    "058D3911-CAE5-435E-8507-7A7910ABC432"
+  ],
+  "kind": "live-gui",
+  "cycles": [
+    {
+      "pid": "58013",
+      "aiOwner": "56157",
+      "stages": [
+        "emergency-stop.89C62FE5-F587-498E-B427-2D3990E3FFBA.requested.1798596370.968193",
+        "emergency-stop.89C62FE5-F587-498E-B427-2D3990E3FFBA.stopping.1798596370.968642",
+        "emergency-stop.89C62FE5-F587-498E-B427-2D3990E3FFBA.succeeded.1798596371.1647081.proxy=succeeded.ai=succeeded.scan=succeeded.batch=succeeded"
+      ],
+      "listeners": [
+        [
+          "58013"
+        ],
+        []
+      ],
+      "alive": [
+        true,
+        false
+      ],
+      "screens": {
+        "live": "a6b75029e10c7e6bb829436abbcefb8c9aa2acbac55867426b5c21870dce9615",
+        "end": "2b21486126505f9483a7ce1001446b5963bbfd7f810efca4d4036efe0dacad95"
+      },
+      "saved": [
+        "a362452d5df5519eaa9496bf3d381aec341311b79bfaa0a7025bf07922c2ce03",
+        "a362452d5df5519eaa9496bf3d381aec341311b79bfaa0a7025bf07922c2ce03",
+        "a362452d5df5519eaa9496bf3d381aec341311b79bfaa0a7025bf07922c2ce03"
+      ],
+      "text": [
+        "Stop AI analysis",
+        "AI analysis stopped."
+      ]
+    },
+    {
+      "pid": "58362",
+      "aiOwner": "56157",
+      "stages": [
+        "emergency-stop.058D3911-CAE5-435E-8507-7A7910ABC432.requested.1798596396.0339231",
+        "emergency-stop.058D3911-CAE5-435E-8507-7A7910ABC432.stopping.1798596396.0339499",
+        "emergency-stop.058D3911-CAE5-435E-8507-7A7910ABC432.succeeded.1798596396.247273.proxy=succeeded.ai=succeeded.scan=succeeded.batch=succeeded"
+      ],
+      "listeners": [
+        [
+          "58362"
+        ],
+        []
+      ],
+      "alive": [
+        true,
+        false
+      ],
+      "screens": {
+        "live": "cd3ba128a9f317b072915eb479f375ab781569ce8edaaa6717b60802bc88d1c3",
+        "end": "2b21486126505f9483a7ce1001446b5963bbfd7f810efca4d4036efe0dacad95"
+      },
+      "saved": [
+        "a362452d5df5519eaa9496bf3d381aec341311b79bfaa0a7025bf07922c2ce03",
+        "a362452d5df5519eaa9496bf3d381aec341311b79bfaa0a7025bf07922c2ce03",
+        "a362452d5df5519eaa9496bf3d381aec341311b79bfaa0a7025bf07922c2ce03"
+      ],
+      "text": [
+        "Stop AI analysis",
+        "AI analysis stopped."
+      ]
+    }
+  ],
+  "owner": "56157",
+  "double": [
+    0,
+    0
+  ],
+  "grants": [
+    "9D59081E-A737-4C9F-918E-1EDF4806EF99",
+    "E8CC5CAC-9099-4512-A476-8C3A8DAAF75D",
+    "7CDF6914-2ABD-46AE-B442-ED89D66759BF",
+    "A00E80B9-2E89-4E73-B6D4-AACCA78E2FEA"
+  ],
+  "revoked": [
+    "9D59081E-A737-4C9F-918E-1EDF4806EF99",
+    "E8CC5CAC-9099-4512-A476-8C3A8DAAF75D"
+  ],
+  "used": [
+    "9D59081E-A737-4C9F-918E-1EDF4806EF99",
+    "7CDF6914-2ABD-46AE-B442-ED89D66759BF",
+    "E8CC5CAC-9099-4512-A476-8C3A8DAAF75D",
+    "A00E80B9-2E89-4E73-B6D4-AACCA78E2FEA",
+    "9D59081E-A737-4C9F-918E-1EDF4806EF99",
+    "E8CC5CAC-9099-4512-A476-8C3A8DAAF75D",
+    "9D59081E-A737-4C9F-918E-1EDF4806EF99",
+    "E8CC5CAC-9099-4512-A476-8C3A8DAAF75D"
+  ],
+  "cancel": [
+    "0",
+    "199"
+  ],
+  "generated": [
+    "0",
+    "199"
+  ],
+  "network": [
+    "control2 one-live []",
+    "routes 7 10 0 0",
+    "routes6 0 0 0 0",
+    "missing 1 proxy 0",
+    "one-live one-stop []",
+    "routes 1 2 0 0",
+    "routes6 0 0 0 0",
+    "missing 1 proxy 1",
+    "one-stop stable2 []",
+    "routes 23 7 0 0",
+    "routes6 0 0 0 0",
+    "missing 0 proxy 0",
+    "stable2 ready2 []",
+    "routes 8 0 0 0",
+    "routes6 0 0 0 0",
+    "missing 0 proxy 0",
+    "ready2 two-live []",
+    "routes 4 3 0 0",
+    "routes6 2 2 0 0",
+    "missing 0 proxy 0",
+    "two-live two-stop []",
+    "routes 0 0 0 0",
+    "routes6 0 0 0 0",
+    "missing 1 proxy 1",
+    "two-stop stable3 []",
+    "routes 1 1 0 0",
+    "routes6 0 0 0 0",
+    "missing 0 proxy 0",
+    "stable3 settled []",
+    "routes 7 7 0 0",
+    "routes6 0 0 0 0",
+    "missing 0 proxy 0"
+  ]
+}
