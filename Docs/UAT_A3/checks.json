@@ -1,0 +1,70 @@
+[
+  {
+    "id": "A02-13",
+    "check": "A02-13.result",
+    "build": "21e6344171e3512563b94126c5e24b2848782667",
+    "status": "UNTESTED",
+    "expected": "full product session",
+    "actual": null,
+    "file": "session.json",
+    "sha256": "0b2ada88343a01cfbd27bc385ac436323b960a0c425d355811bea8294bc873ab"
+  },
+  {
+    "id": "A04-10",
+    "check": "A04-10.result",
+    "build": "21e6344171e3512563b94126c5e24b2848782667",
+    "status": "UNTESTED",
+    "expected": "full product session",
+    "actual": null,
+    "file": "session.json",
+    "sha256": "0b2ada88343a01cfbd27bc385ac436323b960a0c425d355811bea8294bc873ab"
+  },
+  {
+    "id": "A04-13",
+    "check": "A04-13.result",
+    "build": "21e6344171e3512563b94126c5e24b2848782667",
+    "status": "BLOCKED",
+    "expected": "full product session",
+    "actual": null,
+    "file": "session.json",
+    "sha256": "0b2ada88343a01cfbd27bc385ac436323b960a0c425d355811bea8294bc873ab"
+  },
+  {
+    "id": "A04-14",
+    "check": "A04-14.result",
+    "build": "21e6344171e3512563b94126c5e24b2848782667",
+    "status": "BLOCKED",
+    "expected": "full product session",
+    "actual": "simulated GUI only, duplicate not exercised",
+    "file": "session.json",
+    "sha256": "0b2ada88343a01cfbd27bc385ac436323b960a0c425d355811bea8294bc873ab"
+  },
+  {
+    "id": "A04-15",
+    "check": "A04-15.result",
+    "build": "21e6344171e3512563b94126c5e24b2848782667",
+    "status": "UNTESTED",
+    "expected": "full product session",
+    "actual": null,
+    "file": "session.json",
+    "sha256": "0b2ada88343a01cfbd27bc385ac436323b960a0c425d355811bea8294bc873ab"
+  },
+  {
+    "id": "A05-13",
+    "check": "A05-13.result",
+    "build": "21e6344171e3512563b94126c5e24b2848782667",
+    "status": "PASS",
+    "expected": [
+      "restored",
+      "recoveryFailed",
+      "conflict"
+    ],
+    "actual": [
+      "restored",
+      "recoveryFailed",
+      "conflict"
+    ],
+    "file": "session.json",
+    "sha256": "0b2ada88343a01cfbd27bc385ac436323b960a0c425d355811bea8294bc873ab"
+  }
+]

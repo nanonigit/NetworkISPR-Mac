@@ -1022,3 +1022,5 @@ Developer GUI and synthetic regression evidence only. The installed protected ap
 
 ### UAT-A.2 / 2026-12-30
 [実測・未達理由](UAT_A.md#uat-a2--2026-12-30)。分離試験5件、ローカル同時停止1件（2周）、重複停止1件成功。模擬子プロセスが通常終了した先行3試行は条件不成立。TERM無視の準備完了をファイルで同期後、timeout / unconfirmed / running false。実GUI障害とは別。検証版・個人保護版の署名検証成功、ローカライズ253キー欠落・混在0。不変性確認は開始、主要試験後、再起動、終了、30秒後、終了時の通常版15 SHAと設定16キー一致。過去の差分原因は未確定。
+
+UAT-A.3 開発者確認65/70。復旧監査を分離設定で確認。本人取消しと稼働中GUI統合は保留。G13・G15・G17未合格。

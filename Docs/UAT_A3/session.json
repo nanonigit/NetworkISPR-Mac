@@ -1,0 +1,124 @@
+{
+  "source": "21e6344171e3512563b94126c5e24b2848782667",
+  "gui": "9fbbf189b2a3fdf71eed376fa24bbd3f778e29d961fdbef5fd74da668964a473",
+  "test": "e5818b6587f8de8cd22cbab2cd79e2a05b516c689b02018eae28eedd74a5d71c",
+  "kind": "simulated-gui",
+  "rows": [
+    {
+      "text": "AXStaticText 279 141 325 15 proxy · Stop failed. Check active services and retry.",
+      "screen": "en-failed-full.png",
+      "sha256": "badb243c733ec03fe08a602fb0e7fd8bab39ad0f66026374005c1ff5a9a8e236",
+      "audit": [
+        "emergency-stop.F3A44AF2-5AF7-427C-BD38-856ABC58D6B5.requested.1798579106.729207",
+        "emergency-stop.F3A44AF2-5AF7-427C-BD38-856ABC58D6B5.stopping.1798579106.7292619",
+        "emergency-stop.F3A44AF2-5AF7-427C-BD38-856ABC58D6B5.failed.1798579107.028755.proxy=failed.scan=succeeded.batch=succeeded"
+      ],
+      "time": 1798579107.7913923
+    },
+    {
+      "text": "AXStaticText 279 141 361 15 proxy · Partially stopped. Check active services and retry.",
+      "screen": "en-partial-full.png",
+      "sha256": "a7e5eacae44e045535827f8d1318d723c834fca78a05b7d10cc77a24c6771b2c",
+      "audit": [
+        "emergency-stop.7E52408C-9106-4CED-B50F-F26281C4E64B.requested.1798579107.910497",
+        "emergency-stop.7E52408C-9106-4CED-B50F-F26281C4E64B.stopping.1798579107.910513",
+        "emergency-stop.7E52408C-9106-4CED-B50F-F26281C4E64B.partial.1798579108.0856252.proxy=failed.ai=succeeded.scan=succeeded.batch=succeeded"
+      ],
+      "time": 1798579108.9755402
+    },
+    {
+      "text": "AXStaticText 279 141 376 15 proxy · Stop unconfirmed. Check running services and retry.",
+      "screen": "en-unconfirmed-full.png",
+      "sha256": "c284dff3290a0e98690baeea927e827bdc5142b40d14e895bc0acfed905a7d4d",
+      "audit": [
+        "emergency-stop.C7709AF5-8A47-467C-B27D-41EA27058A64.requested.1798579109.1111732",
+        "emergency-stop.C7709AF5-8A47-467C-B27D-41EA27058A64.stopping.1798579109.111188",
+        "emergency-stop.C7709AF5-8A47-467C-B27D-41EA27058A64.unconfirmed.1798579109.269576.proxy=unconfirmed.scan=succeeded.batch=succeeded"
+      ],
+      "time": 1798579110.1792228
+    },
+    {
+      "text": "AXStaticText 279 141 321 15 proxy · Timed out. Check active services and retry.",
+      "screen": "en-timeout-full.png",
+      "sha256": "21e6093f3cefc7c6ee6344b8020cab4702173bda0dbedb27ad0d24f733f5a7d8",
+      "audit": [
+        "emergency-stop.5573CDF7-33F7-48E2-A21A-5D12959D765B.requested.1798579110.349839",
+        "emergency-stop.5573CDF7-33F7-48E2-A21A-5D12959D765B.stopping.1798579110.349855",
+        "emergency-stop.5573CDF7-33F7-48E2-A21A-5D12959D765B.timeout.1798579110.5319629.proxy=timeout.scan=succeeded.batch=succeeded"
+      ],
+      "time": 1798579111.420538
+    },
+    {
+      "text": "AXStaticText 279 141 444 15 Capture and proxy idle. Tests and AI asked to stop. Sharing unchanged.",
+      "screen": "en-succeeded-full.png",
+      "sha256": "7e85892baacc554c6582ade55eec4cbc6e9166c81380cfd626e5a91afb85023b",
+      "audit": [
+        "emergency-stop.FA833FBA-A6C6-4561-8C76-C0D1EB688DC6.requested.1798579111.524759",
+        "emergency-stop.FA833FBA-A6C6-4561-8C76-C0D1EB688DC6.stopping.1798579111.524782",
+        "emergency-stop.FA833FBA-A6C6-4561-8C76-C0D1EB688DC6.succeeded.1798579111.74853.scan=succeeded.batch=succeeded"
+      ],
+      "time": 1798579112.6286428
+    },
+    {
+      "text": "AXStaticText 279 141 371 15 プロキシ · 停止失敗。稼働中の処理を確認して再試行してください",
+      "screen": "ja-failed-full.png",
+      "sha256": "c9a1f3867aae4e2e685fb17ebc27d4fae320317f03c10c69e7e46bc6ae28c690",
+      "audit": [
+        "emergency-stop.1F3CCB31-6155-4D68-86C0-65F22AC7FBEA.requested.1798594873.831324",
+        "emergency-stop.1F3CCB31-6155-4D68-86C0-65F22AC7FBEA.stopping.1798594873.831578",
+        "emergency-stop.1F3CCB31-6155-4D68-86C0-65F22AC7FBEA.failed.1798594874.030395.proxy=failed.scan=succeeded.batch=succeeded"
+      ],
+      "time": 1798594875.1234174
+    },
+    {
+      "text": "AXStaticText 279 141 371 15 プロキシ · 一部停止。稼働中の処理を確認して再試行してください",
+      "screen": "ja-partial-full.png",
+      "sha256": "4affbcb215756624a4335c51bd4aa0e20ed1a656b2cc65595bc7eb9544f2491a",
+      "audit": [
+        "emergency-stop.342C1FEE-A4C0-4452-B471-B835CCC1E4B9.requested.1798594875.242168",
+        "emergency-stop.342C1FEE-A4C0-4452-B471-B835CCC1E4B9.stopping.1798594875.2421842",
+        "emergency-stop.342C1FEE-A4C0-4452-B471-B835CCC1E4B9.partial.1798594875.380409.proxy=failed.ai=succeeded.scan=succeeded.batch=succeeded"
+      ],
+      "time": 1798594876.286089
+    },
+    {
+      "text": "AXStaticText 279 141 348 15 プロキシ · 停止未確認。稼働状態を確認し再試行してください",
+      "screen": "ja-unconfirmed-full.png",
+      "sha256": "f4f2654d05f964486cce21fe79965aaedb08d30573b157771d7ddc091851f6dd",
+      "audit": [
+        "emergency-stop.37A7F88C-0E15-424F-985F-2F1BF9FABF4D.requested.1798594876.3905",
+        "emergency-stop.37A7F88C-0E15-424F-985F-2F1BF9FABF4D.stopping.1798594876.390513",
+        "emergency-stop.37A7F88C-0E15-424F-985F-2F1BF9FABF4D.unconfirmed.1798594876.509443.proxy=unconfirmed.scan=succeeded.batch=succeeded"
+      ],
+      "time": 1798594877.4387999
+    },
+    {
+      "text": "AXStaticText 279 141 371 15 プロキシ · 時間切れ。稼働中の処理を確認して再試行してください",
+      "screen": "ja-timeout-full.png",
+      "sha256": "2522b9ac86849a425604bfcac2f9fc5febe2e356165d75d970140d89acd11ec3",
+      "audit": [
+        "emergency-stop.9456053D-92DA-4C87-8441-0F7134F665CA.requested.1798594877.539804",
+        "emergency-stop.9456053D-92DA-4C87-8441-0F7134F665CA.stopping.1798594877.539819",
+        "emergency-stop.9456053D-92DA-4C87-8441-0F7134F665CA.timeout.1798594877.658321.proxy=timeout.scan=succeeded.batch=succeeded"
+      ],
+      "time": 1798594878.6194654
+    },
+    {
+      "text": "AXStaticText 279 141 353 15 取得・プロキシ停止中。検証・AIに停止要求済み。共有は維持",
+      "screen": "ja-succeeded-full.png",
+      "sha256": "44d6a1f8062beabf858ecff8b08b78780a30ad965a6ffbb2cf283f0b411f2f1c",
+      "audit": [
+        "emergency-stop.46431ED1-9D53-40C7-82E4-6588D8E1FC06.requested.1798594878.7237449",
+        "emergency-stop.46431ED1-9D53-40C7-82E4-6588D8E1FC06.stopping.1798594878.7237592",
+        "emergency-stop.46431ED1-9D53-40C7-82E4-6588D8E1FC06.succeeded.1798594878.8438082.scan=succeeded.batch=succeeded"
+      ],
+      "time": 1798594879.7796822
+    }
+  ],
+  "recovery": [
+    "A05-13 restored pending false writes 2 value Manual [\"usb-ipv4.recoveryRequested.5F0A1A6F-29A8-4584-9193-55B726A21C1A\", \"usb-ipv4.recoveryStarted.5F0A1A6F-29A8-4584-9193-55B726A21C1A\", \"usb-ipv4.restored.5F0A1A6F-29A8-4584-9193-55B726A21C1A\"]",
+    "A05-13 recoveryFailed pending true writes 2 value Manual [\"usb-ipv4.recoveryRequested.9DEE4B54-2C6D-40A5-90E0-0B937B8990A2\", \"usb-ipv4.recoveryStarted.9DEE4B54-2C6D-40A5-90E0-0B937B8990A2\", \"usb-ipv4.recoveryFailed.9DEE4B54-2C6D-40A5-90E0-0B937B8990A2\"]",
+    "A05-13 conflict pending true writes 1 value External [\"usb-ipv4.recoveryRequested.114F4C33-84CE-4D9C-A57B-F73B3E08DAEB\", \"usb-ipv4.conflict.114F4C33-84CE-4D9C-A57B-F73B3E08DAEB\"]"
+  ],
+  "testTime": 1798579152.091794
+}
