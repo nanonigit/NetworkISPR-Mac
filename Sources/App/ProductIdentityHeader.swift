@@ -56,37 +56,39 @@ struct ProductIdentityHeader: View {
     }
 
     var body: some View {
-        Button(action: about) {
-            HStack(spacing: compact ? 5 : 8) {
-                Image(nsImage: NSApp.applicationIconImage ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
-                    .resizable().interpolation(.high).scaledToFit()
-                    .frame(width: compact ? 20 : 30, height: compact ? 20 : 30)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 4) {
-                        Text(verbatim: product.rawValue)
-                            .font(.system(size: compact ? 12 : 14, weight: .semibold))
-                            .lineLimit(1).minimumScaleFactor(0.8)
-                        if let badge, !badge.isEmpty {
-                            Text(verbatim: badge).font(.system(size: 10, weight: .bold))
-                                .padding(.horizontal, 4).padding(.vertical, 1)
-                                .background(Color.orange.opacity(0.22), in: Capsule())
-                                .fixedSize()
-                        }
-                    }
-                    if !compact {
-                        Text(verbatim: product.subtitle(japanese))
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                            .lineLimit(1).minimumScaleFactor(0.85)
+        HStack(spacing: compact ? 5 : 8) {
+            Image(nsImage: NSApp.applicationIconImage ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                .resizable().interpolation(.high).scaledToFit()
+                .frame(width: compact ? 20 : 30, height: compact ? 20 : 30)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(verbatim: product.rawValue)
+                        .font(.system(size: compact ? 12 : 14, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    if let badge, !badge.isEmpty {
+                        Text(verbatim: badge).font(.system(size: 10, weight: .bold))
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(Color.orange.opacity(0.22), in: Capsule())
+                            .fixedSize()
                     }
                 }
+                if !compact {
+                    Text(verbatim: product.subtitle(japanese))
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                }
             }
-            .padding(.horizontal, compact ? 0 : 12)
-            .frame(minHeight: compact ? 22 : 48)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, compact ? 0 : 12)
+        .frame(minHeight: compact ? 22 : 48)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: about)
+        .focusable(false)
+        .focusEffectDisabled()
         .help(Text(verbatim: product.rawValue + " " + version))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(Text(verbatim: [japanese ? "このアプリについて" : "About", product.rawValue, badge ?? "", version].joined(separator: " ")))
     }
 }
